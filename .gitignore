@@ -1,0 +1,22 @@
+# Never publish device secrets or personal content.
+# SSH host keys / authorized_keys from usbnet/etc
+**/ssh_host_*
+**/dropbear_*_host_key
+**/authorized_keys
+**/custom_mac
+# Raw device snapshots stay local
+kindle-snapshot/
+# Books, notes and reading data
+*.azw
+*.azw3
+*.mobi
+*.kfx
+*.pdr
+*.sdr/
+statistics.sqlite3
+vocabulary_builder.sqlite3
+reading-notes.txt
+# Wallpapers are third-party art: we publish the manifest, not the images
+companion/wallpapers/
+# Analysis scratch
+analysis/decomp-*/
