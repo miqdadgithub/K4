@@ -7,10 +7,11 @@ open system on top of it: a clean home screen, a better reader, useful offline
 apps, and nicer fonts and display handling. Everything is documented so that
 other K4 owners can do the same.
 
-> **Where we are:** the previous work survived on the device, but its source
-> code was lost. This repo starts by **documenting exactly what is on the
-> Kindle today**. Missing pieces are being recovered by reverse engineering with
-> [REA](https://github.com/morluto/rea).
+> **Where we are:** the previous work survived on the device, but the Rust
+> source of the home screen was lost. This repo **documents exactly what is on
+> the Kindle today**, surveyed over USB and root SSH. Missing pieces were
+> recovered by reverse engineering with [REA](https://github.com/morluto/rea).
+> Next: rebuild Revive as source and make it the Kindle's main system.
 
 ## The system at a glance
 
@@ -41,9 +42,11 @@ flowchart TB
 
 | | |
 |---|---|
-| ✅ Done | Jailbreak · KUAL · MRInstaller · USBNetwork · KOReader · Kindle Companion · sleep-screen collections · offline dictionary |
-| 🟡 Needs work | Revive (source lost, binaries recovered, currently disabled) · sleep/wake scheduling · weather/calendar/tasks (only placeholders) |
-| 🔴 Bugs | SSH over USB doesn't come up when started at boot · see [status](docs/status.md#bugs) |
+| ✅ Done | Jailbreak · KUAL · MRInstaller · USBNetwork with **SSH over Wi-Fi** · KOReader · Kindle Companion · sleep screens · offline dictionary · Revive boot hook |
+| 🟡 Needs work | Revive (binaries + boot scripts recovered, Rust source lost, currently disabled) · sleep/wake scheduling · weather/calendar/tasks (placeholders only) |
+| 🔴 Bugs | USB-cable networking carries no traffic (low priority, Wi-Fi SSH replaces it) · see [status](docs/status.md#bugs) |
+
+**Device:** Kindle 4 · firmware 4.1.4 · i.MX50 Cortex-A8 800 MHz with NEON · 256 MB RAM · 600×800 8-bit e-ink
 
 Full details: **[docs/status.md](docs/status.md)**
 
@@ -66,6 +69,7 @@ koreader/plugins/
   kindlecompanion.koplugin/   Kindle Companion source (Lua)
 companion/                    wallpaper manifest + credits (images not included)
 prebuilt/revive/              recovered Revive binaries (ARM) + SHA256SUMS
+rootfs/etc/init.d/            Revive boot scripts (installed on the root filesystem)
 evidence/logs/                logs recovered from the device
 tools/                        helper scripts for the computer side
 ```
@@ -73,11 +77,11 @@ tools/                        helper scripts for the computer side
 ## Roadmap
 
 1. ✅ Understand and document the current system
-2. Restore reliable SSH access
-3. Recover Revive as real source code in this repo
-4. Fix the open bugs
-5. Design: fonts, layout, refresh quality, settings screen
-6. Apps: calendar, tasks, study, weather
+2. ✅ Reliable access (root SSH over Wi-Fi)
+3. Rebuild Revive as source code in this repo
+4. Boot straight into Revive (Amazon UI off, always a safe way back)
+5. Platform: fonts, e-ink refresh, power and sleep, settings screen
+6. Apps as plugins: calendar, tasks, study, weather …
 7. One-step installer for other Kindle 4 owners
 
 ## Credits

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Revive boot decision — rc5.d S94, runs before S95framework.
+# Revive this boot (ENABLED and Back not held) → create DONT_START_FRAMEWORK; otherwise remove it.
+US=/mnt/us
+BIN=$US/revive/bin/revive-session
+case "$1" in
+    start)
+        if [ -x "$BIN" ] && "$BIN" --boot-check; then
+            touch "$US/DONT_START_FRAMEWORK"
+        else
+            rm -f "$US/DONT_START_FRAMEWORK"
+        fi
+        ;;
+esac
+exit 0

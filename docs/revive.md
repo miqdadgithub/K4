@@ -38,10 +38,11 @@ Font: **Noto Sans Bold 2.003** (SIL OFL 1.1), embedded in `home`.
 ```mermaid
 flowchart TB
     subgraph boot["Boot"]
-        INIT["init script (on rootfs, not yet inspected)"] --> BC["revive-session --boot-check"]
+        INIT["/etc/init.d/revive-boot (rc5 S94)"] --> BC["revive-session --boot-check"]
     end
-    BC -- "key held on /dev/input/event0" --> STOCK["Return to Amazon UI:<br/>remove DONT_START_FRAMEWORK flag<br/>/etc/init.d/framework start"]
-    BC -- "Revive ENABLED" --> SES["revive-session<br/>(supervisor, one instance via session.pid)"]
+    BC -- "disabled, or Back held" --> STOCK["Amazon UI:<br/>rm /mnt/us/DONT_START_FRAMEWORK<br/>framework starts normally"]
+    BC -- "ENABLED and Back not held" --> FLAG["touch /mnt/us/DONT_START_FRAMEWORK<br/>(S95 framework skips the Amazon UI)"]
+    FLAG --> SES["revive-session started by<br/>/etc/init.d/revive-session (rc5 S97)<br/>one instance via /tmp/revive/session.pid"]
 
     SES -- "spawn" --> HOME["home<br/>(full-screen UI on /dev/fb0)"]
     HOME -- "writes /tmp/revive/next.json<br/>Handoff: Launch / LaunchExternal / ReturnToStock" --> SES
@@ -61,9 +62,12 @@ Recovered behaviour (decompiled function `0x3572c` and its helpers):
 1. Picks its directories, which can be overridden with `REVIVE_ROOT`:
    - `/mnt/us/revive`: programs, `bin/`, `logs/session.log` (rotated to `session.log.1`)
    - `/var/local/revive`: `settings.toml` and, *probably*, the `ENABLED` flag (on the root filesystem, *not* visible over USB)
-   - `/tmp/revive`: runtime files: the `next.json` hand-off file and, *probably*, `session.pid`
-2. `--boot-check`: reads `/dev/input/event0`. If the user holds a key during
-   boot, it logs *"user chose Return to Amazon UI: disabling Revive and starting
+   - `/tmp/revive`: runtime files: the `next.json` hand-off file and `session.pid` (confirmed by the init script)
+2. `--boot-check` (called by [`/etc/init.d/revive-boot`](../rootfs/etc/init.d/revive-boot)):
+   exits 0 only when Revive is ENABLED and **Back** is not held (it reads
+   `/dev/input/event0`). The init script then creates or removes
+   `/mnt/us/DONT_START_FRAMEWORK`, which Amazon's own `/etc/init.d/framework`
+   already honours. When the user chooses to leave Revive, it logs *"user chose Return to Amazon UI: disabling Revive and starting
    the stock UI"* and runs function `0x35634`, which deletes the
    `DONT_START_FRAMEWORK` flag and runs `/etc/init.d/framework start`.
 3. Refuses to start twice (*"another session is already running"*).
@@ -110,15 +114,30 @@ Parsed by both programs (function `0x103098` in `home`):
 | `text_darkness` | Text contrast / gamma |
 | `weather_lat`, `weather_lon` | Location for weather. **Unused**: the binaries contain no network code |
 
-The actual values are in `/var/local/revive/settings.toml` on the root
-filesystem. *Unconfirmed* until we have a shell.
+The file lives at `/var/local/revive/settings.toml`. That directory does not
+exist on the device today, so Revive would run on the defaults compiled into
+the binaries. The default values themselves have not been extracted yet.
+
+## Boot hook on the root filesystem
+
+Two scripts, recovered verbatim into [`rootfs/etc/init.d/`](../rootfs/etc/init.d):
+
+| Script | rc5 slot | Job |
+|--------|----------|-----|
+| `revive-boot` | `S94`, just before `S95framework` | Decide Revive or Amazon for this boot through the `DONT_START_FRAMEWORK` flag |
+| `revive-session` | `S97`, after `S96boot_finished` | `start`: launch the supervisor if the flag exists. `stop`: kill it and its children, and restore e-ink defaults (`override_upd_mode=0`, `skip_buffers_equal=1`) |
+
+So Revive **does not modify Amazon's files**. It reuses the official
+`DONT_START_FRAMEWORK` switch, which makes switching back to Amazon safe and
+reversible.
 
 ## Last known state
 
 From [`evidence/logs/session.log`](../evidence/logs/session.log): the session
 started, every power action was skipped because KOReader was in front, and
 then the user held Select, which disabled Revive and started the stock UI.
-**Revive is currently disabled.** The Kindle boots into the Amazon UI.
+Confirmed over SSH on 6 Dec: `/var/local/revive` does not exist and there is
+no `DONT_START_FRAMEWORK` file. **Revive is currently disabled.** The Kindle boots into the Amazon UI.
 
 ## Reproducing this analysis
 

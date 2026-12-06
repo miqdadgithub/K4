@@ -1,0 +1,37 @@
+#!/bin/sh
+# Starts revive-session — rc5.d S97, after boot_finished, only on boots that run Revive.
+US=/mnt/us
+BIN=$US/revive/bin/revive-session
+PIDFILE=/tmp/revive/session.pid
+OVERRIDE=/sys/devices/platform/eink_fb.0/override_upd_mode
+SKIP_BUFFERS=/sys/devices/platform/eink_fb.0/skip_buffers_equal
+
+children_of() {
+    for st in /proc/[0-9]*/status; do
+        [ "$(sed -n 's/^PPid:[[:space:]]*//p' "$st" 2>/dev/null)" = "$1" ] && basename "$(dirname "$st")"
+    done
+}
+
+case "$1" in
+    start)
+        if [ -f "$US/DONT_START_FRAMEWORK" ] && [ -x "$BIN" ]; then
+            ( "$BIN" >/dev/null 2>&1 & )
+        fi
+        ;;
+    stop)
+        if [ -f "$PIDFILE" ]; then
+            pid=$(cat "$PIDFILE")
+            kids=$(children_of "$pid")
+            kill "$pid" $kids 2>/dev/null
+            rm -f "$PIDFILE"
+        fi
+        echo 0 > "$OVERRIDE"
+        echo 1 > "$SKIP_BUFFERS"
+        ;;
+    restart)
+        "$0" stop
+        sleep 1
+        "$0" start
+        ;;
+esac
+exit 0
