@@ -20,3 +20,6 @@ reading-notes.txt
 companion/wallpapers/
 # Analysis scratch
 analysis/decomp-*/
+
+# Brainstorm mockups
+.superpowers/
