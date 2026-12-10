@@ -1,0 +1,92 @@
+use ink_ui::{draw_card, draw_tab_bar, draw_top_bar, top_bar_title_max_x, Canvas, Fonts, Icon, TabItem, TopBarModel};
+use k4_platform::{Rect, WifiState};
+
+fn model(title: &str) -> TopBarModel {
+    TopBarModel {
+        title: title.into(),
+        time: "14:32".into(),
+        weather: Some("4°".into()),
+        wifi: WifiState::Connected,
+        battery_pct: 72,
+        charging: false,
+    }
+}
+
+fn tabs5() -> Vec<TabItem> {
+    [("Home", Icon::Home), ("Read", Icon::Read), ("Calendar", Icon::Calendar), ("Tasks", Icon::Tasks), ("More", Icon::More)]
+        .into_iter()
+        .map(|(l, icon)| TabItem { label: l.into(), icon })
+        .collect()
+}
+
+#[test]
+fn top_bar_has_rule_at_bottom() {
+    let f = Fonts::embedded();
+    let mut c = Canvas::new(600, 800);
+    let r = draw_top_bar(&mut c, &f, &model("REVIVE"), 6);
+    assert_eq!(r, Rect { x: 0, y: 0, w: 600, h: 44 });
+    assert_eq!(c.frame.get(300, 43), 0);
+    assert_eq!(c.frame.get(300, 44), 255);
+}
+
+#[test]
+fn selected_tab_is_inverted() {
+    let f = Fonts::embedded();
+    let mut c = Canvas::new(600, 800);
+    draw_tab_bar(&mut c, &f, &tabs5(), 0, 6);
+    assert_eq!(c.frame.get(5, 800 - 5), 0);
+    assert_eq!(c.frame.get(600 - 5, 800 - 5), 255);
+}
+
+#[test]
+fn long_title_does_not_hit_status_icons() {
+    let f = Fonts::embedded();
+    let m = model("REVIVE REVIVE REVIVE REVIVE REVIVE REVIVE");
+    let mut c = Canvas::new(600, 800);
+    draw_top_bar(&mut c, &f, &m, 6);
+    let x = top_bar_title_max_x(&f, &m);
+    for y in 4..40 {
+        for xx in x + 1..x + 16 {
+            assert_eq!(c.frame.get(xx as u32, y), 255, "pixel {xx},{y}");
+        }
+    }
+}
+
+#[test]
+fn card_inner_rect() {
+    let mut c = Canvas::new(600, 800);
+    assert_eq!(draw_card(&mut c, Rect { x: 22, y: 100, w: 556, h: 200 }), Rect { x: 42, y: 116, w: 516, h: 168 });
+}
+
+#[test]
+fn battery_fill_grows_with_percentage() {
+    let f = Fonts::embedded();
+    let dark = |pct: u8| {
+        let mut c = Canvas::new(600, 800);
+        let mut m = model("REVIVE");
+        m.battery_pct = pct;
+        m.weather = None;
+        draw_top_bar(&mut c, &f, &m, 6);
+        (0..44u32).flat_map(|y| (500..600u32).map(move |x| (x, y))).filter(|&(x, y)| c.frame.get(x, y) < 128).count()
+    };
+    assert!(dark(100) > dark(50) && dark(50) > dark(0));
+}
+
+#[test]
+fn icons_draw_something_and_stay_in_bounds() {
+    let all = [Icon::Home, Icon::Read, Icon::Calendar, Icon::Tasks, Icon::More, Icon::Wifi, Icon::WifiOff, Icon::Battery, Icon::Charging, Icon::Cloud];
+    for icon in all {
+        let mut c = Canvas::new(100, 100);
+        ink_ui::draw_icon(&mut c, icon, Rect { x: 30, y: 30, w: 28, h: 28 }, 0);
+        let mut n = 0;
+        for y in 0..100 {
+            for x in 0..100 {
+                if c.frame.get(x, y) < 255 {
+                    n += 1;
+                    assert!((29..=59).contains(&x) && (29..=59).contains(&y), "{icon:?} drew outside at {x},{y}");
+                }
+            }
+        }
+        assert!(n > 20, "{icon:?} drew too little");
+    }
+}

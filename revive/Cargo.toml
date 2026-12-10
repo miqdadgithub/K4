@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/*", "apps/home", "apps/session"]
+members = ["crates/*", "apps/home", "apps/session", "apps/preview"]
 
 [profile.release]
 opt-level = "s"

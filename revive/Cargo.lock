@@ -221,6 +221,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "revive-preview"
+version = "0.1.0"
+dependencies = [
+ "ink-ui",
+ "k4-platform",
+]
+
+[[package]]
 name = "revive-session"
 version = "0.1.0"
 

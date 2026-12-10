@@ -1,0 +1,12 @@
+[package]
+name = "revive-preview"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "revive-preview"
+path = "src/main.rs"
+
+[dependencies]
+ink-ui = { path = "../../crates/ink-ui", features = ["host"] }
+k4-platform = { path = "../../crates/k4-platform" }
