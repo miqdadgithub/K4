@@ -1,6 +1,6 @@
 # Revive: our own home screen (reverse-engineered)
 
-> **The source code of Revive was lost.** This page is rebuilt from the two
+> **The source code of Revive v1 was lost.** The v1 parts of this page are rebuilt from the two
 > compiled programs found on the Kindle (`/mnt/us/revive/bin/`), analysed with
 > [REA](https://github.com/morluto/rea) and Ghidra 12.2. Everything here is
 > backed by strings or decompiled code from those binaries. Anything we could
@@ -13,6 +13,164 @@
 
 Both are static, stripped 32-bit ARM (EABI5) executables written in **Rust**
 (rustc 1.100.1, 2026-11-25), built on 4 Dec 2026.
+
+## Revive v2 (new source code, 10 Dec 2026)
+
+Revive v2 is a clean rewrite in Rust, with the source in this repo under
+[`revive/`](../revive). It replaces the lost v1 source and keeps all of v1's
+safety behaviour. The rest of this page describes v1 as recovered from its
+binaries; v2 is meant to be a drop-in replacement for those two programs.
+
+![Today page on the Kindle 4](images/revive-v2-today-device.png)
+
+*The Today page, captured from the Kindle's own screen. The weather slot shows
+a placeholder until weather support arrives.*
+
+### What it does today
+
+- **Today page** (the home screen): a top bar with `REVIVE`, a weather
+  placeholder, the clock, Wi-Fi and battery; a big clock, the date and a
+  greeting; and a TODAY card ("Nothing planned today" for now).
+- **Tab bar** at the bottom: Home, Read, Calendar, Tasks, More. Only Home,
+  Read and More do something yet. Read opens KOReader.
+- **Keys** (checked on the device): Up, Select, Back and the right page-next
+  button. Left and Right move between tabs.
+- **Return to Amazon UI**: More, then hold Select. This affects the current
+  boot only.
+- **Time zone** is read from `/mnt/us/revive/TZ`.
+- **Speed:** about 1.3 s from start to the first picture on the Kindle. Most
+  of that (1.1 s) is loading the font.
+
+For comparison, this is what the same page looks like when rendered on the
+computer with the `preview` tool (the pictures are used to check the layout
+without a Kindle):
+
+![Today page rendered on the computer](images/revive-v2-today-preview.png)
+
+### How it is built
+
+```mermaid
+flowchart TB
+    subgraph apps["Programs (revive/apps)"]
+        HOME["home<br/>the screen and its pages"]
+        SES["revive-session<br/>boot check, supervisor, hand-offs"]
+        PRE["preview<br/>draws pages to PNG on the computer"]
+    end
+    subgraph crates["Libraries (revive/crates)"]
+        CORE["revive-core<br/>paths, settings, hand-off files,<br/>app manifests, Today page"]
+        INK["ink-ui<br/>canvas, fonts, widgets,<br/>refresh policy"]
+        PLAT["k4-platform<br/>framebuffer, e-ink refresh,<br/>keys, lipc (Wi-Fi, battery)"]
+    end
+    HOME --> CORE & INK & PLAT
+    SES --> CORE & PLAT
+    PRE --> HOME
+    PRE --> CORE & INK
+    CORE --> INK & PLAT
+    INK --> PLAT
+```
+
+It is built as static ARM programs (`armv7-unknown-linux-musleabihf`), so
+nothing needs to be installed on the Kindle besides the two files.
+
+### How a boot works
+
+The two boot scripts from v1 (`S94revive-boot`, `S97revive-session`) are
+unchanged. Only the programs behind them are new.
+
+```mermaid
+flowchart TB
+    S94["S94 revive-boot<br/>runs revive-session --boot-check"] -->|"ENABLED exists<br/>and Back not held"| FLAG["create DONT_START_FRAMEWORK<br/>(Amazon UI is skipped)"]
+    S94 -->|"not enabled,<br/>or Back held"| STOCK["Amazon UI starts as usual"]
+    FLAG --> S97["S97 revive-session<br/>starts the supervisor"]
+    S97 --> SES["revive-session<br/>(supervisor)"]
+    SES -->|"starts"| HOME["home<br/>draws the Today page"]
+    HOME -->|"writes next.json"| SES
+    SES -->|"Launch Read"| KO["KOReader<br/>(then back to home)"]
+    SES -->|"Return to Amazon UI"| STOCK
+    SES -->|"home crashed 3 times<br/>in 120 s"| STOCK
+```
+
+The supervisor (`revive-session`) does four jobs: the boot check, starting and
+restarting `home`, handling hand-offs (`home` asks for KOReader or for the
+Amazon UI by writing `/tmp/revive/next.json`), and falling back to the Amazon
+UI if `home` keeps crashing. It writes its log to
+`/mnt/us/revive/logs/session.log`.
+
+### E-ink finding: flashing on every update
+
+While the Amazon framework is stopped, the e-ink driver setting
+`/sys/devices/platform/eink_fb.0/override_upd_mode` is `0`. In that state
+**every** screen update flashes the whole screen, even for a tiny change.
+Setting it to `1` gives real partial updates with no flash. A full refresh
+every 8th update still works to clear ghosts.
+
+So `home` sets it to `1` while it runs and back to `0` when it exits. The
+supervisor also resets it (and `skip_buffers_equal` to `1`) before it starts
+the Amazon UI, so the stock system never sees the changed value.
+
+Two more display details:
+
+- When you switch tabs, the screen updates partially and then the tab bar
+  strip alone is refreshed once more, to clear the ghost of the old
+  highlighted tab. Only that strip flashes.
+- Text is drawn darker than in v1 (`text_darkness` now defaults to 8, and the
+  grey secondary text is darker).
+
+### Build, install, enable, disable
+
+You need Rust with the `armv7-unknown-linux-musleabihf` target and SSH access
+to the Kindle ([connecting.md](connecting.md)). The scripts are in
+[`tools/`](../tools); the Kindle's IP address is the only argument.
+
+```
+tools/deploy.sh <ip>            # build and copy home + revive-session to /mnt/us/revive/bin
+tools/enable-revive.sh <ip>     # create the ENABLED flag, install the KOReader app entry
+tools/disable-revive.sh <ip>    # next boot uses the Amazon UI again
+```
+
+On the first deploy, the v1 programs are copied to `/mnt/us/revive/bin-v1`.
+Tests run on the computer with `cargo test` in `revive/`.
+
+### If something goes wrong
+
+Revive does not manage sleep yet (that is the next plan). **Do not leave it
+enabled and unattended for long.** There are three ways back to the Amazon UI:
+
+1. **Hold Back while the Kindle boots.** That boot uses the Amazon UI.
+2. **More tab, then hold Select.** Returns to the Amazon UI until the next boot.
+3. **`tools/disable-revive.sh <ip>`** over SSH. Turns Revive off for good (until
+   you enable it again).
+
+If `home` crashes three times within two minutes, the supervisor starts the
+Amazon UI by itself. There is no watchdog for a program that hangs without
+crashing; in that case do a hard reset and hold Back while booting.
+
+### What has been tested
+
+| Check | Result |
+|-------|--------|
+| Unit and integration tests on the computer (all crates, supervisor included) | Pass |
+| Today page, fonts, time zone, battery and Wi-Fi on the Kindle | Works |
+| Keys Up, Select, Back, page-next on the Kindle | Works |
+| Tab switching with partial refresh on the Kindle | Works |
+| More, hold Select, back to the Amazon UI on the Kindle | Works |
+| Boot check (`--boot-check`) on the Kindle | Works |
+| Boot straight into Revive after a reboot | **Not tested yet** |
+| Hold Back at boot gives the Amazon UI | **Not tested yet** |
+| Return to Amazon UI, then reboot gives Revive again | **Not tested yet** |
+| Crash fallback with a broken `home`, on the Kindle | **Not tested yet** (only tested on the computer) |
+| Read tab to KOReader and back | **Not tested yet** |
+
+Revive is enabled on the author's Kindle, but the reboot into Revive has not
+been tried yet (the remote reboot command did not reboot the device).
+
+### Next
+
+1. **Calendar, Tasks and an on-screen keyboard.**
+2. **Power:** sleep and wake, sleep screens, weather, clock sync.
+3. **Books, Settings, plugins in the More tab, and an installer.**
+
+# Revive v1 (recovered from the binaries)
 
 ## Source layout (recovered from panic paths in the binaries)
 
@@ -137,7 +295,7 @@ From [`evidence/logs/session.log`](../evidence/logs/session.log): the session
 started, every power action was skipped because KOReader was in front, and
 then the user held Select, which disabled Revive and started the stock UI.
 Confirmed over SSH on 6 Dec: `/var/local/revive` does not exist and there is
-no `DONT_START_FRAMEWORK` file. **Revive is currently disabled.** The Kindle boots into the Amazon UI.
+no `DONT_START_FRAMEWORK` file. **Revive was disabled at that time.** (Revive v2 was enabled on 10 Dec; see above.)
 
 ## Reproducing this analysis
 
