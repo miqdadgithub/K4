@@ -113,18 +113,29 @@ fn signal_group(child: &Child, sig: libc::c_int) {
     }
 }
 
-/// SIGTERM the child's group, SIGKILL after ~2 s, then reap it.
+fn group_alive(child: &Child) -> bool {
+    unsafe { libc::kill(-(child.id() as libc::pid_t), 0) == 0 }
+}
+
+/// SIGTERM the child's process group; once the whole group is gone (or after ~2 s) SIGKILL
+/// the group anyway and reap the child. Grandchildren (e.g. KOReader's luajit) die too.
 fn terminate(mut child: Child) {
     signal_group(&child, libc::SIGTERM);
     let end = Instant::now() + Duration::from_secs(2);
+    let mut reaped = false;
     while Instant::now() < end {
-        if let Ok(Some(_)) = child.try_wait() {
-            return;
+        if !reaped {
+            reaped = matches!(child.try_wait(), Ok(Some(_)));
+        }
+        if reaped && !group_alive(&child) {
+            break;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
     signal_group(&child, libc::SIGKILL);
-    let _ = child.wait();
+    if !reaped {
+        let _ = child.wait();
+    }
 }
 
 /// Wait for the child; `None` if a stop signal arrived (the child is then terminated).
@@ -201,12 +212,22 @@ pub fn run(paths: &Paths) -> i32 {
                 None
             }
         };
+        // `revive-session stop` signals home too: if its exit was seen before our own
+        // signal flag, it must not count as a crash or act on a hand-off.
+        if stopping() {
+            return stop(paths, &log);
+        }
         match take_handoff(&paths.handoff()) {
             Some(Handoff::LaunchExternal { program, args, .. }) => {
                 log.log(&format!("launching {program} {args:?}"));
                 match spawn(Path::new(&program), &args) {
                     Ok(child) => match wait_or_stop(child, &log) {
-                        Some(st) => log.log(&format!("{program} exited: {}", describe(&st))),
+                        Some(st) => {
+                            log.log(&format!("{program} exited: {}", describe(&st)));
+                            if stopping() {
+                                return stop(paths, &log);
+                            }
+                        }
                         None => return stop(paths, &log),
                     },
                     Err(e) => log.log(&format!("cannot start {program}: {e}")),

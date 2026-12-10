@@ -15,7 +15,10 @@ fn root(name: &str) -> PathBuf {
 
 fn session(root: &Path) -> Command {
     let mut c = Command::new(BIN);
-    c.env("REVIVE_ROOT", root).env("REVIVE_FRAMEWORK_CMD", "true");
+    // Never touch the host's real /sys: point the e-ink driver dir at the temp root.
+    let eink = root.join("eink");
+    fs::create_dir_all(&eink).unwrap();
+    c.env("REVIVE_ROOT", root).env("REVIVE_FRAMEWORK_CMD", "true").env("REVIVE_EINK_SYSFS", &eink);
     c
 }
 
@@ -66,6 +69,9 @@ fn handoff_return_to_stock() {
 fn crash_loop_falls_back_to_stock() {
     let r = root("crash");
     fs::write(r.join("DONT_START_FRAMEWORK"), b"").unwrap();
+    fs::create_dir_all(r.join("eink")).unwrap();
+    fs::write(r.join("eink/override_upd_mode"), "1").unwrap();
+    fs::write(r.join("eink/skip_buffers_equal"), "0").unwrap();
     fake_home(&r, "echo run >> \"$REVIVE_ROOT/runs\"; exit 1");
     let st = session(&r).status().unwrap();
     assert_eq!(st.code(), Some(0));
@@ -73,6 +79,9 @@ fn crash_loop_falls_back_to_stock() {
     assert_eq!(fs::read_to_string(r.join("runs")).unwrap().lines().count(), 3);
     let log = log_text(&r);
     assert!(log.contains("home kept crashing: removing DONT_START_FRAMEWORK and starting the stock UI"), "{log}");
+    // A crashed home never reset the partial-update override; the fallback must.
+    assert_eq!(fs::read_to_string(r.join("eink/override_upd_mode")).unwrap(), "0");
+    assert_eq!(fs::read_to_string(r.join("eink/skip_buffers_equal")).unwrap(), "1");
     let _ = fs::remove_dir_all(&r);
 }
 
@@ -150,5 +159,42 @@ fn sigterm_stops_child_and_cleans_up() {
     assert!(!Path::new(&format!("/proc/{hp}")).exists(), "home still running");
     assert!(r.join("DONT_START_FRAMEWORK").exists(), "stop is not a return to stock");
     assert!(log_text(&r).contains("session stop"));
+    let _ = fs::remove_dir_all(&r);
+}
+
+fn wait_gone(pid: i32, secs: u64) -> bool {
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(secs) {
+        if !Path::new(&format!("/proc/{pid}")).exists() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    false
+}
+
+#[test]
+fn sigterm_kills_grandchildren_that_ignore_term() {
+    let r = root("grand");
+    fs::write(r.join("DONT_START_FRAMEWORK"), b"").unwrap();
+    // home starts a grandchild that ignores SIGTERM (like a slow luajit), then waits.
+    fake_home(
+        &r,
+        r#"sh -c 'trap "" TERM; echo $$ > "$REVIVE_ROOT/gc.pid"; while :; do sleep 1; done' &
+echo $$ > "$REVIVE_ROOT/home.pid"
+wait"#,
+    );
+    let mut child = session(&r).spawn().unwrap();
+    let gc = r.join("gc.pid");
+    let t0 = Instant::now();
+    while !(gc.exists() && r.join("home.pid").exists()) && t0.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    let gp: i32 = fs::read_to_string(&gc).unwrap().trim().parse().unwrap();
+    unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+    let st = child.wait().unwrap();
+    assert_eq!(st.code(), Some(0));
+    assert!(wait_gone(gp, 3), "grandchild {gp} survived the stop");
     let _ = fs::remove_dir_all(&r);
 }

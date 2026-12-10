@@ -1,7 +1,9 @@
 use std::fs;
 use std::io;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use k4_platform::set_update_override_at;
 use revive_core::Paths;
 
 use crate::log::Logger;
@@ -16,16 +18,40 @@ pub fn framework_cmd() -> String {
         .unwrap_or_else(|| DEFAULT_FRAMEWORK_CMD.to_string())
 }
 
+pub const DEFAULT_EINK_SYSFS: &str = "/sys/devices/platform/eink_fb.0";
+
+/// The e-ink driver's sysfs dir; `REVIVE_EINK_SYSFS` overrides it (host tests).
+pub fn eink_sysfs_dir() -> PathBuf {
+    std::env::var_os("REVIVE_EINK_SYSFS")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_EINK_SYSFS))
+}
+
+/// Put the e-ink driver back the way the stock UI expects it, as `/etc/init.d/revive-session
+/// stop` does: `override_upd_mode` = 0, `skip_buffers_equal` = 1. A crashed `home` never
+/// reset the override itself. Failures are only logged.
+pub fn reset_eink_driver(dir: &Path, log: &Logger) {
+    let ov = dir.join("override_upd_mode");
+    if let Err(e) = set_update_override_at(&ov, false) {
+        log.log(&format!("cannot reset {}: {e}", ov.display()));
+    }
+    let skip = dir.join("skip_buffers_equal");
+    if let Err(e) = fs::write(&skip, "1") {
+        log.log(&format!("cannot reset {}: {e}", skip.display()));
+    }
+}
+
 /// Return to the Amazon UI for this boot only and exit 0. Never touches ENABLED.
 pub fn return_to_stock(paths: &Paths, reason: &str) -> ! {
-    leave_to_stock(paths, reason, &framework_cmd());
+    leave_to_stock(paths, reason, &framework_cmd(), &eink_sysfs_dir());
     std::process::exit(0);
 }
 
 /// The work of `return_to_stock` without the exit: log `reason`, remove
-/// DONT_START_FRAMEWORK (before starting the framework), run `<cmd> start`, remove the
-/// pid file. Returns whether the framework start command succeeded.
-pub fn leave_to_stock(paths: &Paths, reason: &str, cmd: &str) -> bool {
+/// DONT_START_FRAMEWORK, reset the e-ink driver (both before starting the framework), run
+/// `<cmd> start`, remove the pid file. Returns whether the framework start command succeeded.
+pub fn leave_to_stock(paths: &Paths, reason: &str, cmd: &str, eink_dir: &Path) -> bool {
     let log = Logger::new(paths.log_file());
     log.log(reason);
     let flag = paths.dont_start_framework();
@@ -34,6 +60,7 @@ pub fn leave_to_stock(paths: &Paths, reason: &str, cmd: &str) -> bool {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => log.log(&format!("cannot remove {}: {e}", flag.display())),
     }
+    reset_eink_driver(eink_dir, &log);
     let ok = match Command::new(cmd)
         .arg("start")
         .stdin(Stdio::null())
@@ -76,10 +103,24 @@ mod tests {
         std::fs::write(paths.enabled_flag(), b"").unwrap();
         std::fs::write(paths.pid_file(), b"1").unwrap();
 
-        let ok = leave_to_stock(&paths, "test reason", "true");
+        let eink = root.join("eink");
+        std::fs::create_dir_all(&eink).unwrap();
+        std::fs::write(eink.join("override_upd_mode"), "1").unwrap();
+        std::fs::write(eink.join("skip_buffers_equal"), "0").unwrap();
+        // The fake framework records the driver state it sees when it starts.
+        let fw = root.join("framework");
+        std::fs::write(
+            &fw,
+            format!("#!/bin/sh\ncat {0}/override_upd_mode {0}/skip_buffers_equal > {0}/seen\n", eink.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&fw, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+
+        let ok = leave_to_stock(&paths, "test reason", fw.to_str().unwrap(), &eink);
 
         assert!(ok);
         assert!(!flag.exists());
+        assert_eq!(std::fs::read_to_string(eink.join("seen")).unwrap(), "01", "override 0, skip 1 before start");
         assert!(!paths.pid_file().exists());
         assert!(paths.enabled_flag().exists(), "ENABLED must never be touched");
         let log = std::fs::read_to_string(paths.log_file()).unwrap();
@@ -96,7 +137,8 @@ mod tests {
         let flag = paths.dont_start_framework();
         std::fs::write(&flag, b"").unwrap();
 
-        assert!(!leave_to_stock(&paths, "x", "/nonexistent/framework"));
+        // Missing sysfs dir and missing framework command: only logged, flag still removed.
+        assert!(!leave_to_stock(&paths, "x", "/nonexistent/framework", &root.join("no-eink")));
         assert!(!flag.exists());
         let _ = std::fs::remove_dir_all(&root);
     }
