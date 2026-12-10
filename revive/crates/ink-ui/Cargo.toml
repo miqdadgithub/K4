@@ -3,4 +3,9 @@ name = "ink-ui"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+host = ["dep:png"]
+
 [dependencies]
+k4-platform = { path = "../k4-platform" }
+png = { version = "0.18", optional = true }
