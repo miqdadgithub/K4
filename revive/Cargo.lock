@@ -239,6 +239,11 @@ dependencies = [
 [[package]]
 name = "revive-session"
 version = "0.1.0"
+dependencies = [
+ "k4-platform",
+ "libc",
+ "revive-core",
+]
 
 [[package]]
 name = "serde"

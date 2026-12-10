@@ -1,0 +1,280 @@
+use std::collections::VecDeque;
+use std::fs;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::path::Path;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use revive_core::{take_handoff, write_atomic, Handoff, Paths};
+
+use crate::log::Logger;
+use crate::stock::return_to_stock;
+
+pub const CRASH_WINDOW_S: u64 = 120;
+pub const CRASH_MAX: usize = 3;
+pub const MSG_RETURN: &str = "user chose Return to Amazon UI (this boot only)";
+pub const MSG_CRASHING: &str = "home kept crashing: removing DONT_START_FRAMEWORK and starting the stock UI";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    Restart,
+    GiveUp,
+}
+
+/// Gives up once `max` abnormal exits fall within `window_s` seconds.
+pub struct CrashTracker {
+    window_s: u64,
+    max: usize,
+    exits: VecDeque<u64>,
+}
+
+impl CrashTracker {
+    pub fn new(window_s: u64, max: usize) -> Self {
+        CrashTracker { window_s, max, exits: VecDeque::new() }
+    }
+
+    /// Record an exit of `home` at `now_s` (monotonic seconds). Clean exits clear the history.
+    pub fn record(&mut self, now_s: u64, clean: bool) -> Verdict {
+        if clean {
+            self.exits.clear();
+            return Verdict::Restart;
+        }
+        self.exits.push_back(now_s);
+        while let Some(&t) = self.exits.front() {
+            if now_s.saturating_sub(t) >= self.window_s {
+                self.exits.pop_front();
+            } else {
+                break;
+            }
+        }
+        if self.exits.len() >= self.max {
+            Verdict::GiveUp
+        } else {
+            Verdict::Restart
+        }
+    }
+}
+
+/// The pid in `pid_file` if it names a live process other than us.
+pub fn live_session_pid(pid_file: &Path) -> Option<u32> {
+    let pid: u32 = fs::read_to_string(pid_file).ok()?.trim().parse().ok()?;
+    if pid == 0 || pid == std::process::id() {
+        return None;
+    }
+    Path::new(&format!("/proc/{pid}")).exists().then_some(pid)
+}
+
+static STOP: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn on_stop_signal(_sig: libc::c_int) {
+    STOP.store(true, Ordering::SeqCst);
+}
+
+fn install_signal_handlers() {
+    for sig in [libc::SIGTERM, libc::SIGINT] {
+        unsafe {
+            let mut sa: libc::sigaction = std::mem::zeroed();
+            sa.sa_sigaction = on_stop_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
+            libc::sigemptyset(&mut sa.sa_mask);
+            libc::sigaction(sig, &sa, std::ptr::null_mut());
+        }
+    }
+}
+
+fn stopping() -> bool {
+    STOP.load(Ordering::SeqCst)
+}
+
+/// Sleep up to `d`, waking early on a stop signal. Returns true if stopping.
+fn sleep_or_stop(d: Duration) -> bool {
+    let end = Instant::now() + d;
+    while Instant::now() < end {
+        if stopping() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    stopping()
+}
+
+/// Spawn `program` in its own process group so a stop can kill everything it started.
+fn spawn(program: &Path, args: &[String]) -> std::io::Result<Child> {
+    Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .process_group(0)
+        .spawn()
+}
+
+fn signal_group(child: &Child, sig: libc::c_int) {
+    unsafe {
+        libc::kill(-(child.id() as libc::pid_t), sig);
+    }
+}
+
+/// SIGTERM the child's group, SIGKILL after ~2 s, then reap it.
+fn terminate(mut child: Child) {
+    signal_group(&child, libc::SIGTERM);
+    let end = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < end {
+        if let Ok(Some(_)) = child.try_wait() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    signal_group(&child, libc::SIGKILL);
+    let _ = child.wait();
+}
+
+/// Wait for the child; `None` if a stop signal arrived (the child is then terminated).
+fn wait_or_stop(mut child: Child, log: &Logger) -> Option<ExitStatus> {
+    loop {
+        if stopping() {
+            terminate(child);
+            return None;
+        }
+        match child.try_wait() {
+            Ok(Some(st)) => return Some(st),
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Err(e) => {
+                log.log(&format!("wait failed: {e}"));
+                terminate(child);
+                return Some(ExitStatus::from_raw(1 << 8));
+            }
+        }
+    }
+}
+
+fn describe(st: &ExitStatus) -> String {
+    match (st.code(), st.signal()) {
+        (Some(c), _) => format!("exit code {c}"),
+        (None, Some(s)) => format!("signal {s}"),
+        _ => st.to_string(),
+    }
+}
+
+fn stop(paths: &Paths, log: &Logger) -> i32 {
+    let _ = fs::remove_file(paths.pid_file());
+    log.log("session stop");
+    0
+}
+
+/// `revive-session` with no arguments: supervise `home` until stopped or handed back to stock.
+/// Returns the exit code (only on stop or refusal; stock hand-back exits inside).
+pub fn run(paths: &Paths) -> i32 {
+    let _ = fs::create_dir_all(paths.us.join("logs"));
+    let log = Logger::new(paths.log_file());
+
+    if let Some(pid) = live_session_pid(&paths.pid_file()) {
+        log.log(&format!("another session is already running (pid {pid})"));
+        return 1;
+    }
+    install_signal_handlers();
+    if let Err(e) = fs::create_dir_all(&paths.run) {
+        return_to_stock(paths, &format!("cannot create {}: {e}; starting the stock UI", paths.run.display()));
+    }
+    if let Err(e) = write_atomic(&paths.pid_file(), format!("{}\n", std::process::id()).as_bytes()) {
+        log.log(&format!("cannot write {}: {e}", paths.pid_file().display()));
+    }
+    log.log("session start");
+    // A hand-off left over from an earlier session must not be acted on.
+    let _ = take_handoff(&paths.handoff());
+
+    let home = paths.us.join("bin").join("home");
+    let started = Instant::now();
+    let mut tracker = CrashTracker::new(CRASH_WINDOW_S, CRASH_MAX);
+    loop {
+        if stopping() {
+            return stop(paths, &log);
+        }
+        let status = match spawn(&home, &[]) {
+            Ok(child) => match wait_or_stop(child, &log) {
+                Some(st) => {
+                    log.log(&format!("home exited: {}", describe(&st)));
+                    Some(st)
+                }
+                None => return stop(paths, &log),
+            },
+            Err(e) => {
+                log.log(&format!("cannot start {}: {e}", home.display()));
+                None
+            }
+        };
+        match take_handoff(&paths.handoff()) {
+            Some(Handoff::LaunchExternal { program, args, .. }) => {
+                log.log(&format!("launching {program} {args:?}"));
+                match spawn(Path::new(&program), &args) {
+                    Ok(child) => match wait_or_stop(child, &log) {
+                        Some(st) => log.log(&format!("{program} exited: {}", describe(&st))),
+                        None => return stop(paths, &log),
+                    },
+                    Err(e) => log.log(&format!("cannot start {program}: {e}")),
+                }
+            }
+            Some(Handoff::ReturnToStock) => return_to_stock(paths, MSG_RETURN),
+            Some(Handoff::Launch { app_id }) => {
+                log.log(&format!("Launch {app_id}: not supported yet, restarting home"));
+            }
+            None => {
+                let clean = status.is_some_and(|s| s.success());
+                match tracker.record(started.elapsed().as_secs(), clean) {
+                    Verdict::GiveUp => return_to_stock(paths, MSG_CRASHING),
+                    Verdict::Restart => {
+                        if sleep_or_stop(Duration::from_secs(1)) {
+                            return stop(paths, &log);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn three_crashes_in_window_give_up() {
+        let mut t = CrashTracker::new(120, 3);
+        assert_eq!(t.record(0, false), Verdict::Restart);
+        assert_eq!(t.record(30, false), Verdict::Restart);
+        assert_eq!(t.record(60, false), Verdict::GiveUp);
+    }
+
+    #[test]
+    fn crashes_outside_window_restart() {
+        let mut t = CrashTracker::new(120, 3);
+        t.record(0, false);
+        t.record(100, false);
+        assert_eq!(t.record(300, false), Verdict::Restart);
+    }
+
+    #[test]
+    fn clean_exit_resets() {
+        let mut t = CrashTracker::new(120, 3);
+        t.record(0, false);
+        t.record(1, false);
+        t.record(2, true);
+        assert_eq!(t.record(3, false), Verdict::Restart);
+    }
+
+    #[test]
+    fn pid_liveness() {
+        let d = std::env::temp_dir().join(format!("revive-session-pid-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("session.pid");
+        assert_eq!(live_session_pid(&p), None); // missing
+        std::fs::write(&p, "garbage").unwrap();
+        assert_eq!(live_session_pid(&p), None);
+        std::fs::write(&p, format!("{}\n", std::process::id())).unwrap();
+        assert_eq!(live_session_pid(&p), None); // our own pid does not count
+        std::fs::write(&p, "1").unwrap();
+        assert_eq!(live_session_pid(&p), Some(1)); // init is always alive
+        std::fs::write(&p, "999999999").unwrap();
+        assert_eq!(live_session_pid(&p), None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

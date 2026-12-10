@@ -3,8 +3,18 @@ name = "revive-session"
 version = "0.1.0"
 edition = "2021"
 
+[lib]
+name = "revive_session"
+path = "src/lib.rs"
+
 [[bin]]
 name = "revive-session"
 path = "src/main.rs"
 
 [dependencies]
+k4-platform = { path = "../../crates/k4-platform" }
+libc = "0.2"
+revive-core = { path = "../../crates/revive-core" }
+
+[dev-dependencies]
+libc = "0.2"
