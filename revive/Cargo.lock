@@ -208,6 +208,9 @@ dependencies = [
 name = "revive-core"
 version = "0.1.0"
 dependencies = [
+ "ink-ui",
+ "k4-platform",
+ "libc",
  "serde",
  "serde_json",
  "toml_edit",
@@ -217,7 +220,10 @@ dependencies = [
 name = "revive-home"
 version = "0.1.0"
 dependencies = [
+ "ink-ui",
  "k4-platform",
+ "libc",
+ "revive-core",
 ]
 
 [[package]]
@@ -226,6 +232,8 @@ version = "0.1.0"
 dependencies = [
  "ink-ui",
  "k4-platform",
+ "revive-core",
+ "revive-home",
 ]
 
 [[package]]

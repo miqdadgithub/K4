@@ -1,0 +1,146 @@
+//! The home screen as a whole: the five tabs, the layout, and getting frames onto the
+//! e-ink panel with as little refreshing as possible.
+use ink_ui::{Canvas, Fonts, RefreshPolicy, SCREEN_H, SCREEN_W};
+use k4_platform::{DeviceStatus, Display, GrayFrame, Rect, Refresh};
+use revive_core::{App, AppAction, AppManifest, Gesture, HomeLayout, LocalTime, Placement, RenderCx, Settings, TodayTabsLayout};
+use std::io;
+
+use crate::more::MoreApp;
+use crate::placeholder::PlaceholderApp;
+use crate::read::{ReadApp, KOREADER_ID};
+use crate::today::TodayApp;
+
+/// Home tabs in order: Home, Read, Calendar, Tasks, More. The `koreader` manifest backs
+/// the Read tab; other plugins with `placement = more` are listed under More.
+pub fn build_apps(manifests: &[AppManifest]) -> Vec<Box<dyn App>> {
+    let koreader = manifests.iter().find(|m| m.id == KOREADER_ID).cloned();
+    let more: Vec<AppManifest> =
+        manifests.iter().filter(|m| m.id != KOREADER_ID && m.placement == Placement::More).cloned().collect();
+    vec![
+        Box::new(TodayApp::new()),
+        Box::new(ReadApp::new(koreader)),
+        Box::new(PlaceholderApp::new("calendar", "Calendar")),
+        Box::new(PlaceholderApp::new("tasks", "Tasks")),
+        Box::new(MoreApp::new(more)),
+    ]
+}
+
+pub struct Shell {
+    apps: Vec<Box<dyn App>>,
+    layout: TodayTabsLayout,
+    selected: usize,
+    pub fonts: Fonts,
+    pub settings: Settings,
+    pub now: LocalTime,
+    pub status: DeviceStatus,
+    pub canvas: Canvas,
+}
+
+impl Shell {
+    pub fn new(fonts: Fonts, settings: Settings, manifests: &[AppManifest], now: LocalTime, status: DeviceStatus) -> Self {
+        Shell {
+            apps: build_apps(manifests),
+            layout: TodayTabsLayout::new(),
+            selected: 0,
+            fonts,
+            settings,
+            now,
+            status,
+            canvas: Canvas::new(SCREEN_W as u32, SCREEN_H as u32),
+        }
+    }
+
+    pub fn selected(&self) -> usize {
+        self.selected
+    }
+
+    pub fn tab_titles(&self) -> Vec<&str> {
+        self.apps.iter().map(|a| a.title()).collect()
+    }
+
+    /// Draws the whole screen into `canvas`.
+    pub fn render(&mut self) {
+        let mut cx = RenderCx {
+            canvas: &mut self.canvas,
+            fonts: &self.fonts,
+            settings: &self.settings,
+            now: self.now,
+            status: &self.status,
+        };
+        self.layout.render(&mut cx, &mut self.apps, self.selected);
+    }
+
+    pub fn on_gesture(&mut self, g: Gesture) -> AppAction {
+        self.layout.on_gesture(g, &mut self.apps, &mut self.selected)
+    }
+}
+
+/// Bounding box of the pixels that differ between two frames of the same size.
+pub fn diff_rect(a: &GrayFrame, b: &GrayFrame) -> Option<Rect> {
+    if a.width != b.width || a.height != b.height {
+        return Some(Rect { x: 0, y: 0, w: b.width as i32, h: b.height as i32 });
+    }
+    let w = a.width as usize;
+    let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0, 0);
+    for (y, (ra, rb)) in a.pixels.chunks_exact(w).zip(b.pixels.chunks_exact(w)).enumerate() {
+        if ra == rb {
+            continue;
+        }
+        let first = ra.iter().zip(rb).position(|(p, q)| p != q).unwrap_or(0);
+        let last = w - 1 - ra.iter().rev().zip(rb.iter().rev()).position(|(p, q)| p != q).unwrap_or(0);
+        x0 = x0.min(first);
+        x1 = x1.max(last);
+        y0 = y0.min(y);
+        y1 = y;
+    }
+    (x0 != usize::MAX).then(|| Rect { x: x0 as i32, y: y0 as i32, w: (x1 - x0 + 1) as i32, h: (y1 - y0 + 1) as i32 })
+}
+
+/// Sends frames to the panel: the first frame and forced updates as a full-screen full
+/// refresh; otherwise only the changed rectangle as a partial refresh, except that every
+/// `full_every`-th update (via `RefreshPolicy`) becomes a full-screen full refresh.
+pub struct Presenter {
+    last: Option<GrayFrame>,
+    policy: RefreshPolicy,
+}
+
+impl Presenter {
+    pub fn new(full_every: u32) -> Self {
+        Presenter { last: None, policy: RefreshPolicy::new(full_every) }
+    }
+
+    /// Returns the refresh used, or `None` if nothing changed.
+    pub fn present<D: Display>(&mut self, d: &mut D, frame: &GrayFrame, force_full: bool) -> io::Result<Option<Refresh>> {
+        let screen = Rect { x: 0, y: 0, w: frame.width as i32, h: frame.height as i32 };
+        let changed = match &self.last {
+            None => Some(screen),
+            Some(prev) => diff_rect(prev, frame),
+        };
+        let force = force_full || self.last.is_none();
+        let Some(rect) = (if force { Some(screen) } else { changed }) else { return Ok(None) };
+        let mode = self.policy.decide(force);
+        let rect = if mode == Refresh::Full { screen } else { rect };
+        self.send(d, frame, rect, mode)
+    }
+
+    /// Partial refresh of the changed rectangle that does not count toward the periodic
+    /// full refresh (minute clock ticks, status changes), so an idle screen never flashes.
+    pub fn present_quiet<D: Display>(&mut self, d: &mut D, frame: &GrayFrame) -> io::Result<Option<Refresh>> {
+        match &self.last {
+            None => self.present(d, frame, true),
+            Some(prev) => match diff_rect(prev, frame) {
+                None => Ok(None),
+                Some(rect) => self.send(d, frame, rect, Refresh::Partial),
+            },
+        }
+    }
+
+    fn send<D: Display>(&mut self, d: &mut D, frame: &GrayFrame, rect: Rect, mode: Refresh) -> io::Result<Option<Refresh>> {
+        d.present(frame, rect, mode)?;
+        match &mut self.last {
+            Some(prev) if prev.pixels.len() == frame.pixels.len() => prev.pixels.copy_from_slice(&frame.pixels),
+            _ => self.last = Some(frame.clone()),
+        }
+        Ok(Some(mode))
+    }
+}

@@ -3,9 +3,16 @@ name = "revive-home"
 version = "0.1.0"
 edition = "2021"
 
+[lib]
+name = "revive_home"
+path = "src/lib.rs"
+
 [[bin]]
 name = "home"
 path = "src/main.rs"
 
 [dependencies]
+ink-ui = { path = "../../crates/ink-ui" }
 k4-platform = { path = "../../crates/k4-platform" }
+libc = "0.2"
+revive-core = { path = "../../crates/revive-core" }

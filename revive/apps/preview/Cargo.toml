@@ -10,3 +10,5 @@ path = "src/main.rs"
 [dependencies]
 ink-ui = { path = "../../crates/ink-ui", features = ["host"] }
 k4-platform = { path = "../../crates/k4-platform" }
+revive-core = { path = "../../crates/revive-core" }
+revive-home = { path = "../home" }

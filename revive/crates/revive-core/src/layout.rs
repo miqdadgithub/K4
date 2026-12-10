@@ -1,0 +1,201 @@
+//! Home layouts: how the shell arranges apps and routes gestures between them.
+use crate::app::{App, AppAction, Gesture, RenderCx};
+use crate::clock::format_time;
+use ink_ui::{draw_tab_bar, draw_top_bar, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W, TAB_BAR_H, TOP_BAR_H};
+use k4_platform::{Key, Rect};
+
+/// Area between the top bar and the tab bar, where the selected app draws.
+pub const CONTENT: Rect = Rect { x: 0, y: TOP_BAR_H, w: SCREEN_W, h: SCREEN_H - TOP_BAR_H - TAB_BAR_H };
+
+/// Product name shown at the left of the top bar.
+pub const PRODUCT_NAME: &str = "REVIVE";
+
+/// Shown in the weather slot until weather arrives (Plan 3).
+pub const NO_WEATHER: &str = "—";
+
+fn tab_icon(app_id: &str) -> Icon {
+    match app_id {
+        "home" => Icon::Home,
+        "read" => Icon::Read,
+        "calendar" => Icon::Calendar,
+        "tasks" => Icon::Tasks,
+        _ => Icon::More,
+    }
+}
+
+pub trait HomeLayout {
+    fn render(&mut self, cx: &mut RenderCx, apps: &mut [Box<dyn App>], selected_tab: usize);
+    fn on_gesture(&mut self, g: Gesture, apps: &mut [Box<dyn App>], selected_tab: &mut usize) -> AppAction;
+}
+
+/// Mockup A: top bar, the selected app's page, and a bottom tab bar.
+///
+/// Focus model: the tab bar has focus by default. Left/Right switch tabs (wrapping) and
+/// always return focus to the tab bar; Home goes to tab 0. On a tab whose app
+/// `takes_focus()`, Down or Select move focus into the app's content; after that every
+/// gesture goes to the app, except Back (and Up when the app has nowhere to move, i.e.
+/// answers `AppAction::None`), which return focus to the tab bar. On a tab whose app does
+/// not take focus, Select is passed to the app as `Tap(Select)` (Read launches KOReader).
+#[derive(Default)]
+pub struct TodayTabsLayout {
+    focused: bool,
+}
+
+impl TodayTabsLayout {
+    pub fn new() -> Self { Self::default() }
+    pub fn focused(&self) -> bool { self.focused }
+
+    fn unfocus(&mut self, app: &mut dyn App) -> AppAction {
+        self.focused = false;
+        app.set_focused(false);
+        AppAction::Redraw
+    }
+
+    fn switch(&mut self, apps: &mut [Box<dyn App>], selected_tab: &mut usize, to: usize) -> AppAction {
+        if self.focused {
+            self.unfocus(apps[*selected_tab].as_mut());
+        }
+        *selected_tab = to;
+        AppAction::Redraw
+    }
+}
+
+impl HomeLayout for TodayTabsLayout {
+    fn render(&mut self, cx: &mut RenderCx, apps: &mut [Box<dyn App>], selected_tab: usize) {
+        let dark = cx.settings.text_darkness;
+        let bar = TopBarModel {
+            title: PRODUCT_NAME.into(),
+            time: format_time(&cx.now, cx.settings.clock_24h),
+            weather: Some(NO_WEATHER.into()),
+            wifi: cx.status.wifi,
+            battery_pct: cx.status.battery_pct,
+            charging: cx.status.charging,
+        };
+        draw_top_bar(cx.canvas, cx.fonts, &bar, dark);
+        cx.canvas.fill_rect(CONTENT, 255);
+        if let Some(app) = apps.get_mut(selected_tab) {
+            app.render(cx, CONTENT);
+        }
+        let tabs: Vec<TabItem> =
+            apps.iter().map(|a| TabItem { label: a.title().to_string(), icon: tab_icon(a.id()) }).collect();
+        if !tabs.is_empty() {
+            draw_tab_bar(cx.canvas, cx.fonts, &tabs, selected_tab, dark);
+        }
+    }
+
+    fn on_gesture(&mut self, g: Gesture, apps: &mut [Box<dyn App>], selected_tab: &mut usize) -> AppAction {
+        let n = apps.len();
+        if n == 0 {
+            return AppAction::None;
+        }
+        if *selected_tab >= n {
+            *selected_tab = 0;
+        }
+        match g {
+            Gesture::Tap(Key::Left) => self.switch(apps, selected_tab, (*selected_tab + n - 1) % n),
+            Gesture::Tap(Key::Right) => self.switch(apps, selected_tab, (*selected_tab + 1) % n),
+            Gesture::Tap(Key::Home) | Gesture::Hold(Key::Home) => {
+                if *selected_tab == 0 && !self.focused {
+                    AppAction::None
+                } else {
+                    self.switch(apps, selected_tab, 0)
+                }
+            }
+            _ if self.focused => {
+                let app = &mut apps[*selected_tab];
+                match g {
+                    Gesture::Tap(Key::Back) => self.unfocus(app.as_mut()),
+                    Gesture::Tap(Key::Up) => match app.on_gesture(g) {
+                        AppAction::None => self.unfocus(app.as_mut()),
+                        a => a,
+                    },
+                    _ => app.on_gesture(g),
+                }
+            }
+            Gesture::Tap(Key::Down) | Gesture::Tap(Key::Select) if apps[*selected_tab].takes_focus() => {
+                self.focused = true;
+                apps[*selected_tab].set_focused(true);
+                AppAction::Redraw
+            }
+            Gesture::Tap(Key::Select) => apps[*selected_tab].on_gesture(g),
+            _ => AppAction::None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::handoff::Handoff;
+    use crate::{LocalTime, Settings};
+    use ink_ui::{Canvas, Fonts};
+    use k4_platform::{DeviceStatus, Key, Rect, WifiState};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    /// Test app that records the gestures it receives.
+    struct Probe { id: String, focusable: bool, log: Rc<RefCell<Vec<(String, Gesture)>>>, reply: fn(Gesture) -> AppAction }
+    impl App for Probe {
+        fn id(&self) -> &str { &self.id }
+        fn title(&self) -> &str { &self.id }
+        fn render(&mut self, cx: &mut RenderCx, area: Rect) { cx.canvas.fill_rect(Rect { h: 10, ..area }, 128); }
+        fn on_gesture(&mut self, g: Gesture) -> AppAction { self.log.borrow_mut().push((self.id.clone(), g)); (self.reply)(g) }
+        fn takes_focus(&self) -> bool { self.focusable }
+    }
+    fn none(_: Gesture) -> AppAction { AppAction::None }
+    fn launch(g: Gesture) -> AppAction { if g == Gesture::Tap(Key::Select) { AppAction::Handoff(Handoff::ReturnToStock) } else { AppAction::None } }
+    fn redraw(_: Gesture) -> AppAction { AppAction::Redraw }
+
+    fn five(log: &Rc<RefCell<Vec<(String, Gesture)>>>) -> Vec<Box<dyn App>> {
+        let mk = |id: &str, focusable, reply| Box::new(Probe { id: id.into(), focusable, log: log.clone(), reply }) as Box<dyn App>;
+        vec![mk("home", false, none), mk("read", false, launch), mk("calendar", false, none), mk("tasks", false, none), mk("more", true, redraw)]
+    }
+
+    #[test] fn tabs_wrap_and_home_resets() {
+        let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new(); let mut sel = 0;
+        l.on_gesture(Gesture::Tap(Key::Left), &mut apps, &mut sel); assert_eq!(sel, 4);
+        l.on_gesture(Gesture::Tap(Key::Right), &mut apps, &mut sel); assert_eq!(sel, 0);
+        l.on_gesture(Gesture::Tap(Key::Right), &mut apps, &mut sel); l.on_gesture(Gesture::Tap(Key::Right), &mut apps, &mut sel); assert_eq!(sel, 2);
+        l.on_gesture(Gesture::Tap(Key::Home), &mut apps, &mut sel); assert_eq!(sel, 0);
+    }
+    #[test] fn select_on_read_tab_launches_directly() {
+        let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new(); let mut sel = 1;
+        assert!(matches!(l.on_gesture(Gesture::Tap(Key::Select), &mut apps, &mut sel), AppAction::Handoff(_)));
+    }
+    #[test] fn down_focuses_more_and_gestures_reach_it_until_back() {
+        let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new(); let mut sel = 4;
+        l.on_gesture(Gesture::Tap(Key::Down), &mut apps, &mut sel); assert!(l.focused()); assert!(log.borrow().is_empty());
+        l.on_gesture(Gesture::Hold(Key::Select), &mut apps, &mut sel);
+        assert_eq!(log.borrow().last(), Some(&("more".to_string(), Gesture::Hold(Key::Select))));
+        l.on_gesture(Gesture::Tap(Key::Back), &mut apps, &mut sel); assert!(!l.focused());
+        let n = log.borrow().len(); l.on_gesture(Gesture::Hold(Key::Select), &mut apps, &mut sel); assert_eq!(log.borrow().len(), n);
+    }
+    #[test] fn unfocusable_app_cannot_take_focus() {
+        let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new(); let mut sel = 0;
+        assert_eq!(l.on_gesture(Gesture::Tap(Key::Down), &mut apps, &mut sel), AppAction::None); assert!(!l.focused());
+    }
+    #[test] fn tab_switch_leaves_focus() {
+        let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new(); let mut sel = 4;
+        l.on_gesture(Gesture::Tap(Key::Select), &mut apps, &mut sel); assert!(l.focused());
+        l.on_gesture(Gesture::Tap(Key::Right), &mut apps, &mut sel); assert_eq!(sel, 0); assert!(!l.focused());
+    }
+    #[test] fn empty_app_list_does_not_panic() {
+        let mut apps: Vec<Box<dyn App>> = Vec::new(); let mut l = TodayTabsLayout::new(); let mut sel = 0;
+        for k in [Key::Left, Key::Right, Key::Home, Key::Down, Key::Select] { l.on_gesture(Gesture::Tap(k), &mut apps, &mut sel); }
+        let f = Fonts::embedded(); let mut c = Canvas::new(600, 800); let s = Settings::default();
+        let st = DeviceStatus { battery_pct: 50, charging: false, wifi: WifiState::Off };
+        let mut cx = RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: LocalTime { year: 1970, month: 1, day: 1, weekday: 4, hour: 0, minute: 0 }, status: &st };
+        l.render(&mut cx, &mut apps, 7);
+    }
+    #[test] fn render_draws_bars_and_selected_tab() {
+        let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new();
+        let f = Fonts::embedded(); let mut c = Canvas::new(600, 800); let s = Settings::default();
+        let st = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
+        let mut cx = RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: LocalTime { year: 2026, month: 12, day: 6, weekday: 0, hour: 14, minute: 32 }, status: &st };
+        l.render(&mut cx, &mut apps, 2);
+        assert_eq!(c.frame.get(300, 43), 0); // top bar rule
+        assert_eq!(c.frame.get(300, 44), 128); // app content starts right under the bar
+        assert_eq!(c.frame.get(240 + 5, 795), 0); // Calendar cell is inverted
+        assert_eq!(c.frame.get(5, 795), 255);
+    }
+}

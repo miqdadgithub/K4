@@ -1,0 +1,147 @@
+use ink_ui::{Canvas, Fonts};
+use k4_platform::{DeviceStatus, Display, GrayFrame, Key, Rect, Refresh, WifiState};
+use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, LocalTime, Placement, RenderCx, Settings};
+use revive_home::more::MoreApp;
+use revive_home::read::ReadApp;
+use revive_home::shell::{diff_rect, Presenter, Shell};
+use revive_home::today::TodayApp;
+use std::path::PathBuf;
+
+fn manifest(id: &str, placement: Placement) -> AppManifest {
+    AppManifest {
+        id: id.into(),
+        name: format!("{id} app"),
+        exec: PathBuf::from(format!("/mnt/us/{id}/run.sh")),
+        args: vec!["-x".into()],
+        icon: None,
+        placement,
+        handles_power: true,
+    }
+}
+const SUNDAY: LocalTime = LocalTime { year: 2026, month: 12, day: 6, weekday: 0, hour: 14, minute: 32 };
+const EPOCH: LocalTime = LocalTime { year: 1970, month: 1, day: 1, weekday: 4, hour: 0, minute: 0 };
+fn status() -> DeviceStatus { DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected } }
+
+#[test]
+fn hold_select_in_more_returns_to_stock() {
+    let mut more = MoreApp::new(vec![]);
+    more.set_focused(true);
+    assert!(matches!(more.on_gesture(Gesture::Hold(Key::Select)), AppAction::Handoff(Handoff::ReturnToStock)));
+}
+
+#[test]
+fn more_lists_plugins_then_return_item() {
+    let mut more = MoreApp::new(vec![manifest("notes", Placement::More)]);
+    assert_eq!(more.items(), vec!["notes app".to_string(), "Return to Amazon UI".to_string()]);
+    more.set_focused(true);
+    // On the plugin: tap launches it, hold does not return to stock.
+    assert_eq!(more.on_gesture(Gesture::Hold(Key::Select)), AppAction::None);
+    assert!(matches!(more.on_gesture(Gesture::Tap(Key::Select)), AppAction::Handoff(Handoff::LaunchExternal { .. })));
+    assert_eq!(more.on_gesture(Gesture::Tap(Key::Up)), AppAction::None); // already at top
+    assert_eq!(more.on_gesture(Gesture::Tap(Key::Down)), AppAction::Redraw);
+    assert_eq!(more.on_gesture(Gesture::Tap(Key::Down)), AppAction::None); // already at bottom
+    assert_eq!(more.on_gesture(Gesture::Tap(Key::Select)), AppAction::None); // tap only shows the hint
+    assert_eq!(more.on_gesture(Gesture::Hold(Key::Select)), AppAction::Handoff(Handoff::ReturnToStock));
+}
+
+#[test]
+fn read_tab_without_koreader_shows_message() {
+    let mut read = ReadApp::new(None);
+    assert_eq!(read.last_message(), None);
+    assert!(matches!(read.on_gesture(Gesture::Tap(Key::Select)), AppAction::Redraw));
+    assert_eq!(read.last_message(), Some("KOReader is not installed"));
+    let f = Fonts::embedded();
+    let mut c = Canvas::new(600, 800);
+    let s = Settings::default();
+    let st = status();
+    read.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: SUNDAY, status: &st }, Rect { x: 0, y: 44, w: 600, h: 670 });
+    assert!(c.frame.pixels.iter().any(|&p| p < 128), "message was drawn");
+}
+
+#[test]
+fn read_tab_with_koreader_launches_it() {
+    let mut read = ReadApp::new(Some(manifest("koreader", Placement::Tab)));
+    assert_eq!(
+        read.on_gesture(Gesture::Tap(Key::Select)),
+        AppAction::Handoff(Handoff::LaunchExternal { program: "/mnt/us/koreader/run.sh".into(), args: vec!["-x".into()], handles_power: true })
+    );
+}
+
+#[test]
+fn today_renders_with_unset_clock() {
+    let mut t = TodayApp::new();
+    let f = Fonts::embedded();
+    let mut c = Canvas::new(600, 800);
+    let s = Settings::default();
+    let st = DeviceStatus { battery_pct: 0, charging: false, wifi: WifiState::Off };
+    t.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: EPOCH, status: &st }, Rect { x: 0, y: 44, w: 600, h: 670 });
+    assert!(c.frame.pixels.iter().any(|&p| p < 128));
+}
+
+#[test]
+fn shell_has_five_tabs_in_order_and_reads_koreader_manifest() {
+    let mans = vec![manifest("koreader", Placement::More), manifest("notes", Placement::More)];
+    let shell = Shell::new(Fonts::embedded(), Settings::default(), &mans, SUNDAY, status());
+    assert_eq!(shell.tab_titles(), vec!["Home", "Read", "Calendar", "Tasks", "More"]);
+}
+
+#[test]
+fn shell_renders_today_and_clock_change_is_small() {
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status());
+    shell.render();
+    let before = shell.canvas.frame.clone();
+    assert_eq!(before.get(300, 43), 0);
+    assert_eq!(before.get(5, 795), 0, "Home tab selected");
+    shell.now = LocalTime { minute: 33, ..SUNDAY };
+    shell.render();
+    let r = diff_rect(&before, &shell.canvas.frame).expect("clock changed");
+    assert!(r.y + r.h <= 200, "only the clock area changes: {r:?}");
+}
+
+#[test]
+fn shell_tab_switch_reports_change() {
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status());
+    assert_eq!(shell.on_gesture(Gesture::Tap(Key::Right)), AppAction::Redraw);
+    assert_eq!(shell.selected(), 1);
+}
+
+struct FakeDisplay(Vec<(Rect, Refresh)>);
+impl Display for FakeDisplay {
+    fn size(&self) -> (u32, u32) { (600, 800) }
+    fn present(&mut self, _f: &GrayFrame, rect: Rect, mode: Refresh) -> std::io::Result<()> { self.0.push((rect, mode)); Ok(()) }
+}
+
+#[test]
+fn presenter_partial_then_periodic_full() {
+    let mut d = FakeDisplay(Vec::new());
+    let mut p = Presenter::new(3);
+    let mut f = GrayFrame::new(600, 800, 255);
+    let full = Rect { x: 0, y: 0, w: 600, h: 800 };
+    assert_eq!(p.present(&mut d, &f, false).unwrap(), Some(Refresh::Full)); // first frame
+    assert_eq!(p.present(&mut d, &f, false).unwrap(), None); // nothing changed
+    f.set(10, 20, 0);
+    assert_eq!(p.present(&mut d, &f, false).unwrap(), Some(Refresh::Partial));
+    f.set(11, 20, 0);
+    assert_eq!(p.present(&mut d, &f, false).unwrap(), Some(Refresh::Partial));
+    f.set(12, 20, 0);
+    assert_eq!(p.present(&mut d, &f, false).unwrap(), Some(Refresh::Full));
+    assert_eq!(p.present(&mut d, &f, true).unwrap(), Some(Refresh::Full)); // forced
+    assert_eq!(d.0[0], (full, Refresh::Full));
+    assert_eq!(d.0[1], (Rect { x: 10, y: 20, w: 1, h: 1 }, Refresh::Partial));
+    assert_eq!(d.0[3], (full, Refresh::Full));
+}
+
+#[test]
+fn quiet_updates_are_partial_and_do_not_count() {
+    let mut d = FakeDisplay(Vec::new());
+    let mut p = Presenter::new(2);
+    let mut f = GrayFrame::new(600, 800, 255);
+    p.present(&mut d, &f, false).unwrap();
+    for i in 0..5 {
+        f.set(i, 0, 0);
+        assert_eq!(p.present_quiet(&mut d, &f).unwrap(), Some(Refresh::Partial));
+    }
+    assert_eq!(p.present_quiet(&mut d, &f).unwrap(), None);
+    f.set(100, 100, 0);
+    assert_eq!(p.present(&mut d, &f, false).unwrap(), Some(Refresh::Partial));
+}

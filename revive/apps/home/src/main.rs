@@ -1,5 +1,114 @@
-use k4_platform::{Display, EinkFb, GrayFrame, InputReader, Rect, Refresh};
+use k4_platform::{read_status, Display, EinkFb, GrayFrame, InputReader, Rect, Refresh};
+use revive_core::{load_settings, local_now, scan_apps, write_handoff, AppAction, GestureTracker, Paths};
+use revive_home::shell::{Presenter, Shell};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+
+static STOP: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn on_signal(_sig: libc::c_int) {
+    STOP.store(true, Ordering::SeqCst);
+}
+
+const STATUS_EVERY: Duration = Duration::from_secs(60);
+
+/// Prints `label: N ms` to stderr when `REVIVE_TIMING=1`.
+struct Timing(bool);
+impl Timing {
+    fn mark(&self, label: &str, since: Instant) {
+        if self.0 {
+            eprintln!("timing: {label}: {} ms", since.elapsed().as_millis());
+        }
+    }
+}
+
+/// The home screen main loop. Returns on SIGTERM/SIGINT (Ok) or after writing a hand-off.
+fn run() -> std::io::Result<()> {
+    let timing = Timing(std::env::var("REVIVE_TIMING").is_ok_and(|v| v == "1"));
+    let start = Instant::now();
+    let paths = Paths::from_env();
+    let settings = load_settings(&paths.settings());
+    let t = Instant::now();
+    let fonts = ink_ui::Fonts::embedded();
+    timing.mark("Fonts::embedded", t);
+    let manifests = scan_apps(&paths.apps_dir());
+    let t = Instant::now();
+    let status = read_status();
+    timing.mark("read_status", t);
+    let full_every = settings.full_refresh_every;
+    let mut tracker = GestureTracker::new(settings.long_press_ms);
+    let mut shell = Shell::new(fonts, settings, &manifests, local_now(), status);
+
+    let mut fb = EinkFb::open("/dev/fb0")?;
+    let mut input = InputReader::open(&["/dev/input/event0", "/dev/input/event1"])?;
+    unsafe {
+        libc::signal(libc::SIGTERM, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t);
+        libc::signal(libc::SIGINT, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t);
+    }
+
+    let mut presenter = Presenter::new(full_every);
+    let t = Instant::now();
+    shell.render();
+    timing.mark("first render", t);
+    let t = Instant::now();
+    presenter.present(&mut fb, &shell.canvas.frame, true)?;
+    timing.mark("first present (full)", t);
+    timing.mark("start to first frame", start);
+
+    let mut last_status = Instant::now();
+    while !STOP.load(Ordering::SeqCst) {
+        let events = input.poll(1000)?;
+        // dirty: user-visible change (counts toward the periodic full refresh);
+        // tick: clock/status only (always a quiet partial refresh of the changed area).
+        let (mut dirty, mut force, mut tick) = (false, false, false);
+        for ev in &events {
+            let Some(g) = tracker.feed(ev) else { continue };
+            let before = shell.selected();
+            match shell.on_gesture(g) {
+                AppAction::Handoff(h) => {
+                    let _ = std::fs::create_dir_all(&paths.run);
+                    match write_handoff(&paths.handoff(), &h) {
+                        Ok(()) => return Ok(()),
+                        Err(e) => eprintln!("home: cannot write {}: {e}", paths.handoff().display()),
+                    }
+                }
+                AppAction::Redraw => dirty = true,
+                AppAction::None => {}
+            }
+            if shell.selected() != before {
+                force = true; // tab switch: full refresh
+            }
+        }
+        let now = local_now();
+        if now != shell.now {
+            shell.now = now;
+            tick = true;
+        }
+        if last_status.elapsed() >= STATUS_EVERY {
+            last_status = Instant::now();
+            let s = read_status();
+            if s != shell.status {
+                shell.status = s;
+                tick = true;
+            }
+        }
+        if dirty || force || tick {
+            let t = Instant::now();
+            shell.render();
+            timing.mark("render", t);
+            let t = Instant::now();
+            let mode = if dirty || force {
+                presenter.present(&mut fb, &shell.canvas.frame, force)?
+            } else {
+                presenter.present_quiet(&mut fb, &shell.canvas.frame)?
+            };
+            if timing.0 {
+                eprintln!("timing: present {mode:?}: {} ms", t.elapsed().as_millis());
+            }
+        }
+    }
+    Ok(())
+}
 
 fn selftest(secs: u64) -> std::io::Result<()> {
     let mut fb = EinkFb::open("/dev/fb0")?;
@@ -34,5 +143,8 @@ fn main() {
         }
         return;
     }
-    println!("revive v2 home {}", env!("CARGO_PKG_VERSION"));
+    if let Err(e) = run() {
+        eprintln!("home: {e}");
+        std::process::exit(1);
+    }
 }
