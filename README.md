@@ -93,7 +93,7 @@ tools/                        deploy, enable and disable scripts, other helpers
 1. ✅ Understand and document the current system
 2. ✅ Reliable access (root SSH over Wi-Fi)
 3. ✅ Rebuild Revive as source code in this repo (foundation done)
-4. Boot straight into Revive (Amazon UI off, always a safe way back): enabled, reboot tests still open
+4. Boot straight into Revive (Amazon UI off, always a safe way back): scripts ready, reboot tests still open
 5. Platform: fonts, e-ink refresh, power and sleep, settings screen
 6. Apps as plugins: calendar, tasks, study, weather …
 7. One-step installer for other Kindle 4 owners

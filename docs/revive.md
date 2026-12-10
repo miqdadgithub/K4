@@ -161,7 +161,8 @@ crashing; in that case do a hard reset and hold Back while booting.
 | Crash fallback with a broken `home`, on the Kindle | **Not tested yet** (only tested on the computer) |
 | Read tab to KOReader and back | **Not tested yet** |
 
-Revive is enabled on the author's Kindle, but the reboot into Revive has not
+Revive was enabled on the author's Kindle and then switched off again for the
+night (no sleep handling yet). The reboot into Revive has not
 been tried yet (the remote reboot command did not reboot the device).
 
 ### Next
@@ -295,7 +296,7 @@ From [`evidence/logs/session.log`](../evidence/logs/session.log): the session
 started, every power action was skipped because KOReader was in front, and
 then the user held Select, which disabled Revive and started the stock UI.
 Confirmed over SSH on 6 Dec: `/var/local/revive` does not exist and there is
-no `DONT_START_FRAMEWORK` file. **Revive was disabled at that time.** (Revive v2 was enabled on 10 Dec; see above.)
+no `DONT_START_FRAMEWORK` file. **Revive was disabled at that time.** (Revive v2 was enabled briefly on 10 Dec and switched off again for the night; see above.)
 
 ## Reproducing this analysis
 

@@ -23,7 +23,7 @@ approved edits for access (see [connecting.md](connecting.md#what-we-changed-on-
 
 | Part | Issue |
 |------|-------|
-| **Revive v2**: boot into Revive | Enabled on the author's Kindle, but the **reboot into Revive has not been tested yet**. Also untested on the device: hold Back at boot, return to Amazon then reboot, crash fallback, and Read to KOReader and back. Until these are done, keep the escape routes at hand ([doc](revive.md#if-something-goes-wrong)) |
+| **Revive v2**: boot into Revive | Enabled once on the author's Kindle, then switched off again for the night (10 Dec); the **reboot into Revive has not been tested yet**. Also untested on the device: hold Back at boot, return to Amazon then reboot, crash fallback, and Read to KOReader and back. Until these are done, keep the escape routes at hand ([doc](revive.md#if-something-goes-wrong)) |
 | Revive v2: power | Revive does not manage sleep yet, so don't leave it enabled and unattended for long. Planned in the next plans |
 | Revive v2: Calendar, Tasks, Settings | Tabs exist but have no content yet. Weather shows a placeholder |
 | Revive v1 binaries | Kept as a backup in `prebuilt/revive/` (source lost, replaced by v2) |
@@ -58,7 +58,7 @@ approved edits for access (see [connecting.md](connecting.md#what-we-changed-on-
 flowchart LR
     A["1. Understand ✅"] --> B["2. Access ✅<br/>SSH over Wi-Fi"]
     B --> C["3. Revive as source ✅<br/>new Rust workspace in this repo"]
-    C --> D["4. Boot into Revive 🟡<br/>enabled, reboot test open"]
+    C --> D["4. Boot into Revive 🟡<br/>scripts ready, reboot test open"]
     D --> E["5. Platform<br/>display, fonts, refresh, power"]
     E --> F["6. Apps / plugins"]
     F --> G["7. Installer + release"]
