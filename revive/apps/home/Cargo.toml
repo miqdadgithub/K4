@@ -8,3 +8,4 @@ name = "home"
 path = "src/main.rs"
 
 [dependencies]
+k4-platform = { path = "../../crates/k4-platform" }
