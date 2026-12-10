@@ -60,10 +60,10 @@ fn run() -> std::io::Result<()> {
         let events = input.poll(1000)?;
         // dirty: user-visible change (counts toward the periodic full refresh);
         // tick: clock/status only (always a quiet partial refresh of the changed area).
-        let (mut dirty, mut force, mut tick) = (false, false, false);
+        let (mut dirty, mut tick) = (false, false);
         for ev in &events {
             let Some(g) = tracker.feed(ev) else { continue };
-            let before = shell.selected();
+            // Tab switches are ordinary redraws: partial, with every Nth update full.
             match shell.on_gesture(g) {
                 AppAction::Handoff(h) => {
                     let _ = std::fs::create_dir_all(&paths.run);
@@ -74,9 +74,6 @@ fn run() -> std::io::Result<()> {
                 }
                 AppAction::Redraw => dirty = true,
                 AppAction::None => {}
-            }
-            if shell.selected() != before {
-                force = true; // tab switch: full refresh
             }
         }
         let now = local_now();
@@ -92,13 +89,13 @@ fn run() -> std::io::Result<()> {
                 tick = true;
             }
         }
-        if dirty || force || tick {
+        if dirty || tick {
             let t = Instant::now();
             shell.render();
             timing.mark("render", t);
             let t = Instant::now();
-            let mode = if dirty || force {
-                presenter.present(&mut fb, &shell.canvas.frame, force)?
+            let mode = if dirty {
+                presenter.present(&mut fb, &shell.canvas.frame, false)?
             } else {
                 presenter.present_quiet(&mut fb, &shell.canvas.frame)?
             };

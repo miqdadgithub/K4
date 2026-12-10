@@ -14,6 +14,9 @@ use crate::today::TodayApp;
 /// the Read tab; other plugins with `placement = more` are listed under More.
 pub fn build_apps(manifests: &[AppManifest]) -> Vec<Box<dyn App>> {
     let koreader = manifests.iter().find(|m| m.id == KOREADER_ID).cloned();
+    for m in manifests.iter().filter(|m| m.id != KOREADER_ID && m.placement == Placement::Tab) {
+        eprintln!("home: plugin '{}' has placement = tab, which is not supported yet; not shown", m.id);
+    }
     let more: Vec<AppManifest> =
         manifests.iter().filter(|m| m.id != KOREADER_ID && m.placement == Placement::More).cloned().collect();
     vec![

@@ -56,7 +56,8 @@ impl App for MoreApp {
             let (fill, ink, sub) = if on { (0, 255, 255) } else { (255, 0, MUTED) };
             cx.canvas.rounded_rect(r, 14, Some(fill), Some((2, 0)));
             let label_style = TextStyle { weight: Weight::Bold, size: 22.0, grey: ink };
-            if i == self.last() {
+            // The hint is shown only on the row Hold(Select) would act on right now.
+            if i == self.last() && i == self.cursor {
                 cx.fonts.draw_fit(cx.canvas, &label_style, r.x + 20, r.y + 28, r.w - 40, label, dark);
                 let hint = TextStyle { weight: Weight::Regular, size: 17.0, grey: sub };
                 cx.fonts.draw_fit(cx.canvas, &hint, r.x + 20, r.y + 52, r.w - 40, RETURN_HINT, dark);

@@ -145,3 +145,36 @@ fn quiet_updates_are_partial_and_do_not_count() {
     f.set(100, 100, 0);
     assert_eq!(p.present(&mut d, &f, false).unwrap(), Some(Refresh::Partial));
 }
+
+#[test]
+fn hold_select_from_tab_bar_on_more_returns_to_stock() {
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status());
+    shell.on_gesture(Gesture::Tap(Key::Left));
+    assert_eq!(shell.selected(), 4);
+    assert_eq!(shell.on_gesture(Gesture::Hold(Key::Select)), AppAction::Handoff(Handoff::ReturnToStock));
+}
+
+#[test]
+fn hold_select_from_tab_bar_with_plugins_does_not_launch_or_return() {
+    let mans = vec![manifest("notes", Placement::More)];
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &mans, SUNDAY, status());
+    shell.on_gesture(Gesture::Tap(Key::Left));
+    assert_eq!(shell.on_gesture(Gesture::Hold(Key::Select)), AppAction::None);
+}
+
+#[test]
+fn tab_switches_are_partial_with_every_eighth_full() {
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status());
+    let mut d = FakeDisplay(Vec::new());
+    let mut p = Presenter::new(8);
+    shell.render();
+    assert_eq!(p.present(&mut d, &shell.canvas.frame, true).unwrap(), Some(Refresh::Full)); // first frame
+    let mut modes = Vec::new();
+    for _ in 0..8 {
+        assert_eq!(shell.on_gesture(Gesture::Tap(Key::Right)), AppAction::Redraw);
+        shell.render();
+        modes.push(p.present(&mut d, &shell.canvas.frame, false).unwrap());
+    }
+    assert_eq!(&modes[..7], &[Some(Refresh::Partial); 7]);
+    assert_eq!(modes[7], Some(Refresh::Full));
+}

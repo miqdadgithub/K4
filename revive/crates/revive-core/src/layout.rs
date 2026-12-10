@@ -36,6 +36,8 @@ pub trait HomeLayout {
 /// gesture goes to the app, except Back (and Up when the app has nowhere to move, i.e.
 /// answers `AppAction::None`), which return focus to the tab bar. On a tab whose app does
 /// not take focus, Select is passed to the app as `Tap(Select)` (Read launches KOReader).
+/// `Hold(Select)` is always passed to the current app, focused or not, so More's
+/// "Hold Select to return to the Amazon UI" works straight from the tab bar.
 #[derive(Default)]
 pub struct TodayTabsLayout {
     focused: bool,
@@ -117,7 +119,7 @@ impl HomeLayout for TodayTabsLayout {
                 apps[*selected_tab].set_focused(true);
                 AppAction::Redraw
             }
-            Gesture::Tap(Key::Select) => apps[*selected_tab].on_gesture(g),
+            Gesture::Tap(Key::Select) | Gesture::Hold(Key::Select) => apps[*selected_tab].on_gesture(g),
             _ => AppAction::None,
         }
     }
@@ -168,7 +170,12 @@ mod tests {
         l.on_gesture(Gesture::Hold(Key::Select), &mut apps, &mut sel);
         assert_eq!(log.borrow().last(), Some(&("more".to_string(), Gesture::Hold(Key::Select))));
         l.on_gesture(Gesture::Tap(Key::Back), &mut apps, &mut sel); assert!(!l.focused());
-        let n = log.borrow().len(); l.on_gesture(Gesture::Hold(Key::Select), &mut apps, &mut sel); assert_eq!(log.borrow().len(), n);
+        let n = log.borrow().len(); l.on_gesture(Gesture::Hold(Key::Down), &mut apps, &mut sel); assert_eq!(log.borrow().len(), n);
+    }
+    #[test] fn hold_select_reaches_unfocused_app() {
+        let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new(); let mut sel = 4;
+        l.on_gesture(Gesture::Hold(Key::Select), &mut apps, &mut sel); assert!(!l.focused());
+        assert_eq!(log.borrow().last(), Some(&("more".to_string(), Gesture::Hold(Key::Select))));
     }
     #[test] fn unfocusable_app_cannot_take_focus() {
         let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new(); let mut sel = 0;
