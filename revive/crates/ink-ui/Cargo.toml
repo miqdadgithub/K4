@@ -7,5 +7,6 @@ edition = "2021"
 host = ["dep:png"]
 
 [dependencies]
+fontdue = "0.9.5"
 k4-platform = { path = "../k4-platform" }
 png = { version = "0.18", optional = true }

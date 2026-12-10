@@ -34,6 +34,24 @@ impl Canvas {
         });
     }
 
+    /// Extends the dirty area (for callers that plot pixels directly).
+    pub fn mark_dirty(&mut self, r: Rect) {
+        if let Some(c) = r.intersect(self.bounds()) {
+            self.mark(c);
+        }
+    }
+
+    /// Moves the pixel at (x, y) toward `ink` by `alpha` (0..=1). Clipped to the frame;
+    /// does not mark the dirty area (use `mark_dirty` once per run).
+    pub fn blend_pixel(&mut self, x: i32, y: i32, ink: u8, alpha: f32) {
+        if x < 0 || y < 0 || x >= self.frame.width as i32 || y >= self.frame.height as i32 {
+            return;
+        }
+        let old = self.frame.get(x as u32, y as u32) as f32;
+        let v = old + (ink as f32 - old) * alpha.clamp(0.0, 1.0);
+        self.frame.set(x as u32, y as u32, v.round().clamp(0.0, 255.0) as u8);
+    }
+
     /// Returns the area drawn since the last call and clears it.
     pub fn take_dirty(&mut self) -> Option<Rect> {
         self.dirty.take()
