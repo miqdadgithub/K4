@@ -1,0 +1,5 @@
+id = "koreader"
+name = "Read"
+exec = "/mnt/us/koreader/koreader.sh"
+placement = "tab"
+handles_power = true
