@@ -11,7 +11,20 @@ other K4 owners can do the same.
 > source of the home screen was lost. This repo **documents exactly what is on
 > the Kindle today**, surveyed over USB and root SSH. Missing pieces were
 > recovered by reverse engineering with [REA](https://github.com/morluto/rea).
-> Next: rebuild Revive as source and make it the Kindle's main system.
+
+## New: Revive v2 (10 Dec 2026)
+
+Revive is now rebuilt from scratch as open Rust source in [`revive/`](revive).
+The first version already runs on a real Kindle 4: a Today page with clock,
+date, greeting, Wi-Fi and battery, a tab bar (Home, Read, Calendar, Tasks,
+More), partial e-ink updates without flashing, and a safe way back to the
+Amazon UI at all times. It starts in about 1.3 seconds.
+
+![Revive v2 Today page, captured from a Kindle 4](docs/images/revive-v2-today-device.png)
+
+**Not finished:** the reboot into Revive has not been tested yet, and Revive
+does not manage sleep yet, so don't leave it enabled unattended for long.
+Details, build steps and escape routes: [docs/revive.md](docs/revive.md#revive-v2-new-source-code-10-dec-2026).
 
 ## The system at a glance
 
@@ -42,8 +55,8 @@ flowchart TB
 
 | | |
 |---|---|
-| ✅ Done | Jailbreak · KUAL · MRInstaller · USBNetwork with **SSH over Wi-Fi** · KOReader · Kindle Companion · sleep screens · offline dictionary · Revive boot hook |
-| 🟡 Needs work | Revive (binaries + boot scripts recovered, Rust source lost, currently disabled) · sleep/wake scheduling · weather/calendar/tasks (placeholders only) |
+| ✅ Done | Jailbreak · KUAL · MRInstaller · USBNetwork with **SSH over Wi-Fi** · KOReader · Kindle Companion · sleep screens · offline dictionary · Revive boot hook · **Revive v2 foundation** (new source, Today page, flash-free refresh) |
+| 🟡 Needs work | Revive v2: reboot into Revive untested, no sleep handling yet · calendar, tasks, weather (placeholders only) |
 | 🔴 Bugs | USB-cable networking carries no traffic (low priority, Wi-Fi SSH replaces it) · see [status](docs/status.md#bugs) |
 
 **Device:** Kindle 4 · firmware 4.1.4 · i.MX50 Cortex-A8 800 MHz with NEON · 256 MB RAM · 600×800 8-bit e-ink
@@ -55,7 +68,7 @@ Full details: **[docs/status.md](docs/status.md)**
 | Page | What's in it |
 |------|--------------|
 | [Architecture](docs/architecture.md) | Layers, files on the device, boot sequence, history |
-| [Revive](docs/revive.md) | Our home screen, reconstructed from its binaries |
+| [Revive](docs/revive.md) | Our home screen: the new v2 source, and v1 reconstructed from its binaries |
 | [Kindle Companion](docs/kindle-companion.md) | The KOReader plugin (full source in this repo) |
 | [Power experiments](docs/power-experiments.md) | Suspend, resume and RTC-wake measurements |
 | [Connecting](docs/connecting.md) | USB drive vs USB network, SSH, known problems |
@@ -68,18 +81,19 @@ docs/                         documentation and diagrams
 koreader/plugins/
   kindlecompanion.koplugin/   Kindle Companion source (Lua)
 companion/                    wallpaper manifest + credits (images not included)
-prebuilt/revive/              recovered Revive binaries (ARM) + SHA256SUMS
+revive/                       Revive v2 source (Rust workspace)
+prebuilt/revive/              recovered Revive v1 binaries (ARM) + SHA256SUMS
 rootfs/etc/init.d/            Revive boot scripts (installed on the root filesystem)
 evidence/logs/                logs recovered from the device
-tools/                        helper scripts for the computer side
+tools/                        deploy, enable and disable scripts, other helpers
 ```
 
 ## Roadmap
 
 1. ✅ Understand and document the current system
 2. ✅ Reliable access (root SSH over Wi-Fi)
-3. Rebuild Revive as source code in this repo
-4. Boot straight into Revive (Amazon UI off, always a safe way back)
+3. ✅ Rebuild Revive as source code in this repo (foundation done)
+4. Boot straight into Revive (Amazon UI off, always a safe way back): enabled, reboot tests still open
 5. Platform: fonts, e-ink refresh, power and sleep, settings screen
 6. Apps as plugins: calendar, tasks, study, weather …
 7. One-step installer for other Kindle 4 owners
