@@ -1,0 +1,70 @@
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone)]
+pub struct Paths {
+    pub us: PathBuf,
+    pub var: PathBuf,
+    pub run: PathBuf,
+}
+
+impl Paths {
+    /// Device paths, or `$REVIVE_ROOT/{us,var,run}` when `REVIVE_ROOT` is set.
+    pub fn from_env() -> Self {
+        let root = std::env::var_os("REVIVE_ROOT").filter(|v| !v.is_empty()).map(PathBuf::from);
+        Self::from_root(root.as_deref())
+    }
+
+    pub fn from_root(root: Option<&Path>) -> Self {
+        match root {
+            Some(r) => Paths { us: r.join("us"), var: r.join("var"), run: r.join("run") },
+            None => Paths {
+                us: PathBuf::from("/mnt/us/revive"),
+                var: PathBuf::from("/var/local/revive"),
+                run: PathBuf::from("/tmp/revive"),
+            },
+        }
+    }
+
+    pub fn settings(&self) -> PathBuf { self.var.join("settings.toml") }
+    pub fn enabled_flag(&self) -> PathBuf { self.var.join("ENABLED") }
+    pub fn pid_file(&self) -> PathBuf { self.run.join("session.pid") }
+    pub fn handoff(&self) -> PathBuf { self.run.join("next.json") }
+    pub fn apps_dir(&self) -> PathBuf { self.us.join("apps") }
+    pub fn log_file(&self) -> PathBuf { self.us.join("logs").join("session.log") }
+    pub fn tz_file(&self) -> PathBuf { self.us.join("TZ") }
+
+    /// `/mnt/us/DONT_START_FRAMEWORK`, or `$REVIVE_ROOT/DONT_START_FRAMEWORK` when overridden.
+    pub fn dont_start_framework(&self) -> PathBuf {
+        // On device `us` is /mnt/us/revive; its parent is /mnt/us. Under REVIVE_ROOT, `us` is
+        // $REVIVE_ROOT/us, so its parent is $REVIVE_ROOT. Both are `us/..`.
+        match self.us.parent() {
+            Some(p) => p.join("DONT_START_FRAMEWORK"),
+            None => PathBuf::from("/mnt/us/DONT_START_FRAMEWORK"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn revive_root_override() {
+        let p = Paths::from_root(Some(Path::new("/tmp/x")));
+        assert_eq!(p.settings(), PathBuf::from("/tmp/x/var/settings.toml"));
+        assert_eq!(p.handoff(), PathBuf::from("/tmp/x/run/next.json"));
+        assert_eq!(p.dont_start_framework(), PathBuf::from("/tmp/x/DONT_START_FRAMEWORK"));
+    }
+
+    #[test]
+    fn device_defaults() {
+        let p = Paths::from_root(None);
+        assert_eq!(p.settings(), PathBuf::from("/var/local/revive/settings.toml"));
+        assert_eq!(p.enabled_flag(), PathBuf::from("/var/local/revive/ENABLED"));
+        assert_eq!(p.pid_file(), PathBuf::from("/tmp/revive/session.pid"));
+        assert_eq!(p.apps_dir(), PathBuf::from("/mnt/us/revive/apps"));
+        assert_eq!(p.log_file(), PathBuf::from("/mnt/us/revive/logs/session.log"));
+        assert_eq!(p.tz_file(), PathBuf::from("/mnt/us/revive/TZ"));
+        assert_eq!(p.dont_start_framework(), PathBuf::from("/mnt/us/DONT_START_FRAMEWORK"));
+    }
+}
