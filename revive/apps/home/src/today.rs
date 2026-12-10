@@ -4,8 +4,9 @@ use k4_platform::Rect;
 use revive_core::layout::NO_WEATHER;
 use revive_core::{format_date, format_time, greeting, App, AppAction, Gesture, RenderCx};
 
-/// Secondary text grey (#555 in the mockup).
-pub const MUTED: u8 = 85;
+/// Secondary text grey. The mockup's #555 (85) looked washed out on the panel; the user
+/// asked for higher contrast, so secondary text is 40.
+pub const MUTED: u8 = 40;
 
 /// Shown in the TODAY card until events and tasks arrive (Plan 2).
 pub const NOTHING_PLANNED: &str = "Nothing planned today";

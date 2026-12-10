@@ -1,6 +1,6 @@
 //! The home screen as a whole: the five tabs, the layout, and getting frames onto the
 //! e-ink panel with as little refreshing as possible.
-use ink_ui::{Canvas, Fonts, RefreshPolicy, SCREEN_H, SCREEN_W};
+use ink_ui::{Canvas, Fonts, RefreshPolicy, SCREEN_H, SCREEN_W, TAB_BAR_H};
 use k4_platform::{DeviceStatus, Display, GrayFrame, Rect, Refresh};
 use revive_core::{App, AppAction, AppManifest, Gesture, HomeLayout, LocalTime, Placement, RenderCx, Settings, TodayTabsLayout};
 use std::io;
@@ -99,6 +99,9 @@ pub fn diff_rect(a: &GrayFrame, b: &GrayFrame) -> Option<Rect> {
     (x0 != usize::MAX).then(|| Rect { x: x0 as i32, y: y0 as i32, w: (x1 - x0 + 1) as i32, h: (y1 - y0 + 1) as i32 })
 }
 
+/// The bottom tab bar strip, flashed after a tab switch to clear the old highlight's ghost.
+pub const TAB_BAR_STRIP: Rect = Rect { x: 0, y: SCREEN_H - TAB_BAR_H, w: SCREEN_W, h: TAB_BAR_H };
+
 /// Sends frames to the panel: the first frame and forced updates as a full-screen full
 /// refresh; otherwise only the changed rectangle as a partial refresh, except that every
 /// `full_every`-th update (via `RefreshPolicy`) becomes a full-screen full refresh.
@@ -124,6 +127,17 @@ impl Presenter {
         let mode = self.policy.decide(force);
         let rect = if mode == Refresh::Full { screen } else { rect };
         self.send(d, frame, rect, mode)
+    }
+
+    /// A tab switch: the normal `present`, then (if that was partial) a Full refresh of
+    /// just the tab bar strip so the previous black highlight does not linger. The strip
+    /// flash does not count toward, or reset, the periodic full refresh.
+    pub fn present_tab_switch<D: Display>(&mut self, d: &mut D, frame: &GrayFrame) -> io::Result<Option<Refresh>> {
+        let mode = self.present(d, frame, false)?;
+        if mode == Some(Refresh::Partial) {
+            d.present(frame, TAB_BAR_STRIP, Refresh::Full)?;
+        }
+        Ok(mode)
     }
 
     /// Partial refresh of the changed rectangle that does not count toward the periodic

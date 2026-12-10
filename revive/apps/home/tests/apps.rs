@@ -3,7 +3,7 @@ use k4_platform::{DeviceStatus, Display, GrayFrame, Key, Rect, Refresh, WifiStat
 use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, LocalTime, Placement, RenderCx, Settings};
 use revive_home::more::MoreApp;
 use revive_home::read::ReadApp;
-use revive_home::shell::{diff_rect, Presenter, Shell};
+use revive_home::shell::{diff_rect, Presenter, Shell, TAB_BAR_STRIP};
 use revive_home::today::TodayApp;
 use std::path::PathBuf;
 
@@ -177,4 +177,28 @@ fn tab_switches_are_partial_with_every_eighth_full() {
     }
     assert_eq!(&modes[..7], &[Some(Refresh::Partial); 7]);
     assert_eq!(modes[7], Some(Refresh::Full));
+}
+
+#[test]
+fn tab_switch_flashes_only_the_tab_bar_and_eighth_is_full_screen() {
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status());
+    let mut d = FakeDisplay(Vec::new());
+    let mut p = Presenter::new(8);
+    shell.render();
+    p.present(&mut d, &shell.canvas.frame, true).unwrap();
+    let full = Rect { x: 0, y: 0, w: 600, h: 800 };
+    assert_eq!(TAB_BAR_STRIP, Rect { x: 0, y: 714, w: 600, h: 86 });
+    for i in 1..=8 {
+        d.0.clear();
+        let prev = shell.canvas.frame.clone();
+        shell.on_gesture(Gesture::Tap(Key::Right));
+        shell.render();
+        let diff = diff_rect(&prev, &shell.canvas.frame).unwrap();
+        p.present_tab_switch(&mut d, &shell.canvas.frame).unwrap();
+        if i < 8 {
+            assert_eq!(d.0, vec![(diff, Refresh::Partial), (TAB_BAR_STRIP, Refresh::Full)], "switch {i}");
+        } else {
+            assert_eq!(d.0, vec![(full, Refresh::Full)], "switch {i}");
+        }
+    }
 }

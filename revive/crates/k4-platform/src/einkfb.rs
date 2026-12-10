@@ -19,6 +19,21 @@ pub fn to_device_byte(grey: u8) -> u8 {
     255 - grey
 }
 
+/// Driver switch that makes `which_fx = 0` updates real partial (non-flashing) updates.
+/// The stock framework sets it; with the framework stopped it reads 0 and every update
+/// flashes the whole screen.
+pub const UPDATE_OVERRIDE_PATH: &str = "/sys/devices/platform/eink_fb.0/override_upd_mode";
+
+/// Writes "1" (on) or "0" (off) to the e-ink driver's `override_upd_mode`.
+pub fn set_update_override(on: bool) -> io::Result<()> {
+    set_update_override_at(std::path::Path::new(UPDATE_OVERRIDE_PATH), on)
+}
+
+/// As `set_update_override`, for a given path (tests).
+pub fn set_update_override_at(path: &std::path::Path, on: bool) -> io::Result<()> {
+    std::fs::write(path, if on { "1" } else { "0" })
+}
+
 const FBIOGET_VSCREENINFO: libc::c_ulong = 0x4600;
 const FBIOGET_FSCREENINFO: libc::c_ulong = 0x4602;
 const FBIO_EINK_UPDATE_DISPLAY_AREA: libc::c_ulong = 18141;
@@ -140,5 +155,12 @@ impl Drop for EinkFb {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn update_override_writes_flag() {
+        let p = std::env::temp_dir().join(format!("revive-override-{}", std::process::id()));
+        set_update_override_at(&p, true).unwrap(); assert_eq!(std::fs::read_to_string(&p).unwrap(), "1");
+        set_update_override_at(&p, false).unwrap(); assert_eq!(std::fs::read_to_string(&p).unwrap(), "0");
+        std::fs::remove_file(&p).ok();
+        assert!(set_update_override_at(std::path::Path::new("/nonexistent-dir/x"), true).is_err());
+    }
     #[test] fn device_bytes_are_inverted() { assert_eq!(to_device_byte(0), 255); assert_eq!(to_device_byte(255), 0); }
 }

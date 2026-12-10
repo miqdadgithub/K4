@@ -7,7 +7,8 @@ use revive_home::shell::Shell;
 use std::path::Path;
 use std::process::ExitCode;
 
-const DARKNESS: u8 = 6;
+/// Same as the `text_darkness` default.
+const DARKNESS: u8 = 8;
 
 fn render(screen: &str) -> Result<Canvas, String> {
     let f = Fonts::embedded();
