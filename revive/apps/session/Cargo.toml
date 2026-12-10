@@ -1,0 +1,10 @@
+[package]
+name = "revive-session"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "revive-session"
+path = "src/main.rs"
+
+[dependencies]

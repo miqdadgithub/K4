@@ -23,3 +23,6 @@ analysis/decomp-*/
 
 # Brainstorm mockups
 .superpowers/
+
+# Revive v2 build output
+revive/target/
