@@ -77,28 +77,49 @@ impl Canvas {
         let (sw, sg) = stroke.map(|(w, g)| (w.max(0) as f32, Some(g))).unwrap_or((0.0, None));
         let (x0, y0, x1, y1) = (r.x as f32, r.y as f32, (r.x + r.w) as f32, (r.y + r.h) as f32);
         let ir = (rad - sw).max(0.0);
+        // Corner zone: pixels within this distance of two perpendicular edges can have
+        // partial coverage; every other pixel is fully inside or outside each shape.
+        let zone = rad.max(sw + ir);
+        let class = |px: f32, py: f32| -> u8 {
+            if !in_round(px, py, x0, y0, x1, y1, rad) {
+                0
+            } else if sg.is_some() && !in_round(px, py, x0 + sw, y0 + sw, x1 - sw, y1 - sw, ir) {
+                2
+            } else if fill.is_some() {
+                1
+            } else {
+                0
+            }
+        };
         const N: u32 = 4;
+        let total = N * N;
         for y in c.y..c.y + c.h {
+            let fy = y as f32;
+            let y_zone = fy < y0 + zone || fy + 1.0 > y1 - zone;
             for x in c.x..c.x + c.w {
-                let (mut nf, mut ns) = (0u32, 0u32);
-                for sy in 0..N {
-                    for sx in 0..N {
-                        let px = x as f32 + (sx as f32 + 0.5) / N as f32;
-                        let py = y as f32 + (sy as f32 + 0.5) / N as f32;
-                        if !in_round(px, py, x0, y0, x1, y1, rad) {
-                            continue;
-                        }
-                        if sg.is_some() && !in_round(px, py, x0 + sw, y0 + sw, x1 - sw, y1 - sw, ir) {
-                            ns += 1;
-                        } else if fill.is_some() {
-                            nf += 1;
+                let fx = x as f32;
+                let (nf, ns) = if y_zone && (fx < x0 + zone || fx + 1.0 > x1 - zone) {
+                    let (mut nf, mut ns) = (0u32, 0u32);
+                    for sy in 0..N {
+                        for sx in 0..N {
+                            match class(fx + (sx as f32 + 0.5) / N as f32, fy + (sy as f32 + 0.5) / N as f32) {
+                                1 => nf += 1,
+                                2 => ns += 1,
+                                _ => {}
+                            }
                         }
                     }
-                }
+                    (nf, ns)
+                } else {
+                    match class(fx + 0.5, fy + 0.5) {
+                        1 => (total, 0),
+                        2 => (0, total),
+                        _ => (0, 0),
+                    }
+                };
                 if nf + ns == 0 {
                     continue;
                 }
-                let total = N * N;
                 let old = self.frame.get(x as u32, y as u32) as u32;
                 let mix = old * (total - nf - ns)
                     + fill.unwrap_or(0) as u32 * nf
@@ -123,4 +144,59 @@ mod tests {
         assert_eq!(c.take_dirty(), Some(Rect{x:2,y:2,w:10,h:10}));
     }
     #[test] fn offscreen_draw_marks_nothing() { let mut c = Canvas::new(10, 10); c.fill_rect(Rect{x:20,y:20,w:5,h:5}, 0); assert_eq!(c.take_dirty(), None); }
+
+    /// Brute-force reference: supersample every pixel.
+    fn reference(c: &mut Canvas, r: Rect, radius: i32, fill: Option<u8>, stroke: Option<(i32, u8)>) {
+        let rad = radius.clamp(0, r.w.min(r.h) / 2) as f32;
+        let (sw, sg) = stroke.map(|(w, g)| (w.max(0) as f32, Some(g))).unwrap_or((0.0, None));
+        let (x0, y0, x1, y1) = (r.x as f32, r.y as f32, (r.x + r.w) as f32, (r.y + r.h) as f32);
+        let ir = (rad - sw).max(0.0);
+        let b = c.bounds().intersect(r).unwrap();
+        for y in b.y..b.y + b.h {
+            for x in b.x..b.x + b.w {
+                let (mut nf, mut ns) = (0u32, 0u32);
+                for sy in 0..4 { for sx in 0..4 {
+                    let (px, py) = (x as f32 + (sx as f32 + 0.5) / 4.0, y as f32 + (sy as f32 + 0.5) / 4.0);
+                    if !in_round(px, py, x0, y0, x1, y1, rad) { continue; }
+                    if sg.is_some() && !in_round(px, py, x0 + sw, y0 + sw, x1 - sw, y1 - sw, ir) { ns += 1; }
+                    else if fill.is_some() { nf += 1; }
+                } }
+                let old = c.frame.get(x as u32, y as u32) as u32;
+                let mix = old * (16 - nf - ns) + fill.unwrap_or(0) as u32 * nf + sg.unwrap_or(0) as u32 * ns;
+                c.frame.set(x as u32, y as u32, ((mix + 8) / 16) as u8);
+            }
+        }
+    }
+    #[test] fn fast_path_matches_reference() {
+        let cases: [(Rect, i32, Option<u8>, Option<(i32, u8)>); 7] = [
+            (Rect{x:5,y:7,w:60,h:40}, 14, Some(30), None),
+            (Rect{x:5,y:7,w:60,h:40}, 14, None, Some((2, 0))),
+            (Rect{x:5,y:7,w:60,h:40}, 14, Some(200), Some((3, 10))),
+            (Rect{x:-10,y:-6,w:50,h:30}, 12, Some(0), Some((2, 90))),
+            (Rect{x:70,y:60,w:60,h:50}, 20, Some(0), Some((2, 128))),
+            (Rect{x:2,y:2,w:20,h:20}, 40, Some(0), Some((15, 50))),
+            (Rect{x:10,y:10,w:30,h:30}, 0, Some(0), Some((4, 100))),
+        ];
+        for (r, rad, f, s) in cases {
+            let mut a = Canvas::new(100, 100); let mut b = Canvas::new(100, 100);
+            a.fill_rect(Rect{x:0,y:0,w:100,h:100}, 160); b.fill_rect(Rect{x:0,y:0,w:100,h:100}, 160);
+            a.rounded_rect(r, rad, f, s); reference(&mut b, r, rad, f, s);
+            assert_eq!(a.frame.pixels, b.frame.pixels, "{:?} {} {:?} {:?}", r, rad, f, s);
+        }
+    }
+    #[test] fn corner_edge_pixel_is_partially_covered() {
+        let mut c = Canvas::new(100, 100);
+        c.rounded_rect(Rect{x:0,y:0,w:100,h:100}, 14, Some(0), None);
+        let v = c.frame.get(3, 5); assert!(v > 0 && v < 255, "{v}");
+    }
+    #[test] fn stroked_rounded_rect() {
+        let mut c = Canvas::new(100, 100);
+        c.rounded_rect(Rect{x:10,y:10,w:80,h:60}, 14, Some(255), Some((2, 0)));
+        assert_eq!(c.frame.get(50, 10), 0); assert_eq!(c.frame.get(50, 11), 0);
+        assert_eq!(c.frame.get(10, 40), 0); assert_eq!(c.frame.get(50, 12), 255); assert_eq!(c.frame.get(50, 40), 255);
+        let v = c.frame.get(15, 15); assert!(v > 0 && v < 255, "{v}");
+        let mut d = Canvas::new(40, 40);
+        d.rounded_rect(Rect{x:0,y:0,w:20,h:20}, 0, Some(255), Some((15, 0)));
+        assert_eq!(d.frame.get(10, 10), 0); assert_eq!(d.frame.get(19, 19), 0);
+    }
 }
