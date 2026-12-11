@@ -245,3 +245,26 @@ fn full_refreshes_clear_with_override_off_and_others_keep_it_on() {
     p.present_quiet(&mut d, &shell.canvas.frame).unwrap();
     assert!(matches!(log.borrow().as_slice(), [Ev::Show(_, Refresh::Partial)]));
 }
+
+#[test]
+fn handoff_draws_a_message_as_partial_update() {
+    let mans = vec![manifest("koreader", Placement::Tab)];
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &mans, SUNDAY, status());
+    let mut d = FakeDisplay(Vec::new());
+    let mut p = Presenter::new(8);
+    shell.render();
+    p.present(&mut d, &shell.canvas.frame, true).unwrap();
+    let launch = Handoff::LaunchExternal { program: "/mnt/us/koreader/run.sh".into(), args: vec![], handles_power: true };
+    assert_eq!(shell.handoff_message(&launch), "Opening koreader app\u{2026}");
+    assert_eq!(shell.handoff_message(&Handoff::ReturnToStock), "Starting the Amazon UI\u{2026}");
+    let before = shell.canvas.frame.clone();
+    shell.announce_handoff(&mut p, &mut d, &launch).unwrap();
+    assert_ne!(shell.canvas.frame.pixels, before.pixels);
+    let (rect, mode) = *d.0.last().unwrap();
+    assert_eq!(mode, Refresh::Partial);
+    assert!(rect.y >= 44 && rect.y + rect.h <= 800 - 86, "message stays in the content area: {rect:?}");
+    let n = d.0.len();
+    shell.announce_handoff(&mut p, &mut d, &Handoff::ReturnToStock).unwrap();
+    assert_eq!(d.0.len(), n + 1);
+    assert_eq!(d.0[n].1, Refresh::Partial);
+}

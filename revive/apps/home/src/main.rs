@@ -86,6 +86,9 @@ fn run() -> std::io::Result<()> {
             let before = shell.selected();
             match shell.on_gesture(g) {
                 AppAction::Handoff(h) => {
+                    if let Err(e) = shell.announce_handoff(&mut presenter, &mut fb, &h) {
+                        eprintln!("home: cannot draw hand-off message: {e}");
+                    }
                     let _ = std::fs::create_dir_all(&paths.run);
                     match write_handoff(&paths.handoff(), &h) {
                         Ok(()) => return Ok(()),

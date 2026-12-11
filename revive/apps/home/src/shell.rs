@@ -1,8 +1,9 @@
 //! The home screen as a whole: the five tabs, the layout, and getting frames onto the
 //! e-ink panel with as little refreshing as possible.
-use ink_ui::{Canvas, Fonts, RefreshPolicy, SCREEN_H, SCREEN_W, TAB_BAR_H};
+use ink_ui::{draw_card, Canvas, Fonts, TextStyle, Weight, RefreshPolicy, SCREEN_H, SCREEN_W, TAB_BAR_H};
 use k4_platform::{DeviceStatus, Display, GrayFrame, Rect, Refresh};
-use revive_core::{App, AppAction, AppManifest, Gesture, HomeLayout, LocalTime, Placement, RenderCx, Settings, TodayTabsLayout};
+use revive_core::layout::CONTENT;
+use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, HomeLayout, LocalTime, Placement, RenderCx, Settings, TodayTabsLayout};
 use std::io;
 
 use crate::more::MoreApp;
@@ -37,6 +38,8 @@ pub struct Shell {
     pub now: LocalTime,
     pub status: DeviceStatus,
     pub canvas: Canvas,
+    /// (exec path, id, display name) of every app, to name a launch in the hand-off message.
+    names: Vec<(String, String, String)>,
 }
 
 impl Shell {
@@ -50,6 +53,7 @@ impl Shell {
             now,
             status,
             canvas: Canvas::new(SCREEN_W as u32, SCREEN_H as u32),
+            names: manifests.iter().map(|m| (m.exec.to_string_lossy().into_owned(), m.id.clone(), m.name.clone())).collect(),
         }
     }
 
@@ -71,6 +75,40 @@ impl Shell {
             status: &self.status,
         };
         self.layout.render(&mut cx, &mut self.apps, self.selected);
+    }
+
+    /// The text shown while home exits for a hand-off.
+    pub fn handoff_message(&self, h: &Handoff) -> String {
+        match h {
+            Handoff::ReturnToStock => "Starting the Amazon UI\u{2026}".into(),
+            Handoff::LaunchExternal { program, .. } => {
+                let name = self.names.iter().find(|(exec, _, _)| exec == program).map(|(_, _, n)| n.as_str()).unwrap_or("the app");
+                format!("Opening {name}\u{2026}")
+            }
+            Handoff::Launch { app_id } => {
+                let name = self.names.iter().find(|(_, id, _)| id == app_id).map(|(_, _, n)| n.as_str()).unwrap_or("the app");
+                format!("Opening {name}\u{2026}")
+            }
+        }
+    }
+
+    /// Draws a centred card with `text` over the content area (the tab bar stays).
+    pub fn draw_message(&mut self, text: &str) {
+        let dark = self.settings.text_darkness;
+        let card = Rect { x: CONTENT.x + 40, y: CONTENT.y + CONTENT.h / 2 - 50, w: CONTENT.w - 80, h: 100 };
+        let inner = draw_card(&mut self.canvas, card);
+        let style = TextStyle { weight: Weight::Bold, size: 24.0, grey: 0 };
+        let w = self.fonts.measure(&style, text).min(inner.w);
+        self.fonts.draw_fit(&mut self.canvas, &style, inner.x + (inner.w - w) / 2, inner.y + inner.h / 2 + 8, inner.w, text, dark);
+    }
+
+    /// Before exiting for a hand-off: draw the message and show it as a partial update, so
+    /// the screen does not look frozen while the next program starts.
+    pub fn announce_handoff<D: Display>(&mut self, presenter: &mut Presenter, d: &mut D, h: &Handoff) -> io::Result<()> {
+        let msg = self.handoff_message(h);
+        self.draw_message(&msg);
+        presenter.present_quiet(d, &self.canvas.frame)?;
+        Ok(())
     }
 
     pub fn on_gesture(&mut self, g: Gesture) -> AppAction {
