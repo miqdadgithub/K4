@@ -17,13 +17,18 @@ other K4 owners can do the same.
 Revive is now rebuilt from scratch as open Rust source in [`revive/`](revive).
 The first version already runs on a real Kindle 4: a Today page with clock,
 date, greeting, Wi-Fi and battery, a tab bar (Home, Read, Calendar, Tasks,
-More), partial e-ink updates without flashing, and a safe way back to the
-Amazon UI at all times. It starts in about 1.3 seconds.
+More), partial e-ink updates without flashing, and several ways back to the Amazon
+UI (More, hold Select; `tools/disable-revive.sh` over SSH; an automatic
+fallback after crashes). Holding Back while booting should also give the Amazon
+UI, but that is **not tested on the device yet**. It starts in about 1.3 seconds.
 
 ![Revive v2 Today page, captured from a Kindle 4](docs/images/revive-v2-today-device.png)
 
-**Not finished:** the reboot into Revive has not been tested yet, and Revive
-does not manage sleep yet, so don't leave it enabled unattended for long.
+Rebooting into Revive, Read to KOReader and back, and the crash fallback were
+tested on a real Kindle 4 (11 Dec 2026).
+
+**Not finished:** Revive does not manage sleep yet, so don't leave it enabled
+unattended for long.
 Details, build steps and escape routes: [docs/revive.md](docs/revive.md#revive-v2-new-source-code-10-dec-2026).
 
 ## The system at a glance
@@ -56,7 +61,7 @@ flowchart TB
 | | |
 |---|---|
 | ✅ Done | Jailbreak · KUAL · MRInstaller · USBNetwork with **SSH over Wi-Fi** · KOReader · Kindle Companion · sleep screens · offline dictionary · Revive boot hook · **Revive v2 foundation** (new source, Today page, flash-free refresh) |
-| 🟡 Needs work | Revive v2: reboot into Revive untested, no sleep handling yet · calendar, tasks, weather (placeholders only) |
+| 🟡 Needs work | Revive v2: no sleep handling yet, hold Back at boot untested · calendar, tasks, weather (placeholders only) |
 | 🔴 Bugs | USB-cable networking carries no traffic (low priority, Wi-Fi SSH replaces it) · see [status](docs/status.md#bugs) |
 
 **Device:** Kindle 4 · firmware 4.1.4 · i.MX50 Cortex-A8 800 MHz with NEON · 256 MB RAM · 600×800 8-bit e-ink
@@ -93,7 +98,7 @@ tools/                        deploy, enable and disable scripts, other helpers
 1. ✅ Understand and document the current system
 2. ✅ Reliable access (root SSH over Wi-Fi)
 3. ✅ Rebuild Revive as source code in this repo (foundation done)
-4. Boot straight into Revive (Amazon UI off, always a safe way back): scripts ready, reboot tests still open
+4. ✅ Boot straight into Revive (Amazon UI off, several ways back): reboot, KOReader round trip and crash fallback tested; hold Back at boot still untested
 5. Platform: fonts, e-ink refresh, power and sleep, settings screen
 6. Apps as plugins: calendar, tasks, study, weather …
 7. One-step installer for other Kindle 4 owners
