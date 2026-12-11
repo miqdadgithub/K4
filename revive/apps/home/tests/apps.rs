@@ -202,3 +202,46 @@ fn tab_switch_flashes_only_the_tab_bar_and_eighth_is_full_screen() {
         }
     }
 }
+
+#[derive(Debug, PartialEq, Clone)]
+enum Ev { Override(bool), Show(Rect, Refresh) }
+struct RecDisplay(std::rc::Rc<std::cell::RefCell<Vec<Ev>>>);
+impl Display for RecDisplay {
+    fn size(&self) -> (u32, u32) { (600, 800) }
+    fn present(&mut self, _f: &GrayFrame, rect: Rect, mode: Refresh) -> std::io::Result<()> { self.0.borrow_mut().push(Ev::Show(rect, mode)); Ok(()) }
+}
+
+#[test]
+fn full_refreshes_clear_with_override_off_and_others_keep_it_on() {
+    use std::{cell::RefCell, rc::Rc};
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let sink = log.clone();
+    let mut d = RecDisplay(log.clone());
+    let mut p = Presenter::with_override(8, Box::new(move |on| sink.borrow_mut().push(Ev::Override(on))));
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status());
+    let full = Rect { x: 0, y: 0, w: 600, h: 800 };
+    shell.render();
+    p.present(&mut d, &shell.canvas.frame, true).unwrap();
+    // Start-up: real clear with the override off, then on for the session.
+    assert_eq!(log.borrow().clone(), vec![Ev::Override(false), Ev::Show(full, Refresh::Full), Ev::Override(true)]);
+    for i in 1..=8 {
+        log.borrow_mut().clear();
+        let prev = shell.canvas.frame.clone();
+        shell.on_gesture(Gesture::Tap(Key::Right));
+        shell.render();
+        let diff = diff_rect(&prev, &shell.canvas.frame).unwrap();
+        p.present_tab_switch(&mut d, &shell.canvas.frame).unwrap();
+        let want = if i < 8 {
+            vec![Ev::Show(diff, Refresh::Partial), Ev::Show(TAB_BAR_STRIP, Refresh::Full)]
+        } else {
+            vec![Ev::Override(false), Ev::Show(full, Refresh::Full), Ev::Override(true)]
+        };
+        assert_eq!(log.borrow().clone(), want, "update {i}");
+    }
+    // Quiet (clock) updates never toggle.
+    log.borrow_mut().clear();
+    shell.now = LocalTime { minute: 33, ..SUNDAY };
+    shell.render();
+    p.present_quiet(&mut d, &shell.canvas.frame).unwrap();
+    assert!(matches!(log.borrow().as_slice(), [Ev::Show(_, Refresh::Partial)]));
+}

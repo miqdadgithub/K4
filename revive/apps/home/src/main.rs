@@ -10,23 +10,21 @@ extern "C" fn on_signal(_sig: libc::c_int) {
     STOP.store(true, Ordering::SeqCst);
 }
 
-/// Turns the driver's partial-update override on for as long as it lives, and back off
-/// when dropped: on every return from `run` (normal exit, hand-off, SIGTERM/SIGINT, I/O
-/// error). Failures are logged only (host runs have no sysfs).
-struct UpdateOverride;
-impl UpdateOverride {
-    fn on() -> Self {
-        if let Err(e) = set_update_override(true) {
-            eprintln!("home: cannot enable {UPDATE_OVERRIDE_PATH}: {e}");
-        }
-        UpdateOverride
+/// Writes the driver's partial-update override; failures are logged only (host runs have
+/// no sysfs).
+fn write_override(on: bool) {
+    if let Err(e) = set_update_override(on) {
+        eprintln!("home: cannot write {} to {UPDATE_OVERRIDE_PATH}: {e}", on as u8);
     }
 }
-impl Drop for UpdateOverride {
+
+/// Resets the override to 0 when dropped: on every return from `run` (normal exit,
+/// hand-off, SIGTERM/SIGINT, I/O error). The Presenter turns it on after the first
+/// (clearing) frame.
+struct RestoreOverride;
+impl Drop for RestoreOverride {
     fn drop(&mut self) {
-        if let Err(e) = set_update_override(false) {
-            eprintln!("home: cannot reset {UPDATE_OVERRIDE_PATH}: {e}");
-        }
+        write_override(false);
     }
 }
 
@@ -66,8 +64,8 @@ fn run() -> std::io::Result<()> {
         libc::signal(libc::SIGINT, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t);
     }
 
-    let _override = UpdateOverride::on();
-    let mut presenter = Presenter::new(full_every);
+    let _restore = RestoreOverride;
+    let mut presenter = Presenter::with_override(full_every, Box::new(write_override));
     let t = Instant::now();
     shell.render();
     timing.mark("first render", t);

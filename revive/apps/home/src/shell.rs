@@ -105,14 +105,28 @@ pub const TAB_BAR_STRIP: Rect = Rect { x: 0, y: SCREEN_H - TAB_BAR_H, w: SCREEN_
 /// Sends frames to the panel: the first frame and forced updates as a full-screen full
 /// refresh; otherwise only the changed rectangle as a partial refresh, except that every
 /// `full_every`-th update (via `RefreshPolicy`) becomes a full-screen full refresh.
+///
+/// Every full-screen Full refresh is a real clearing refresh: the driver's partial-update
+/// override is switched off for it and back on afterwards (with the override on, a Full
+/// update does not fully clear residue of earlier screens). The first frame therefore
+/// leaves the override on for the rest of the session. The tab-bar strip refresh and all
+/// partials run with the override on and never toggle it.
 pub struct Presenter {
     last: Option<GrayFrame>,
     policy: RefreshPolicy,
+    set_override: Box<dyn FnMut(bool)>,
 }
 
 impl Presenter {
+    /// A presenter that does not touch the update override (host tools, tests).
     pub fn new(full_every: u32) -> Self {
-        Presenter { last: None, policy: RefreshPolicy::new(full_every) }
+        Self::with_override(full_every, Box::new(|_| {}))
+    }
+
+    /// `set_override(on)` is called as `false` before and `true` after each full-screen
+    /// Full refresh. It should log, not fail, when the sysfs file cannot be written.
+    pub fn with_override(full_every: u32, set_override: Box<dyn FnMut(bool)>) -> Self {
+        Presenter { last: None, policy: RefreshPolicy::new(full_every), set_override }
     }
 
     /// Returns the refresh used, or `None` if nothing changed.
@@ -125,8 +139,14 @@ impl Presenter {
         let force = force_full || self.last.is_none();
         let Some(rect) = (if force { Some(screen) } else { changed }) else { return Ok(None) };
         let mode = self.policy.decide(force);
-        let rect = if mode == Refresh::Full { screen } else { rect };
-        self.send(d, frame, rect, mode)
+        if mode == Refresh::Full {
+            (self.set_override)(false);
+            let r = self.send(d, frame, screen, mode);
+            (self.set_override)(true);
+            r
+        } else {
+            self.send(d, frame, rect, mode)
+        }
     }
 
     /// A tab switch: the normal `present`, then (if that was partial) a Full refresh of
