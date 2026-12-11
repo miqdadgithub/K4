@@ -57,7 +57,7 @@ flowchart TB
         PRE["preview<br/>draws pages to PNG on the computer"]
     end
     subgraph crates["Libraries (revive/crates)"]
-        CORE["revive-core<br/>paths, settings, hand-off files,<br/>app manifests, Today page"]
+        CORE["revive-core<br/>paths, settings, hand-off files,<br/>app manifests, layout"]
         INK["ink-ui<br/>canvas, fonts, widgets,<br/>refresh policy"]
         PLAT["k4-platform<br/>framebuffer, e-ink refresh,<br/>keys, lipc (Wi-Fi, battery)"]
     end
@@ -115,6 +115,11 @@ Two more display details:
   highlighted tab. Only that strip flashes.
 - Text is drawn darker than in v1 (`text_darkness` now defaults to 8, and the
   grey secondary text is darker).
+- On start and on every 8th update, `home` switches the override to `0` around
+  the full refresh so it really clears the screen, then back to `1`. (This
+  last fix has not been confirmed on the device yet.)
+- Before a hand-off, `home` draws a short card ("Opening KOReader…" or
+  "Starting the Amazon UI…") so the screen does not look frozen.
 
 ### Build, install, enable, disable
 
@@ -128,6 +133,12 @@ tools/enable-revive.sh <ip>     # create the ENABLED flag, install the KOReader 
 tools/disable-revive.sh <ip>    # next boot uses the Amazon UI again
 ```
 
+`enable-revive.sh` and `disable-revive.sh` accept only the IP and an optional
+`--dry-run` as the second argument; anything else is a usage error.
+
+To reboot the Kindle from SSH, use `shutdown -r now`. On this firmware
+`/sbin/reboot` does nothing (it is a "soft reboot").
+
 On the first deploy, the v1 programs are copied to `/mnt/us/revive/bin-v1`.
 Tests run on the computer with `cargo test` in `revive/`.
 
@@ -136,14 +147,19 @@ Tests run on the computer with `cargo test` in `revive/`.
 Revive does not manage sleep yet (that is the next plan). **Do not leave it
 enabled and unattended for long.** There are three ways back to the Amazon UI:
 
-1. **Hold Back while the Kindle boots.** That boot uses the Amazon UI.
+1. **Hold Back while the Kindle boots.** That boot is meant to use the Amazon
+   UI. **This has not been tested on the device**; only the logic is covered by
+   tests on the computer. If you rely on it, hold Back from power-on until the
+   Amazon UI appears.
 2. **More tab, then hold Select.** Returns to the Amazon UI until the next boot.
 3. **`tools/disable-revive.sh <ip>`** over SSH. Turns Revive off for good (until
    you enable it again).
 
 If `home` crashes three times within two minutes, the supervisor starts the
 Amazon UI by itself. There is no watchdog for a program that hangs without
-crashing; in that case do a hard reset and hold Back while booting.
+crashing; in that case do a hard reset and hold Back from power-on until the
+Amazon UI appears (untested, see above), or run `tools/disable-revive.sh` once
+SSH is reachable.
 
 ### What has been tested
 
@@ -155,15 +171,17 @@ crashing; in that case do a hard reset and hold Back while booting.
 | Tab switching with partial refresh on the Kindle | Works |
 | More, hold Select, back to the Amazon UI on the Kindle | Works |
 | Boot check (`--boot-check`) on the Kindle | Works |
-| Boot straight into Revive after a reboot | **Not tested yet** |
-| Hold Back at boot gives the Amazon UI | **Not tested yet** |
-| Return to Amazon UI, then reboot gives Revive again | **Not tested yet** |
-| Crash fallback with a broken `home`, on the Kindle | **Not tested yet** (only tested on the computer) |
-| Read tab to KOReader and back | **Not tested yet** |
+| Boot straight into Revive after a reboot (`shutdown -r now`) | Works (back in about 53 s, Today page, "session start" logged) |
+| Read tab to KOReader, exit, back to the Today page | Works (twice) |
+| More, hold Select: Amazon UI for this boot only; after a reboot Revive is back | Works |
+| Crash fallback with a fake crashing `home` | Works: 3 exits in 2 s, then "home kept crashing", Amazon UI starts, flag removed, e-ink override reset |
+| Hold Back at boot gives the Amazon UI | **Not tested on the device** (logic covered by tests on the computer) |
+| No full-screen flash on tab moves, tab-bar highlight cleared, darker text | Works |
+| Real clearing refresh on start and every 8th update | **Not confirmed on the device yet** |
 
-Revive was enabled on the author's Kindle and then switched off again for the
-night (no sleep handling yet). The reboot into Revive has not
-been tried yet (the remote reboot command did not reboot the device).
+Revive is currently enabled on the author's Kindle (verified 11 Dec 2026).
+There is no sleep handling yet (planned for the next plans), so do not leave it
+unattended for long.
 
 ### Next
 
