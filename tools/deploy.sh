@@ -18,9 +18,17 @@ DEST=/mnt/us/revive/bin
 # Keep Wi-Fi up while developing.
 $SSH 'lipc-set-prop com.lab126.powerd preventScreenSaver 1' || true
 
-# First run only: preserve the v1 binaries.
+$SSH "mkdir -p $DEST"
+
+# First run only: preserve the v1 binaries, those that exist (none on a fresh device).
 # Atomic: build in bin-v1.tmp, then mv, so a partial copy never counts as a backup.
-$SSH 'if [ ! -d /mnt/us/revive/bin-v1 ]; then rm -rf /mnt/us/revive/bin-v1.tmp && mkdir /mnt/us/revive/bin-v1.tmp && cp /mnt/us/revive/bin/home /mnt/us/revive/bin/revive-session /mnt/us/revive/bin-v1.tmp/ && mv /mnt/us/revive/bin-v1.tmp /mnt/us/revive/bin-v1; fi'
+$SSH 'cd /mnt/us/revive && if [ ! -d bin-v1 ]; then
+  have=""
+  for f in home revive-session; do [ -f bin/$f ] && have="$have bin/$f"; done
+  if [ -n "$have" ]; then
+    rm -rf bin-v1.tmp && mkdir bin-v1.tmp && cp $have bin-v1.tmp/ && mv bin-v1.tmp bin-v1
+  fi
+fi'
 
 for b in $BINS; do
   # Temp name then mv, so a running binary is never overwritten in place.

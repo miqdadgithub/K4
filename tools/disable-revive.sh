@@ -3,10 +3,19 @@
 # Usage: tools/disable-revive.sh <kindle-ip> [--dry-run]
 set -eu
 
-IP="${1:?usage: disable-revive.sh <kindle-ip> [--dry-run]}"
+USAGE="usage: disable-revive.sh <kindle-ip> [--dry-run]"
+IP="${1:?$USAGE}"
+case "$IP" in -*) echo "$USAGE" >&2; exit 2 ;; esac
+DRY=0
+case "${2:-}" in
+  "") ;;
+  --dry-run) DRY=1 ;;
+  *) echo "$USAGE" >&2; exit 2 ;;
+esac
+[ "$#" -le 2 ] || { echo "$USAGE" >&2; exit 2; }
 CMD='rm -f /var/local/revive/ENABLED /mnt/us/DONT_START_FRAMEWORK'
 
-if [ "${2:-}" = "--dry-run" ]; then
+if [ "$DRY" = 1 ]; then
   echo "[dry-run] ssh root@$IP: $CMD"
   exit 0
 fi

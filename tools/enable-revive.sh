@@ -4,9 +4,16 @@
 # --dry-run prints the remote commands instead of running them.
 set -eu
 
-IP="${1:?usage: enable-revive.sh <kindle-ip> [--dry-run]}"
+USAGE="usage: enable-revive.sh <kindle-ip> [--dry-run]"
+IP="${1:?$USAGE}"
+case "$IP" in -*) echo "$USAGE" >&2; exit 2 ;; esac
 DRY=0
-if [ "${2:-}" = "--dry-run" ]; then DRY=1; fi
+case "${2:-}" in
+  "") ;;
+  --dry-run) DRY=1 ;;
+  *) echo "$USAGE" >&2; exit 2 ;;
+esac
+[ "$#" -le 2 ] || { echo "$USAGE" >&2; exit 2; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP_TOML="$HERE/../revive/plugins/koreader/app.toml"
