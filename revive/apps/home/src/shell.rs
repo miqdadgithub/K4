@@ -74,6 +74,11 @@ impl Shell {
         self.selected
     }
 
+    /// Keyboard focus is inside the selected app (not on the tab bar).
+    pub fn focused(&self) -> bool {
+        self.layout.focused()
+    }
+
     pub fn tab_titles(&self) -> Vec<&str> {
         self.apps.iter().map(|a| a.title()).collect()
     }

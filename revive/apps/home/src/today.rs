@@ -314,11 +314,10 @@ impl App for TodayApp {
     fn set_focused(&mut self, focused: bool) {
         self.focused = focused;
         if focused {
+            // Settling from the top lands on the first selectable row.
             self.cursor = 0;
             let rows = self.rows();
-            if let Some(i) = rows.iter().position(|(r, _)| r.selectable()) {
-                self.cursor = i;
-            }
+            self.settle(&rows);
         } else {
             self.message = None;
         }

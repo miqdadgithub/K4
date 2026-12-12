@@ -353,3 +353,22 @@ fn down_from_home_tab_focuses_the_card() {
     shell.on_gesture(tap(Key::Right));
     assert_eq!(shell.selected(), 1);
 }
+
+#[test]
+fn ticking_the_last_task_from_the_shell_leaves_the_card() {
+    let root = TempRoot::new("shell-last");
+    let a = agenda(&root);
+    add_event(&a, "Standup", d(2026, 12, 11), Some((t(9, 0), t(9, 15))), None);
+    add_task(&a, "Taxes", Some(d(2026, 12, 1)));
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), a.clone());
+    shell.render();
+    shell.on_gesture(tap(Key::Down));
+    assert!(shell.focused());
+    assert_eq!(shell.on_gesture(tap(Key::Select)), AppAction::Redraw);
+    assert!(done(&a, "Taxes"));
+    assert!(!shell.focused(), "nothing left to select: back on the tab bar");
+    // Down does nothing, Right switches at once.
+    assert_eq!(shell.on_gesture(tap(Key::Down)), AppAction::None);
+    shell.on_gesture(tap(Key::Right));
+    assert_eq!(shell.selected(), 1);
+}
