@@ -7,6 +7,10 @@
 //!
 //! A file that exists but cannot be read (permissions, not UTF-8) leaves the store empty and
 //! read-only: every edit fails, so that file is never overwritten by an empty one.
+//!
+//! Before every edit the file's (inode, length, modified time) is compared with what the store
+//! last read or wrote; if another program changed it (a file copied in over SSH), it is read
+//! again first and the edit applied to the fresh data by uid.
 
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -46,9 +50,11 @@ pub fn save_file(path: &Path, text: &str) -> io::Result<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
     }
-    match fs::metadata(path) {
-        Ok(_) => {
-            fs::copy(path, with_suffix(path, ".bak"))?;
+    match File::open(path) {
+        Ok(mut current) => {
+            let mut bak = File::create(with_suffix(path, ".bak"))?;
+            io::copy(&mut current, &mut bak)?;
+            bak.sync_all()?;
         }
         Err(e) if e.kind() == ErrorKind::NotFound => {}
         Err(e) => return Err(e),
@@ -80,26 +86,73 @@ fn now_unix() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
-/// Read a store file: missing → empty; unreadable → empty, read-only, with a warning.
-fn read_file<T>(path: &Path, parse: fn(&str) -> Parsed<T>) -> (Parsed<T>, bool) {
-    let empty = |warnings| Parsed { items: Vec::new(), kept: Vec::new(), warnings };
-    match fs::read(path) {
-        Err(e) if e.kind() == ErrorKind::NotFound => (empty(Vec::new()), false),
-        Err(e) => {
-            (empty(vec![format!("{}: cannot read ({e}); not saving over it", path.display())]), true)
-        }
+/// Read a store file: missing → empty; unreadable → empty plus the reason (read-only).
+fn read_file<T>(path: &Path, parse: fn(&str) -> Parsed<T>) -> (Parsed<T>, Option<String>) {
+    let empty = || Parsed { items: Vec::new(), kept: Vec::new(), warnings: Vec::new() };
+    let reason = match fs::read(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return (empty(), None),
+        Err(e) => format!("{}: cannot read ({e}); not saving over it", path.display()),
         Ok(bytes) => match String::from_utf8(bytes) {
-            Ok(text) => (parse(&text), false),
-            Err(_) => (empty(vec![format!("{}: not UTF-8 text; not saving over it", path.display())]), true),
+            Ok(text) => return (parse(&text), None),
+            Err(_) => format!("{}: not UTF-8 text; not saving over it", path.display()),
         },
+    };
+    let mut parsed = empty();
+    parsed.warnings.push(reason.clone());
+    (parsed, Some(reason))
+}
+
+/// How the file looked: `None` = missing; else (inode, length, modified).
+type Fingerprint = Option<(u64, u64, SystemTime)>;
+
+/// The file's fingerprint, or `None` if it cannot even be looked at (treated as changed).
+fn fingerprint(path: &Path) -> Option<Fingerprint> {
+    use std::os::unix::fs::MetadataExt;
+    match fs::metadata(path) {
+        Ok(m) => Some(Some((m.ino(), m.len(), m.modified().ok()?))),
+        Err(e) if e.kind() == ErrorKind::NotFound => Some(None),
+        Err(_) => None,
     }
 }
 
-fn read_only_error(path: &Path) -> io::Error {
-    io::Error::new(
-        ErrorKind::PermissionDenied,
-        format!("{} could not be read, so it is not changed", path.display()),
-    )
+/// The file behind a store: where it is, how it looked when we last read or wrote it, and
+/// why it is read-only (if it is).
+struct Disk {
+    path: PathBuf,
+    seen: Option<Fingerprint>,
+    read_only: Option<String>,
+}
+
+impl Disk {
+    fn open<T>(path: &Path, parse: fn(&str) -> Parsed<T>) -> (Disk, Parsed<T>) {
+        // Fingerprint first: a change during the read is then seen (and reloaded) later.
+        let seen = fingerprint(path);
+        let (parsed, read_only) = read_file(path, parse);
+        (Disk { path: path.to_path_buf(), seen, read_only }, parsed)
+    }
+
+    /// Before an edit: if the file changed since we last saw it (another program copied a
+    /// new one in), read it again and return it. Errs if the store is read-only.
+    fn refresh<T>(&mut self, parse: fn(&str) -> Parsed<T>) -> io::Result<Option<Parsed<T>>> {
+        let now = fingerprint(&self.path);
+        let fresh = if now.is_none() || now != self.seen {
+            let (disk, parsed) = Disk::open(&self.path, parse);
+            *self = disk;
+            Some(parsed)
+        } else {
+            None
+        };
+        match &self.read_only {
+            Some(reason) => Err(io::Error::new(ErrorKind::PermissionDenied, reason.clone())),
+            None => Ok(fresh),
+        }
+    }
+
+    fn save(&mut self, text: &str) -> io::Result<()> {
+        save_file(&self.path, text)?;
+        self.seen = fingerprint(&self.path);
+        Ok(())
+    }
 }
 
 fn invalid(msg: &str) -> io::Error {
@@ -165,19 +218,21 @@ fn checked_task(mut t: Task, now_unix: i64) -> io::Result<Task> {
 // ---------------------------------------------------------------- calendar
 
 pub struct CalendarStore {
-    path: PathBuf,
+    disk: Disk,
     events: Vec<Event>,
     kept: Vec<String>,
-    read_only: bool,
 }
 
 impl CalendarStore {
     /// Load `path` (missing → empty). Returns the warnings to log.
     pub fn load(path: &Path) -> (CalendarStore, Vec<String>) {
-        let (parsed, read_only) = read_file(path, parse_events);
-        let store =
-            CalendarStore { path: path.to_path_buf(), events: parsed.items, kept: parsed.kept, read_only };
-        (store, parsed.warnings)
+        let (disk, parsed) = Disk::open(path, parse_events);
+        (CalendarStore { disk, events: parsed.items, kept: parsed.kept }, parsed.warnings)
+    }
+
+    /// Why edits are refused (the file could not be read), or `None`.
+    pub fn read_only(&self) -> Option<&str> {
+        self.disk.read_only.as_deref()
     }
 
     pub fn events(&self) -> &[Event] {
@@ -221,7 +276,7 @@ impl CalendarStore {
 
     /// Add an event (a new uid if it has none or a taken one); returns its uid.
     pub fn add(&mut self, e: Event) -> io::Result<String> {
-        self.writable()?;
+        self.refresh()?;
         let mut e = checked_event(e)?;
         if uid_missing(&e.uid) || self.index(&e.uid).is_some() {
             e.uid = new_uid(now_unix());
@@ -236,10 +291,14 @@ impl CalendarStore {
 
     /// Replace the whole event (every occurrence of a series); the uid stays `uid`.
     pub fn update_all(&mut self, uid: &str, e: Event) -> io::Result<()> {
-        self.writable()?;
+        self.refresh()?;
         let i = self.index(uid).ok_or_else(|| not_found(uid))?;
         let mut e = checked_event(e)?;
         e.uid = uid.to_string();
+        // Keep "this event only" exclusions: an edit form does not carry them.
+        e.exdates.extend(self.events[i].exdates.iter().copied());
+        e.exdates.sort();
+        e.exdates.dedup();
         self.change(|events| {
             events[i] = e;
             Ok(())
@@ -249,7 +308,7 @@ impl CalendarStore {
     /// Change one occurrence: `on` is left out of the series and `e` added as a new single
     /// event; returns the new uid. For a single event this is `update_all` (same uid).
     pub fn update_one(&mut self, uid: &str, on: Date, e: Event) -> io::Result<String> {
-        self.writable()?;
+        self.refresh()?;
         let i = self.index(uid).ok_or_else(|| not_found(uid))?;
         if self.events[i].rule.is_none() {
             self.update_all(uid, e)?;
@@ -275,7 +334,7 @@ impl CalendarStore {
 
     /// Remove the event (the whole series).
     pub fn delete_all(&mut self, uid: &str) -> io::Result<()> {
-        self.writable()?;
+        self.refresh()?;
         let i = self.index(uid).ok_or_else(|| not_found(uid))?;
         self.change(|events| {
             events.remove(i);
@@ -285,7 +344,7 @@ impl CalendarStore {
 
     /// Remove one occurrence: a single event goes; a series gets `on` as an `EXDATE`.
     pub fn delete_one(&mut self, uid: &str, on: Date) -> io::Result<()> {
-        self.writable()?;
+        self.refresh()?;
         let i = self.index(uid).ok_or_else(|| not_found(uid))?;
         if self.events[i].rule.is_none() {
             return self.delete_all(uid);
@@ -305,20 +364,20 @@ impl CalendarStore {
         self.events.iter().position(|e| e.uid == uid)
     }
 
-    fn writable(&self) -> io::Result<()> {
-        if self.read_only {
-            Err(read_only_error(&self.path))
-        } else {
-            Ok(())
+    /// Start of every edit: pick up outside changes to the file; refuse if read-only.
+    fn refresh(&mut self) -> io::Result<()> {
+        if let Some(p) = self.disk.refresh(parse_events)? {
+            self.events = p.items;
+            self.kept = p.kept;
         }
+        Ok(())
     }
 
     /// Apply `edit`, save, and put the old events back if the save fails.
     fn change(&mut self, edit: impl FnOnce(&mut Vec<Event>) -> io::Result<()>) -> io::Result<()> {
         let before = self.events.clone();
-        let saved = edit(&mut self.events).and_then(|_| {
-            save_file(&self.path, &write_events(&self.events, &self.kept, now_unix()))
-        });
+        let saved = edit(&mut self.events)
+            .and_then(|_| self.disk.save(&write_events(&self.events, &self.kept, now_unix())));
         if saved.is_err() {
             self.events = before;
         }
@@ -329,18 +388,21 @@ impl CalendarStore {
 // ---------------------------------------------------------------- tasks
 
 pub struct TaskStore {
-    path: PathBuf,
+    disk: Disk,
     tasks: Vec<Task>,
     kept: Vec<String>,
-    read_only: bool,
 }
 
 impl TaskStore {
     /// Load `path` (missing → empty). Returns the warnings to log.
     pub fn load(path: &Path) -> (TaskStore, Vec<String>) {
-        let (parsed, read_only) = read_file(path, parse_tasks);
-        let store = TaskStore { path: path.to_path_buf(), tasks: parsed.items, kept: parsed.kept, read_only };
-        (store, parsed.warnings)
+        let (disk, parsed) = Disk::open(path, parse_tasks);
+        (TaskStore { disk, tasks: parsed.items, kept: parsed.kept }, parsed.warnings)
+    }
+
+    /// Why edits are refused (the file could not be read), or `None`.
+    pub fn read_only(&self) -> Option<&str> {
+        self.disk.read_only.as_deref()
     }
 
     pub fn tasks(&self) -> &[Task] {
@@ -349,7 +411,7 @@ impl TaskStore {
 
     /// Add a task (a new uid if it has none or a taken one); returns its uid.
     pub fn add(&mut self, t: Task) -> io::Result<String> {
-        self.writable()?;
+        self.refresh()?;
         let now = now_unix();
         let mut t = checked_task(t, now)?;
         if uid_missing(&t.uid) || self.index(&t.uid).is_some() {
@@ -365,7 +427,7 @@ impl TaskStore {
 
     /// Replace the task with the same uid.
     pub fn update(&mut self, t: Task) -> io::Result<()> {
-        self.writable()?;
+        self.refresh()?;
         let i = self.index(&t.uid).ok_or_else(|| not_found(&t.uid))?;
         let now = now_unix();
         let t = checked_task(t, now)?;
@@ -377,7 +439,7 @@ impl TaskStore {
 
     /// Tick or untick; ticking stamps `COMPLETED` with `now_unix`.
     pub fn set_done(&mut self, uid: &str, done: bool, now_unix: i64) -> io::Result<()> {
-        self.writable()?;
+        self.refresh()?;
         let i = self.index(uid).ok_or_else(|| not_found(uid))?;
         self.change(now_unix, |tasks| {
             let t = &mut tasks[i];
@@ -388,7 +450,7 @@ impl TaskStore {
     }
 
     pub fn delete(&mut self, uid: &str) -> io::Result<()> {
-        self.writable()?;
+        self.refresh()?;
         let i = self.index(uid).ok_or_else(|| not_found(uid))?;
         self.change(now_unix(), |tasks| {
             tasks.remove(i);
@@ -428,19 +490,20 @@ impl TaskStore {
         self.tasks.iter().position(|t| t.uid == uid)
     }
 
-    fn writable(&self) -> io::Result<()> {
-        if self.read_only {
-            Err(read_only_error(&self.path))
-        } else {
-            Ok(())
+    /// Start of every edit: pick up outside changes to the file; refuse if read-only.
+    fn refresh(&mut self) -> io::Result<()> {
+        if let Some(p) = self.disk.refresh(parse_tasks)? {
+            self.tasks = p.items;
+            self.kept = p.kept;
         }
+        Ok(())
     }
 
     /// Apply `edit`, save, and put the old tasks back if the save fails.
     fn change(&mut self, now: i64, edit: impl FnOnce(&mut Vec<Task>) -> io::Result<()>) -> io::Result<()> {
         let before = self.tasks.clone();
         let saved = edit(&mut self.tasks)
-            .and_then(|_| save_file(&self.path, &write_tasks(&self.tasks, &self.kept, now)));
+            .and_then(|_| self.disk.save(&write_tasks(&self.tasks, &self.kept, now)));
         if saved.is_err() {
             self.tasks = before;
         }

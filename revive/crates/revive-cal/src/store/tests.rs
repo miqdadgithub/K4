@@ -322,3 +322,76 @@ fn done_stamps_and_recent() {
     assert_eq!(r.tasks().len(), 1);
     assert_eq!(r.tasks()[0].summary, "a2");
 }
+
+// ---------------------------------------------------------------- fix round 1
+
+/// What another program (scp) would write: the given events in a fresh file.
+fn write_outside(p: &Path, events: &[Event]) {
+    fs::write(p, crate::ics::write_events(events, &[], 0)).unwrap();
+}
+fn uided(uid: &str, summary: &str, date: Date) -> Event { Event { uid: uid.into(), ..ev(summary, date, None) } }
+
+#[test]
+fn outside_change_is_reloaded_before_an_edit() {
+    let dir = TempDir::new("outside");
+    let p = dir.join("calendar.ics");
+    let (mut s, _) = CalendarStore::load(&p);
+    s.add(uided("mine", "Mine", d(2026, 12, 1))).unwrap();
+    write_outside(&p, &[uided("mine", "Mine", d(2026, 12, 1)), uided("copied", "Copied in", d(2026, 12, 2))]);
+    s.add(ev("New", d(2026, 12, 3), None)).unwrap();
+    let (r, _) = CalendarStore::load(&p);
+    let mut got: Vec<&str> = r.events().iter().map(|e| e.summary.as_str()).collect();
+    got.sort();
+    assert_eq!(got, ["Copied in", "Mine", "New"]);
+}
+
+#[test]
+fn file_that_appears_later_is_kept() {
+    let dir = TempDir::new("appears");
+    let p = dir.join("tasks.ics");
+    let (mut ts, _) = TaskStore::load(&p);
+    let t1 = Task { uid: "copied".into(), ..task("Copied in", None) };
+    fs::write(&p, crate::ics::write_tasks(&[t1], &[], 0)).unwrap();
+    ts.add(task("New", None)).unwrap();
+    let (r, _) = TaskStore::load(&p);
+    assert_eq!(r.tasks().len(), 2);
+    assert!(r.tasks().iter().any(|t| t.uid == "copied"));
+}
+
+#[test]
+fn edited_uid_gone_from_disk_is_not_found() {
+    let dir = TempDir::new("gone");
+    let p = dir.join("calendar.ics");
+    let (mut s, _) = CalendarStore::load(&p);
+    let uid = s.add(ev("Old", d(2026, 12, 1), None)).unwrap();
+    write_outside(&p, &[uided("other", "Replacement file", d(2026, 12, 9))]);
+    let before = fs::read(&p).unwrap();
+    assert_eq!(s.update_all(&uid, ev("x", d(2026, 12, 1), None)).unwrap_err().kind(), ErrorKind::NotFound);
+    assert_eq!(fs::read(&p).unwrap(), before);
+    assert_eq!(s.events().len(), 1);
+    assert_eq!(s.events()[0].uid, "other");
+}
+
+#[test]
+fn update_all_keeps_excluded_days() {
+    let dir = TempDir::new("keep-ex");
+    let (mut s, _) = CalendarStore::load(&dir.join("calendar.ics"));
+    let uid = s.add(weekly_mondays("Choir", d(2026, 12, 7))).unwrap();
+    s.delete_one(&uid, d(2026, 12, 14)).unwrap();
+    s.update_all(&uid, weekly_mondays("Choir!", d(2026, 12, 7))).unwrap();
+    assert!(s.on(d(2026, 12, 14)).is_empty());
+    assert_eq!(s.on(d(2026, 12, 21))[0].summary, "Choir!");
+}
+
+#[test]
+fn read_only_reason_is_exposed() {
+    let dir = TempDir::new("reason");
+    let p = dir.join("calendar.ics");
+    let (s, _) = CalendarStore::load(&p);
+    assert_eq!(s.read_only(), None);
+    fs::write(&p, b"\xff\xfe").unwrap();
+    let (s, _) = CalendarStore::load(&p);
+    assert!(s.read_only().is_some_and(|r| !r.is_empty()));
+    let (ts, _) = TaskStore::load(&p);
+    assert!(ts.read_only().is_some());
+}
