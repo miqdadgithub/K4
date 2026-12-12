@@ -1,0 +1,284 @@
+//! 5-way on-screen keyboard: arrows move the key cursor, Select types the key.
+use crate::text::{TextStyle, Weight};
+use crate::widgets::draw_card;
+use crate::{Canvas, Fonts};
+use k4_platform::{Key, Rect};
+
+/// Text field plus five key rows.
+pub const KEYBOARD_H: i32 = 360;
+const MAX_CHARS: usize = 120;
+const KEY_H: i32 = 52;
+const GAP: i32 = 6;
+const FIELD_H: i32 = 62;
+const ROWS_TOP: i32 = FIELD_H + 14;
+
+const LETTERS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-"];
+const SYMBOLS: [&str; 4] = ["1234567890", "!@#$%&*()/", ":;\"?+=_'.\\", "[]{}<>~^|`"];
+
+/// Bottom row: (start, width) in key-column units; total 10.
+const BOTTOM: [(f32, f32); 5] = [(0.0, 1.5), (1.5, 1.5), (3.0, 4.0), (7.0, 1.5), (8.5, 1.5)];
+const B_SHIFT: usize = 0;
+const B_PAGE: usize = 1;
+const B_SPACE: usize = 2;
+const B_DEL: usize = 3;
+const B_DONE: usize = 4;
+const BOTTOM_ROW: usize = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyboardEvent {
+    None,
+    Changed,
+    Done,
+    Cancel,
+}
+
+#[derive(Clone, Debug)]
+pub struct Keyboard {
+    pub text: String,
+    row: usize,
+    col: usize,
+    symbols: bool,
+    shift: bool,
+}
+
+impl Keyboard {
+    /// Cursor starts on `q`.
+    pub fn new(initial: &str) -> Self {
+        Keyboard { text: initial.chars().take(MAX_CHARS).collect(), row: 1, col: 0, symbols: false, shift: false }
+    }
+
+    fn page(&self) -> &'static [&'static str; 4] {
+        if self.symbols {
+            &SYMBOLS
+        } else {
+            &LETTERS
+        }
+    }
+
+    fn row_len(row: usize) -> usize {
+        if row == BOTTOM_ROW {
+            BOTTOM.len()
+        } else {
+            10
+        }
+    }
+
+    /// Horizontal centre of the key under (row, col), in column units.
+    fn centre(row: usize, col: usize) -> f32 {
+        if row == BOTTOM_ROW {
+            BOTTOM[col].0 + BOTTOM[col].1 / 2.0
+        } else {
+            col as f32 + 0.5
+        }
+    }
+
+    fn column_at(row: usize, x: f32) -> usize {
+        if row == BOTTOM_ROW {
+            BOTTOM.iter().position(|&(s, w)| x >= s && x < s + w).unwrap_or(BOTTOM.len() - 1)
+        } else {
+            (x.floor().max(0.0) as usize).min(9)
+        }
+    }
+
+    fn type_char(&mut self, ch: char) -> KeyboardEvent {
+        if self.text.chars().count() >= MAX_CHARS {
+            return KeyboardEvent::None;
+        }
+        self.text.push(ch);
+        self.shift = false;
+        KeyboardEvent::Changed
+    }
+
+    pub fn on_key(&mut self, key: Key) -> KeyboardEvent {
+        match key {
+            Key::Menu => KeyboardEvent::Done,
+            Key::Back => KeyboardEvent::Cancel,
+            Key::Keyboard => {
+                self.symbols = !self.symbols;
+                self.shift = false;
+                KeyboardEvent::Changed
+            }
+            Key::Left | Key::Right => {
+                let n = Self::row_len(self.row);
+                self.col = if key == Key::Left { (self.col + n - 1) % n } else { (self.col + 1) % n };
+                KeyboardEvent::Changed
+            }
+            Key::Up | Key::Down => {
+                let x = Self::centre(self.row, self.col);
+                self.row = if key == Key::Up { (self.row + BOTTOM_ROW) % (BOTTOM_ROW + 1) } else { (self.row + 1) % (BOTTOM_ROW + 1) };
+                self.col = Self::column_at(self.row, x);
+                KeyboardEvent::Changed
+            }
+            Key::Select => {
+                if self.row != BOTTOM_ROW {
+                    let ch = self.page()[self.row].chars().nth(self.col).unwrap_or(' ');
+                    let ch = if self.shift && ch.is_ascii_lowercase() { ch.to_ascii_uppercase() } else { ch };
+                    return self.type_char(ch);
+                }
+                match self.col {
+                    B_SHIFT if !self.symbols => {
+                        self.shift = !self.shift;
+                        KeyboardEvent::Changed
+                    }
+                    B_PAGE => self.on_key(Key::Keyboard),
+                    B_SPACE => self.type_char(' '),
+                    B_DEL => {
+                        if self.text.pop().is_some() {
+                            KeyboardEvent::Changed
+                        } else {
+                            KeyboardEvent::None
+                        }
+                    }
+                    B_DONE => KeyboardEvent::Done,
+                    _ => KeyboardEvent::None,
+                }
+            }
+            _ => KeyboardEvent::None,
+        }
+    }
+
+    fn key_rect(area: Rect, row: usize, col: usize) -> Rect {
+        let pitch = (area.w + GAP) as f32 / 10.0;
+        let (s, n) = if row == BOTTOM_ROW { BOTTOM[col] } else { (col as f32, 1.0) };
+        let x0 = (s * pitch).round() as i32;
+        let x1 = ((s + n) * pitch).round() as i32 - GAP;
+        Rect { x: area.x + x0, y: area.y + ROWS_TOP + row as i32 * (KEY_H + GAP), w: x1 - x0, h: KEY_H }
+    }
+
+    fn label(&self, row: usize, col: usize) -> String {
+        if row != BOTTOM_ROW {
+            let ch = self.page()[row].chars().nth(col).unwrap_or(' ');
+            return if self.shift && ch.is_ascii_lowercase() { ch.to_ascii_uppercase() } else { ch }.to_string();
+        }
+        match col {
+            B_SHIFT => "Shift".into(),
+            B_PAGE => if self.symbols { "abc" } else { "?123" }.into(),
+            B_SPACE => String::new(),
+            B_DEL => "Del".into(),
+            _ => "Done".into(),
+        }
+    }
+
+    pub fn draw(&self, c: &mut Canvas, f: &Fonts, area: Rect, darkness: u8) {
+        c.fill_rect(area, 255);
+        // Text field.
+        let field = Rect { x: area.x, y: area.y, w: area.w, h: FIELD_H };
+        let inner = draw_card(c, field);
+        let style = TextStyle { weight: Weight::Regular, size: 26.0, grey: 0 };
+        let avail = inner.w - 4;
+        let baseline = inner.y + 24;
+        let drawn = if f.measure(&style, &self.text) <= avail {
+            f.draw(c, &style, inner.x, baseline, &self.text, darkness)
+        } else {
+            let starts: Vec<usize> = self.text.char_indices().map(|(i, _)| i).collect();
+            let start = starts.iter().copied().find(|&i| f.measure(&style, &format!("…{}", &self.text[i..])) <= avail);
+            let s = format!("…{}", start.map_or("", |i| &self.text[i..]));
+            let w = f.measure(&style, &s);
+            f.draw(c, &style, inner.x + avail - w, baseline, &s, darkness);
+            avail
+        };
+        c.fill_rect(Rect { x: inner.x + drawn + 2, y: inner.y + 2, w: 2, h: inner.h - 4 }, 0);
+        // Keys.
+        for row in 0..=BOTTOM_ROW {
+            for col in 0..Self::row_len(row) {
+                let r = Self::key_rect(area, row, col);
+                let selected = (row, col) == (self.row, self.col);
+                let active_shift = self.shift && row == BOTTOM_ROW && col == B_SHIFT;
+                let (fill, ink) = if selected { (0, 255) } else { (255, 0) };
+                c.rounded_rect(r, 8, Some(fill), Some((if active_shift { 4 } else { 2 }, 0)));
+                let ks = TextStyle { weight: Weight::Bold, size: 22.0, grey: ink };
+                let label = self.label(row, col);
+                if label.is_empty() {
+                    // Space bar: a thin rule instead of a label.
+                    c.fill_rect(Rect { x: r.x + r.w / 2 - 40, y: r.y + KEY_H / 2 + 6, w: 80, h: 2 }, ink);
+                } else {
+                    let w = f.measure(&ks, &label);
+                    f.draw(c, &ks, r.x + (r.w - w) / 2, r.y + 34, &label, darkness);
+                }
+            }
+        }
+        c.mark_dirty(area);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn press(k: &mut Keyboard, keys: &[Key]) {
+        for &key in keys {
+            k.on_key(key);
+        }
+    }
+
+    #[test]
+    fn types_hello() {
+        let mut k = Keyboard::new("");
+        // q -> a -> h, type; up to row 1, right to i, type.
+        press(&mut k, &[Key::Down, Key::Right, Key::Right, Key::Right, Key::Right, Key::Right, Key::Select]);
+        press(&mut k, &[Key::Up, Key::Right, Key::Right, Key::Select]);
+        assert_eq!(k.text, "hi");
+    }
+
+    #[test]
+    fn shift_is_one_shot() {
+        let mut k = Keyboard::new("");
+        press(&mut k, &[Key::Down, Key::Down, Key::Down, Key::Select, Key::Up, Key::Up, Key::Select, Key::Select]);
+        assert_eq!(k.text, "Aa");
+    }
+
+    #[test]
+    fn wrap_and_bottom_row() {
+        let mut k = Keyboard::new("");
+        k.on_key(Key::Left);
+        k.on_key(Key::Select);
+        assert_eq!(k.text, "p");
+        // Up from row 0 wraps to the bottom row; Down from the bottom wraps to the top.
+        let mut k = Keyboard::new("");
+        press(&mut k, &[Key::Up, Key::Up]);
+        assert_eq!(k.row, 4);
+        k.on_key(Key::Down);
+        assert_eq!(k.row, 0);
+        // Bottom row Left/Right wrap over whole keys.
+        let mut k = Keyboard::new("");
+        press(&mut k, &[Key::Down, Key::Down, Key::Down, Key::Left]);
+        assert_eq!((k.row, k.col), (4, 4));
+    }
+
+    #[test]
+    fn backspace_done_cancel() {
+        let mut k = Keyboard::new("ab");
+        press(&mut k, &[Key::Down, Key::Down, Key::Down, Key::Right, Key::Right, Key::Right, Key::Select]);
+        assert_eq!(k.text, "a");
+        assert_eq!(k.on_key(Key::Menu), KeyboardEvent::Done);
+        assert_eq!(Keyboard::new("x").on_key(Key::Back), KeyboardEvent::Cancel);
+        let mut k = Keyboard::new("x");
+        assert_eq!(k.on_key(Key::Back), KeyboardEvent::Cancel);
+        assert_eq!(k.text, "x");
+        assert_eq!(k.on_key(Key::Home), KeyboardEvent::None);
+        assert_eq!(k.on_key(Key::LeftNext), KeyboardEvent::None);
+    }
+
+    #[test]
+    fn done_key_returns_done() {
+        let mut k = Keyboard::new("");
+        press(&mut k, &[Key::Down, Key::Down, Key::Down, Key::Left]);
+        assert_eq!(k.on_key(Key::Select), KeyboardEvent::Done);
+    }
+
+    #[test]
+    fn symbols_page_and_cap() {
+        let mut k = Keyboard::new(&"x".repeat(120));
+        assert_eq!(k.on_key(Key::Select), KeyboardEvent::None);
+        assert_eq!(k.text.len(), 120);
+        let mut k = Keyboard::new("");
+        assert_eq!(k.on_key(Key::Keyboard), KeyboardEvent::Changed);
+        k.on_key(Key::Select);
+        assert_eq!(k.text, "!");
+        assert!(k.text.chars().all(|c| c.is_ascii_graphic() || c == ' '));
+        // Shift does nothing on the symbols page.
+        let before = k.shift;
+        press(&mut k, &[Key::Down, Key::Down, Key::Down, Key::Select]);
+        assert_eq!(k.shift, before);
+    }
+}

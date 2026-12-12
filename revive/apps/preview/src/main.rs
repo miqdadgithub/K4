@@ -1,6 +1,6 @@
 //! Host-only tool: renders a screen to a PNG so layouts can be checked without a Kindle.
-//! Usage: revive-preview --screen <topbar|tabbar|today> --out <file.png>
-use ink_ui::{draw_tab_bar, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
+//! Usage: revive-preview --screen <topbar|tabbar|today|keyboard> --out <file.png>
+use ink_ui::{draw_tab_bar, Keyboard, KEYBOARD_H, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
 use k4_platform::{DeviceStatus, WifiState};
 use revive_core::{LocalTime, Settings};
 use revive_home::shell::Shell;
@@ -40,7 +40,11 @@ fn render(screen: &str) -> Result<Canvas, String> {
             shell.render();
             return Ok(shell.canvas);
         }
-        other => return Err(format!("unknown screen '{other}' (expected topbar, tabbar or today)")),
+        "keyboard" => {
+            let area = k4_platform::Rect { x: 0, y: 44 + 30, w: SCREEN_W, h: KEYBOARD_H };
+            Keyboard::new("Dentist").draw(&mut c, &f, area, DARKNESS);
+        }
+        other => return Err(format!("unknown screen '{other}' (expected topbar, tabbar, today or keyboard)")),
     }
     Ok(c)
 }
@@ -61,7 +65,7 @@ fn main() -> ExitCode {
         i += 2;
     }
     let (Some(screen), Some(out)) = (screen, out) else {
-        eprintln!("usage: revive-preview --screen <topbar|tabbar|today> --out <file.png>");
+        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|keyboard> --out <file.png>");
         return ExitCode::from(2);
     };
     match render(&screen) {
