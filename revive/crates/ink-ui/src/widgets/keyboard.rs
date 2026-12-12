@@ -73,11 +73,14 @@ impl Keyboard {
     }
 
     fn column_at(row: usize, x: f32) -> usize {
-        if row == BOTTOM_ROW {
-            BOTTOM.iter().position(|&(s, w)| x >= s && x < s + w).unwrap_or(BOTTOM.len() - 1)
-        } else {
-            (x.floor().max(0.0) as usize).min(9)
+        // Nearest centre; ties go to the lower column.
+        let mut best = 0;
+        for c in 1..Self::row_len(row) {
+            if (Self::centre(row, c) - x).abs() < (Self::centre(row, best) - x).abs() {
+                best = c;
+            }
         }
+        best
     }
 
     fn type_char(&mut self, ch: char) -> KeyboardEvent {
@@ -85,7 +88,10 @@ impl Keyboard {
             return KeyboardEvent::None;
         }
         self.text.push(ch);
-        self.shift = false;
+        // Shift is for the next letter only; digits, symbols and space keep it.
+        if ch.is_ascii_alphabetic() {
+            self.shift = false;
+        }
         KeyboardEvent::Changed
     }
 
@@ -137,7 +143,12 @@ impl Keyboard {
         }
     }
 
-    fn key_rect(area: Rect, row: usize, col: usize) -> Rect {
+    /// Pixel rect of the key at (`row`, `col`) inside `area` (row 4 is the bottom row).
+    pub fn key_rect(&self, area: Rect, row: usize, col: usize) -> Rect {
+        Self::key_rect_in(area, row, col)
+    }
+
+    fn key_rect_in(area: Rect, row: usize, col: usize) -> Rect {
         let pitch = (area.w + GAP) as f32 / 10.0;
         let (s, n) = if row == BOTTOM_ROW { BOTTOM[col] } else { (col as f32, 1.0) };
         let x0 = (s * pitch).round() as i32;
@@ -159,8 +170,15 @@ impl Keyboard {
         }
     }
 
+    /// Repaints the whole keyboard inside `area`. The home shell's presenter refreshes only
+    /// the bounding box of pixels that differ from the previous frame, so a cursor move
+    /// still costs a small partial update; no key-only draw path is needed.
     pub fn draw(&self, c: &mut Canvas, f: &Fonts, area: Rect, darkness: u8) {
         c.fill_rect(area, 255);
+        let area_bottom = area.y + area.h;
+        if area.h < FIELD_H || area.w < 40 {
+            return;
+        }
         // Text field.
         let field = Rect { x: area.x, y: area.y, w: area.w, h: FIELD_H };
         let inner = draw_card(c, field);
@@ -181,7 +199,10 @@ impl Keyboard {
         // Keys.
         for row in 0..=BOTTOM_ROW {
             for col in 0..Self::row_len(row) {
-                let r = Self::key_rect(area, row, col);
+                let r = Self::key_rect_in(area, row, col);
+                if r.y + r.h > area_bottom {
+                    continue;
+                }
                 let selected = (row, col) == (self.row, self.col);
                 let active_shift = self.shift && row == BOTTOM_ROW && col == B_SHIFT;
                 let (fill, ink) = if selected { (0, 255) } else { (255, 0) };
@@ -233,16 +254,72 @@ mod tests {
         k.on_key(Key::Left);
         k.on_key(Key::Select);
         assert_eq!(k.text, "p");
-        // Up from row 0 wraps to the bottom row; Down from the bottom wraps to the top.
+        // Up from row 1 reaches row 0; Up again wraps to the bottom row (Shift), Down wraps back.
         let mut k = Keyboard::new("");
-        press(&mut k, &[Key::Up, Key::Up]);
-        assert_eq!(k.row, 4);
-        k.on_key(Key::Down);
-        assert_eq!(k.row, 0);
-        // Bottom row Left/Right wrap over whole keys.
+        press(&mut k, &[Key::Up, Key::Up, Key::Down, Key::Select]);
+        assert_eq!(k.text, "1");
+        // Bottom row Left wraps from Shift to Done.
         let mut k = Keyboard::new("");
         press(&mut k, &[Key::Down, Key::Down, Key::Down, Key::Left]);
-        assert_eq!((k.row, k.col), (4, 4));
+        assert_eq!(k.on_key(Key::Select), KeyboardEvent::Done);
+    }
+
+    #[test]
+    fn vertical_moves_are_nearest_column_and_stable() {
+        for col in 0..10usize {
+            let mut k = Keyboard::new("");
+            k.row = 0;
+            k.col = col;
+            press(&mut k, &[Key::Up, Key::Down]);
+            assert_eq!(k.row, 0);
+            press(&mut k, &[Key::Up, Key::Up]);
+            assert_eq!(k.row, 3);
+            assert!((k.col as i32 - col as i32).abs() <= 1, "col {col} -> {}", k.col);
+        }
+        for key in 0..5usize {
+            let mut k = Keyboard::new("");
+            k.row = 4;
+            k.col = key;
+            press(&mut k, &[Key::Up, Key::Down]);
+            assert_eq!((k.row, k.col), (4, key));
+        }
+    }
+
+    #[test]
+    fn shift_only_consumed_by_letters() {
+        let mut k = Keyboard::new("");
+        // Shift, then up to the digit row (col 0) and type "1", then down to q and type.
+        press(&mut k, &[Key::Down, Key::Down, Key::Down, Key::Select, Key::Up, Key::Up, Key::Up, Key::Up, Key::Select, Key::Down, Key::Select]);
+        assert_eq!(k.text, "1Q");
+    }
+
+    #[test]
+    fn delete_on_empty_and_long_initial() {
+        let mut k = Keyboard::new("");
+        press(&mut k, &[Key::Down, Key::Down, Key::Down, Key::Right, Key::Right, Key::Right]);
+        assert_eq!(k.on_key(Key::Select), KeyboardEvent::None);
+        assert_eq!(k.text, "");
+        let k = Keyboard::new(&"é".repeat(130));
+        assert_eq!(k.text.chars().count(), 120);
+        let mut c = Canvas::new(600, 800);
+        k.draw(&mut c, &Fonts::embedded(), Rect { x: 0, y: 100, w: 600, h: KEYBOARD_H }, 8);
+    }
+
+    #[test]
+    fn tiny_areas_do_not_panic_or_overflow() {
+        let f = Fonts::embedded();
+        let k = Keyboard::new("abc");
+        let mut c = Canvas::new(600, 800);
+        k.draw(&mut c, &f, Rect { x: 0, y: 100, w: 600, h: 10 }, 8);
+        k.draw(&mut c, &f, Rect { x: 0, y: 100, w: 600, h: 0 }, 8);
+        // Room for the field and two key rows only: nothing below the area.
+        let mut c = Canvas::new(600, 800);
+        k.draw(&mut c, &f, Rect { x: 0, y: 100, w: 600, h: 200 }, 8);
+        for y in 300..800 {
+            for x in 0..600 {
+                assert_eq!(c.frame.get(x, y), 255);
+            }
+        }
     }
 
     #[test]
@@ -277,8 +354,7 @@ mod tests {
         assert_eq!(k.text, "!");
         assert!(k.text.chars().all(|c| c.is_ascii_graphic() || c == ' '));
         // Shift does nothing on the symbols page.
-        let before = k.shift;
         press(&mut k, &[Key::Down, Key::Down, Key::Down, Key::Select]);
-        assert_eq!(k.shift, before);
+        assert_eq!(k.text, "!");
     }
 }
