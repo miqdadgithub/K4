@@ -106,3 +106,29 @@ fn keyboard_draw_stays_in_area() {
     let dark = (300..300 + KEYBOARD_H as u32).any(|y| (0..600).any(|x| c.frame.get(x, y) < 128));
     assert!(dark);
 }
+
+#[test]
+fn keyboard_cursor_move_changes_only_the_two_keys() {
+    use ink_ui::{Keyboard, KEYBOARD_H};
+    use k4_platform::Key;
+    let f = Fonts::embedded();
+    let area = Rect { x: 0, y: 300, w: 600, h: KEYBOARD_H };
+    let mut k = Keyboard::new("Dentist");
+    let mut a = Canvas::new(600, 800);
+    k.draw(&mut a, &f, area, 8);
+    k.on_key(Key::Right);
+    let mut b = Canvas::new(600, 800);
+    k.draw(&mut b, &f, area, 8);
+    let (r0, r1) = (k.key_rect(area, 1, 0), k.key_rect(area, 1, 1));
+    let inside = |r: Rect, x: i32, y: i32| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+    let mut diff = 0;
+    for y in 0..800u32 {
+        for x in 0..600u32 {
+            if a.frame.get(x, y) != b.frame.get(x, y) {
+                diff += 1;
+                assert!(inside(r0, x as i32, y as i32) || inside(r1, x as i32, y as i32), "pixel {x},{y}");
+            }
+        }
+    }
+    assert!(diff > 0);
+}
