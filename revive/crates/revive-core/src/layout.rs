@@ -40,7 +40,8 @@ pub trait HomeLayout {
 /// `Hold(Select)` is always passed to the current app, focused or not, so More's
 /// "Hold Select to return to the Amazon UI" works straight from the tab bar.
 /// An app answering `AppAction::SwitchTab(n)` loses focus and tab `n` is shown, counted
-/// as a tab switch (the layout answers `Redraw`).
+/// as a tab switch (the layout answers `Redraw`). A focused app that no longer
+/// `takes_focus()` after a gesture (nothing left to select) loses focus.
 #[derive(Default)]
 pub struct TodayTabsLayout {
     focused: bool,
@@ -89,11 +90,22 @@ impl HomeLayout for TodayTabsLayout {
     }
 
     fn on_gesture(&mut self, g: Gesture, apps: &mut [Box<dyn App>], selected_tab: &mut usize) -> AppAction {
-        match self.route(g, apps, selected_tab) {
+        let action = match self.route(g, apps, selected_tab) {
             // An app asked for another tab ("+N more" on Home); one that does not exist is ignored.
             AppAction::SwitchTab(to) if to < apps.len() => self.switch(apps, selected_tab, to),
             AppAction::SwitchTab(_) => AppAction::None,
             a => a,
+        };
+        // Nothing left to select (Today after ticking its last task): back to the tab bar.
+        match apps.get_mut(*selected_tab) {
+            Some(app) if self.focused && !app.takes_focus() => {
+                self.unfocus(app.as_mut());
+                match action {
+                    AppAction::None | AppAction::RedrawQuiet => AppAction::Redraw,
+                    a => a,
+                }
+            }
+            _ => action,
         }
     }
 }
@@ -255,6 +267,27 @@ mod tests {
         assert_eq!((sel, l.focused()), (0, true));
         assert_eq!(l.on_gesture(Gesture::Tap(Key::Select), &mut apps, &mut sel), AppAction::Redraw);
         assert_eq!(sel, 2); assert!(!l.focused());
+    }
+    /// Focusable until it gets Select (like Today after ticking its only task).
+    struct Emptying { left: bool }
+    impl App for Emptying {
+        fn id(&self) -> &str { "home" }
+        fn title(&self) -> &str { "home" }
+        fn render(&mut self, _cx: &mut RenderCx, _area: Rect) {}
+        fn on_gesture(&mut self, g: Gesture) -> AppAction {
+            if g == Gesture::Tap(Key::Select) { self.left = false; AppAction::Redraw } else { AppAction::None }
+        }
+        fn takes_focus(&self) -> bool { self.left }
+    }
+    #[test] fn app_with_nothing_left_to_select_loses_focus() {
+        let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new(); let mut sel = 0;
+        apps[0] = Box::new(Emptying { left: true });
+        l.on_gesture(Gesture::Tap(Key::Down), &mut apps, &mut sel); assert!(l.focused());
+        assert_eq!(l.on_gesture(Gesture::Tap(Key::Down), &mut apps, &mut sel), AppAction::None);
+        assert!(l.focused());
+        assert_eq!(l.on_gesture(Gesture::Tap(Key::Select), &mut apps, &mut sel), AppAction::Redraw);
+        assert!(!l.focused());
+        l.on_gesture(Gesture::Tap(Key::Right), &mut apps, &mut sel); assert_eq!(sel, 1);
     }
     #[test] fn empty_app_list_does_not_panic() {
         let mut apps: Vec<Box<dyn App>> = Vec::new(); let mut l = TodayTabsLayout::new(); let mut sel = 0;

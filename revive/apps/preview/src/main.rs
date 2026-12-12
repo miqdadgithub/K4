@@ -1,5 +1,5 @@
 //! Host-only tool: renders a screen to a PNG so layouts can be checked without a Kindle.
-//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|keyboard|list|tasks|task-edit|calendar|event-edit> --out <file.png>
+//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit> --out <file.png>
 use ink_ui::{draw_tab_bar, Keyboard, KEYBOARD_H, draw_header, ListRow, ListView, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
 use k4_platform::{DeviceStatus, WifiState};
 use k4_platform::Key;
@@ -126,16 +126,44 @@ fn sample_today(agenda: &SharedAgenda) -> Result<(), String> {
     Ok(())
 }
 
-/// The home shell on the Home tab, with or without the sample data.
-fn today_shell(f: Fonts, with_data: bool) -> Result<Canvas, String> {
+/// Sun 6 Dec: a weekly repeating event, an all-day one with a long title, an overdue
+/// task, and five tasks due today (one done).
+fn sample_crowded(agenda: &SharedAgenda) -> Result<(), String> {
+    let day = |d| Date::new(2026, 12, d).ok_or("bad sample date");
+    let time = |h, m| Time::new(h, m).ok_or("bad sample time");
+    let mut a = agenda.borrow_mut();
+    let err = |e: std::io::Error| format!("cannot write sample data: {e}");
+    let mut sundays = [false; 7];
+    sundays[6] = true;
+    let weekly = Some(Rule { freq: Freq::Weekly { days: sundays }, until: None });
+    let long = "Family lunch at grandma's house with everyone from the north side of the family".to_string();
+    a.calendar.add(Event { uid: String::new(), summary: long, date: day(6)?, time: None, rule: None, exdates: Vec::new() }).map_err(err)?;
+    let run = Some((time(8, 0)?, time(9, 0)?));
+    a.calendar.add(Event { uid: String::new(), summary: "Long run".into(), date: day(6)?, time: run, rule: weekly, exdates: Vec::new() }).map_err(err)?;
+    let tasks = [("Taxes", day(1)?), ("Milk", day(6)?), ("Bread", day(6)?), ("Call the plumber about the kitchen tap", day(6)?), ("Post the parcel", day(6)?), ("Water plants", day(6)?)];
+    for (summary, due) in tasks {
+        let uid = a.tasks.add(Task { uid: String::new(), summary: summary.into(), due: Some(due), done: false, completed_stamp: None }).map_err(err)?;
+        if summary == "Bread" {
+            a.tasks.set_done(&uid, true, 1_796_900_000).map_err(err)?;
+        }
+    }
+    Ok(())
+}
+
+/// The home shell on the Home tab, rendered, after `fill` wrote the sample data.
+fn today_shell_with(f: Fonts, fill: fn(&SharedAgenda) -> Result<(), String>) -> Result<Shell, String> {
     let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
     let root = SampleRoot::new();
     let agenda = root.agenda();
-    if with_data {
-        sample_today(&agenda)?;
-    }
+    fill(&agenda)?;
     let mut shell = Shell::new(f, Settings::default(), &[], NOW, status, agenda);
     shell.render();
+    Ok(shell)
+}
+
+/// The home shell on the Home tab, with or without the sample data.
+fn today_shell(f: Fonts, with_data: bool) -> Result<Canvas, String> {
+    let shell = today_shell_with(f, if with_data { sample_today } else { |_| Ok(()) })?;
     Ok(shell.canvas)
 }
 
@@ -165,6 +193,24 @@ fn render(screen: &str) -> Result<Canvas, String> {
         "today" => return today_shell(f, true),
         // The same with no data: "Nothing planned today".
         "today-empty" => return today_shell(f, false),
+        // The sample card focused, the cursor on "Milk".
+        "today-focused" => {
+            let mut shell = today_shell_with(f, sample_today)?;
+            for k in [Key::Down, Key::Down] {
+                shell.on_gesture(Gesture::Tap(k));
+            }
+            shell.render();
+            return Ok(shell.canvas);
+        }
+        // Eight things today with long titles: four rows and "+4 more", focused on it.
+        "today-crowded" => {
+            let mut shell = today_shell_with(f, sample_crowded)?;
+            for k in [Key::Down, Key::Down, Key::Down] {
+                shell.on_gesture(Gesture::Tap(k));
+            }
+            shell.render();
+            return Ok(shell.canvas);
+        }
         "keyboard" => {
             let area = k4_platform::Rect { x: 0, y: 44 + 30, w: SCREEN_W, h: KEYBOARD_H };
             Keyboard::new("Dentist").draw(&mut c, &f, area, DARKNESS);
@@ -195,7 +241,7 @@ fn render(screen: &str) -> Result<Canvas, String> {
         }
         other => {
             return Err(format!(
-                "unknown screen '{other}' (expected topbar, tabbar, today, today-empty, keyboard, list, tasks, task-edit, calendar or event-edit)"
+                "unknown screen '{other}' (expected topbar, tabbar, today, today-empty, today-focused, today-crowded, keyboard, list, tasks, task-edit, calendar or event-edit)"
             ))
         }
     }
@@ -218,7 +264,7 @@ fn main() -> ExitCode {
         i += 2;
     }
     let (Some(screen), Some(out)) = (screen, out) else {
-        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|keyboard|list|tasks|task-edit|calendar|event-edit> --out <file.png>");
+        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit> --out <file.png>");
         return ExitCode::from(2);
     };
     match render(&screen) {
