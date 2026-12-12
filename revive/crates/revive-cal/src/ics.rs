@@ -14,8 +14,10 @@
 //! - Unknown properties and nested components (e.g. `VALARM`) of an otherwise usable
 //!   item are ignored and NOT preserved on the next write. So are `DTSTAMP`, an
 //!   `INTERVAL=1`/`WKST` in a rule, and the seconds of a time.
-//! - A component cut off by the end of the file is closed; if it is usable it is read
-//!   (with a warning), otherwise kept with the missing `END:` lines added.
+//! - A component cut off (by the end of the file, a `VCALENDAR` line or the `BEGIN` of
+//!   another top-level component) gets its `END:` added. Without nested parts it is read
+//!   if usable (with a warning); with nested parts its structure is unreliable, so it is
+//!   always kept, and stays kept after a save.
 //! - Dates must have a four-digit year (1000..=9999). `UNTIL` may be a date or a date-time
 //!   (floating or UTC); only its date counts.
 //!
@@ -34,7 +36,7 @@ pub use lines::{escape_text, fold_line, unescape_text};
 use crate::date::utc_stamp;
 use crate::model::{Event, Task};
 use crate::recur::Freq;
-use lines::{pieces, properties, unfold, ContentLine, Piece};
+use lines::{has_nested, pieces, properties, unfold, ContentLine, Piece};
 use values::{check_params, parse_rrule, when, when_value, year_ok, When, DAY_CODES};
 
 /// The result of reading a file.
@@ -91,7 +93,10 @@ fn parse_with<T>(text: &str, want: &str, convert: fn(&[ContentLine]) -> Result<T
             }
             Piece::StrayEnd(line) => parsed.warnings.push(format!("ignored a stray {}", short(&line))),
             Piece::Block { name, lines, complete } => {
-                let result = if name == want {
+                let result = if !complete && has_nested(&lines) {
+                    // Its structure is broken; reading it could hide part of the file.
+                    Err("damaged nesting (missing END lines)".to_string())
+                } else if name == want {
                     properties(&lines).and_then(|props| convert(&props))
                 } else {
                     Err(format!("{} is not supported", short(&name)))
@@ -160,7 +165,7 @@ fn event_from(props: &[ContentLine]) -> Result<Event, String> {
             _ => {}
         }
     }
-    let uid = uid.ok_or("no UID")?;
+    let uid = uid.filter(|u| !u.value.trim().is_empty()).ok_or("no UID")?;
     let start = when(start.ok_or("no DTSTART")?)?;
     let (date, time) = match start {
         When::Day(date) => {
@@ -210,7 +215,7 @@ fn task_from(props: &[ContentLine]) -> Result<Task, String> {
             _ => {}
         }
     }
-    let uid = uid.ok_or("no UID")?;
+    let uid = uid.filter(|u| !u.value.trim().is_empty()).ok_or("no UID")?;
     let due = match due.map(when).transpose()? {
         None => None,
         Some(When::Day(d)) => Some(d),
@@ -244,6 +249,7 @@ fn begin_calendar(kept: &[String]) -> String {
 
 fn event_writable(e: &Event) -> bool {
     year_ok(e.date)
+        && year_ok(e.date.add_days(1))
         && e.rule.as_ref().and_then(|r| r.until).is_none_or(year_ok)
         && e.exdates.iter().all(|d| year_ok(*d))
 }
@@ -310,10 +316,11 @@ fn write_task(out: &mut String, t: &Task, stamp: &str) {
     }
     if t.done {
         put(out, "STATUS:COMPLETED");
-        if let Some(c) = &t.completed_stamp {
-            let c: String = c.chars().filter(|ch| !ch.is_control()).collect();
-            put(out, &format!("COMPLETED:{c}"));
-        }
+        let c: String = match &t.completed_stamp {
+            Some(c) => c.chars().filter(|ch| !ch.is_control()).collect(),
+            None => stamp.to_string(),
+        };
+        put(out, &format!("COMPLETED:{c}"));
     } else {
         put(out, "STATUS:NEEDS-ACTION");
     }

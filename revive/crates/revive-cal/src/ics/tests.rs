@@ -301,7 +301,7 @@ fn kept_text_is_verbatim_and_refolded() {
 #[test]
 fn unterminated_blocks_are_closed_and_stable() {
     let p = parse_events("BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\nTZID:X\r\nBEGIN:STANDARD\r\nEND:VCALENDAR\r\n");
-    assert_eq!(p.kept, vec!["BEGIN:VTIMEZONE\r\nTZID:X\r\nBEGIN:STANDARD\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n".to_string()]);
+    assert_eq!(p.kept, vec!["BEGIN:VTIMEZONE\r\nTZID:X\r\nBEGIN:STANDARD\r\nEND:VTIMEZONE\r\n".to_string()]);
     assert_eq!(parse_events(&write_events(&[], &p.kept, 0)).kept, p.kept);
     // A truncated but otherwise complete event is still read.
     let p = parse_events("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:u\r\nDTSTART;VALUE=DATE:20261211\r\n");
@@ -382,4 +382,96 @@ fn out_of_range_years_are_not_written() {
     assert_eq!(parse_events(&s).items, vec![yearly_event()]);
     let task = Task { uid: "k".into(), summary: "x".into(), due: Some(Date { year: 12026, month: 1, day: 1 }), done: false, completed_stamp: None };
     assert!(parse_tasks(&write_tasks(&[task], &[], 0)).items.is_empty());
+}
+
+// ---- review fix round 1 ----
+
+/// Every SUMMARY value in `input` is still in the file written after reading it.
+fn assert_nothing_lost(input: &str) {
+    let p = parse_events(input);
+    let out = write_events(&p.items, &p.kept, 0);
+    let again = parse_events(&out);
+    for line in super::lines::unfold(input) {
+        if let Some(v) = line.strip_prefix("SUMMARY:") {
+            assert!(out.contains(&format!("SUMMARY:{v}\r\n")), "lost {v} in {out}");
+        }
+    }
+    assert_eq!(again.items, p.items);
+    assert_eq!(again.kept, p.kept);
+}
+
+fn ev_lines<'a>(uid: &'a str, summary: &'a str) -> Vec<&'a str> {
+    vec!["BEGIN:VEVENT", uid, summary, "DTSTART;VALUE=DATE:20261211"]
+}
+
+#[test]
+fn wrong_end_does_not_swallow_later_events() {
+    let mut lines = ev_lines("UID:a", "SUMMARY:A");
+    lines.push("END:VTODO");
+    for (u, s) in [("UID:b", "SUMMARY:B"), ("UID:c", "SUMMARY:C")] {
+        lines.extend(ev_lines(u, s));
+        lines.push("END:VEVENT");
+    }
+    let text = cal(&lines);
+    let p = parse_events(&text);
+    let uids: Vec<&str> = p.items.iter().map(|e| e.uid.as_str()).collect();
+    assert_eq!(uids, ["a", "b", "c"]);
+    assert_nothing_lost(&text);
+}
+
+#[test]
+fn missing_end_does_not_swallow_later_events() {
+    let mut lines = ev_lines("UID:a", "SUMMARY:A");
+    for (u, s) in [("UID:b", "SUMMARY:B"), ("UID:c", "SUMMARY:C")] {
+        lines.extend(ev_lines(u, s));
+        lines.push("END:VEVENT");
+    }
+    let text = cal(&lines);
+    assert_eq!(parse_events(&text).items.len(), 3);
+    assert_nothing_lost(&text);
+}
+
+#[test]
+fn damaged_nesting_is_kept_not_read() {
+    // An alarm that never ends, then more events.
+    let mut lines = ev_lines("UID:a", "SUMMARY:A");
+    lines.extend(["BEGIN:VALARM", "ACTION:DISPLAY", "SUMMARY:alarm text"]);
+    lines.extend(ev_lines("UID:b", "SUMMARY:B"));
+    lines.push("END:VEVENT");
+    let text = cal(&lines);
+    let p = parse_events(&text);
+    assert_eq!(p.items.iter().map(|e| e.uid.as_str()).collect::<Vec<_>>(), ["b"]);
+    assert_eq!(p.kept.len(), 1);
+    assert_nothing_lost(&text);
+    // Truncated inside a nested component at the end of the file: kept too.
+    let p = parse_events("BEGIN:VEVENT\r\nUID:u\r\nDTSTART;VALUE=DATE:20261211\r\nBEGIN:VALARM\r\n");
+    assert!(p.items.is_empty() && p.kept.len() == 1);
+}
+
+#[test]
+fn last_day_of_year_9999_is_not_written() {
+    let mut e = all_day_event();
+    e.date = d(9999, 12, 31);
+    let mut f = all_day_event();
+    f.date = d(9999, 12, 30);
+    let s = write_events(&[e, f.clone()], &[], 0);
+    assert!(!s.contains("10000"), "{s}");
+    let p = parse_events(&s);
+    assert_eq!((p.items, p.kept.len()), (vec![f], 0));
+}
+
+#[test]
+fn done_task_without_stamp_gets_now() {
+    let task = Task { uid: "k".into(), summary: "x".into(), due: None, done: true, completed_stamp: None };
+    let s = write_tasks(&[task], &[], 1_797_000_000);
+    assert!(s.contains("COMPLETED:20261211T144000Z\r\n"));
+    assert_eq!(parse_tasks(&s).items[0].completed_stamp.as_deref(), Some("20261211T144000Z"));
+}
+
+#[test]
+fn empty_uid_is_missing() {
+    let p = parse_events(&cal(&["BEGIN:VEVENT", "UID:", "DTSTART;VALUE=DATE:20261211", "END:VEVENT"]));
+    assert!(p.items.is_empty() && p.kept.len() == 1);
+    let q = parse_tasks(&cal(&["BEGIN:VTODO", "UID: ", "SUMMARY:x", "END:VTODO"]));
+    assert!(q.items.is_empty() && q.kept.len() == 1);
 }
