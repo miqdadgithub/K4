@@ -169,10 +169,18 @@ pub(crate) enum Piece {
     Line(String),
     /// An `END:` with no matching `BEGIN:` (carries nothing; dropped).
     StrayEnd(String),
-    /// `BEGIN:name` … `END:name`, including those two lines. When the file ended (or a
-    /// `VCALENDAR` line came) before its `END`, the missing `END` lines were added and
-    /// `complete` is false.
+    /// `BEGIN:name` … `END:name`, including those two lines. `complete` is false when
+    /// inner `END` lines are missing, or when the file, a `VCALENDAR` line or the `BEGIN`
+    /// of another top-level component came before its `END` (then `END:name` was added).
     Block { name: String, lines: Vec<String>, complete: bool },
+}
+
+/// Components that only ever appear directly inside `VCALENDAR`.
+const TOP_LEVEL: [&str; 6] = ["VEVENT", "VTODO", "VJOURNAL", "VFREEBUSY", "VTIMEZONE", "VAVAILABILITY"];
+
+/// Does the block contain a nested `BEGIN:` (after its own first line)?
+pub(crate) fn has_nested(block: &[String]) -> bool {
+    block.iter().skip(1).any(|l| matches!(marker(l), Some(Marker::Begin(_))))
 }
 
 pub(crate) fn pieces(lines: Vec<String>) -> Vec<Piece> {
@@ -183,17 +191,20 @@ pub(crate) fn pieces(lines: Vec<String>) -> Vec<Piece> {
     let mut complete = true;
 
     fn close(out: &mut Vec<Piece>, open: &mut Vec<String>, block: &mut Vec<String>, complete: bool) {
+        // Only the outer END is added: inner components stay unterminated, so reading
+        // the written block again still sees damaged nesting and keeps it as it was.
         let name = open.first().cloned().unwrap_or_default();
-        while let Some(n) = open.pop() {
-            block.push(format!("END:{n}"));
-        }
+        open.clear();
+        block.push(format!("END:{name}"));
         out.push(Piece::Block { name, lines: std::mem::take(block), complete });
     }
 
     for line in lines {
         let mark = marker(&line);
         let wrapper = matches!(&mark, Some(Marker::Begin(n) | Marker::End(n)) if n == "VCALENDAR");
-        if !open.is_empty() && wrapper {
+        // A top-level component never nests: its BEGIN means the open block lost its END.
+        let top_begin = matches!(&mark, Some(Marker::Begin(n)) if TOP_LEVEL.contains(&n.as_str()));
+        if !open.is_empty() && (wrapper || top_begin) {
             close(&mut out, &mut open, &mut block, false);
             complete = true;
         }
