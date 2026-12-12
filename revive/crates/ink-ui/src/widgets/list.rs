@@ -1,0 +1,217 @@
+//! Scrolling list of rows with an optional checkbox and right-aligned detail.
+use crate::text::{TextStyle, Weight};
+use crate::widgets::MUTED;
+use crate::{Canvas, Fonts};
+use k4_platform::Rect;
+
+pub const ROW_H: i32 = 56;
+const PAD: i32 = 14;
+const BOX: i32 = 22;
+const BOX_GAP: i32 = 14;
+const DETAIL_GAP: i32 = 8;
+const TEXT_SIZE: f32 = 24.0;
+const DETAIL_SIZE: f32 = 20.0;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ListRow {
+    pub text: String,
+    /// Right-aligned, e.g. "14:00".
+    pub detail: Option<String>,
+    pub checkbox: Option<bool>,
+    pub muted: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ListView {
+    pub selected: usize,
+    pub top: usize,
+}
+
+impl ListView {
+    /// Moves the selection by `delta`, clamped to `0..len` (no wrap).
+    pub fn move_by(&mut self, delta: i32, len: usize) {
+        self.selected = Self::clamped(self.selected, delta as i64, len);
+    }
+
+    /// Moves the selection by `delta` pages of `visible` rows, clamped.
+    pub fn page(&mut self, delta: i32, len: usize, visible: usize) {
+        self.selected = Self::clamped(self.selected, delta as i64 * visible as i64, len);
+    }
+
+    fn clamped(sel: usize, by: i64, len: usize) -> usize {
+        if len == 0 {
+            return 0;
+        }
+        (sel as i64 + by).clamp(0, len as i64 - 1) as usize
+    }
+
+    /// How many whole rows fit in `area`.
+    pub fn visible(area: Rect) -> usize {
+        (area.h.max(0) / ROW_H).max(1) as usize
+    }
+
+    pub fn draw(&mut self, c: &mut Canvas, f: &Fonts, area: Rect, rows: &[ListRow], focused: bool, darkness: u8) {
+        c.fill_rect(area, 255);
+        if rows.is_empty() || area.w <= 0 || area.h < ROW_H {
+            return;
+        }
+        let visible = Self::visible(area);
+        self.selected = self.selected.min(rows.len() - 1);
+        if self.selected < self.top {
+            self.top = self.selected;
+        } else if self.selected >= self.top + visible {
+            self.top = self.selected + 1 - visible;
+        }
+        self.top = self.top.min(rows.len() - 1);
+        let text_style = |grey| TextStyle { weight: Weight::Regular, size: TEXT_SIZE, grey };
+        let detail_style = |grey| TextStyle { weight: Weight::Regular, size: DETAIL_SIZE, grey };
+        for (n, row) in rows.iter().enumerate().skip(self.top).take(visible) {
+            let r = Rect { x: area.x, y: area.y + (n - self.top) as i32 * ROW_H, w: area.w, h: ROW_H };
+            let inverted = focused && n == self.selected;
+            let ink = if inverted {
+                255
+            } else if row.muted {
+                MUTED
+            } else {
+                0
+            };
+            if inverted {
+                c.fill_rect(r, 0);
+            } else {
+                c.hline(r.x + PAD, r.y + ROW_H - 1, r.w - 2 * PAD, 1, 200);
+            }
+            let mut x = r.x + PAD;
+            if let Some(done) = row.checkbox {
+                let b = Rect { x, y: r.y + (ROW_H - BOX) / 2, w: BOX, h: BOX };
+                c.stroke_rect(b, 2, ink);
+                if done {
+                    c.fill_rect(Rect { x: b.x + 6, y: b.y + 6, w: BOX - 12, h: BOX - 12 }, ink);
+                }
+                x += BOX + BOX_GAP;
+            }
+            let mut right = r.x + r.w - PAD;
+            if let Some(d) = &row.detail {
+                let ds = detail_style(ink);
+                let w = f.measure(&ds, d);
+                f.draw(c, &ds, right - w, r.y + 35, d, darkness);
+                right -= w + DETAIL_GAP;
+            }
+            f.draw_fit(c, &text_style(ink), x, r.y + 37, right - x, &row.text, darkness);
+        }
+        c.mark_dirty(area);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(t: &str) -> ListRow {
+        ListRow { text: t.into(), ..Default::default() }
+    }
+
+    fn setup() -> (Canvas, Fonts) {
+        (Canvas::new(600, 800), Fonts::embedded())
+    }
+
+    const AREA: Rect = Rect { x: 0, y: 44, w: 600, h: 300 };
+
+    #[test]
+    fn list_scrolls_to_keep_selection_visible() {
+        let (mut c, f) = setup();
+        let mut v = ListView::default();
+        let rows: Vec<ListRow> = (0..12).map(|i| row(&format!("Event {i}"))).collect();
+        v.move_by(11, 12);
+        v.draw(&mut c, &f, AREA, &rows, true, 8);
+        assert!(v.top > 0 && v.selected == 11);
+        assert_eq!(v.top, 11 + 1 - 5);
+        // Moving back up scrolls up again.
+        v.move_by(-11, 12);
+        v.draw(&mut c, &f, AREA, &rows, true, 8);
+        assert_eq!(v.top, 0);
+    }
+
+    #[test]
+    fn list_move_is_clamped() {
+        let mut v = ListView::default();
+        v.move_by(-3, 5);
+        assert_eq!(v.selected, 0);
+        v.move_by(10, 5);
+        assert_eq!(v.selected, 4);
+        v.move_by(1, 0);
+        assert_eq!(v.selected, 0);
+    }
+
+    #[test]
+    fn page_moves_by_visible_rows_clamped() {
+        let mut v = ListView::default();
+        v.page(1, 12, 5);
+        assert_eq!(v.selected, 5);
+        v.page(1, 12, 5);
+        v.page(1, 12, 5);
+        assert_eq!(v.selected, 11);
+        v.page(-1, 12, 5);
+        assert_eq!(v.selected, 6);
+        v.page(-5, 12, 5);
+        assert_eq!(v.selected, 0);
+    }
+
+    #[test]
+    fn selected_row_inverted_only_when_focused() {
+        let (mut c, f) = setup();
+        let rows = vec![row("One"), row("Two")];
+        ListView { selected: 1, top: 0 }.draw(&mut c, &f, AREA, &rows, true, 8);
+        assert_eq!(c.frame.get(3, (AREA.y + ROW_H + 3) as u32), 0);
+        assert_eq!(c.frame.get(3, (AREA.y + 3) as u32), 255);
+        let (mut c, f) = setup();
+        ListView { selected: 1, top: 0 }.draw(&mut c, &f, AREA, &rows, false, 8);
+        assert_eq!(c.frame.get(3, (AREA.y + ROW_H + 3) as u32), 255);
+    }
+
+    #[test]
+    fn long_row_text_stays_left_of_detail() {
+        let (mut c, f) = setup();
+        let mut r = row(&"w".repeat(120));
+        r.detail = Some("14:00".into());
+        ListView::default().draw(&mut c, &f, AREA, &[r], false, 8);
+        let ds = TextStyle { weight: Weight::Regular, size: DETAIL_SIZE, grey: 0 };
+        let detail_left = AREA.w - PAD - f.measure(&ds, "14:00");
+        let (mut text_ink, mut detail_ink) = (false, false);
+        for y in AREA.y..AREA.y + ROW_H - 2 {
+            for x in 0..AREA.w {
+                let dark = c.frame.get(x as u32, y as u32) < 200;
+                if x >= detail_left - DETAIL_GAP && x < detail_left {
+                    assert!(!dark, "ink in the gap at ({x},{y})");
+                }
+                text_ink |= dark && x < detail_left - DETAIL_GAP;
+                detail_ink |= dark && x >= detail_left;
+            }
+        }
+        assert!(text_ink && detail_ink);
+    }
+
+    #[test]
+    fn checkbox_and_muted_rows() {
+        let (mut c, f) = setup();
+        let rows = vec![
+            ListRow { text: "Open".into(), checkbox: Some(false), ..Default::default() },
+            ListRow { text: "Done".into(), checkbox: Some(true), muted: true, ..Default::default() },
+        ];
+        ListView::default().draw(&mut c, &f, AREA, &rows, false, 8);
+        // Box border at the left of both rows; centre filled only on the checked row.
+        let cy0 = (AREA.y + ROW_H / 2) as u32;
+        let cy1 = cy0 + ROW_H as u32;
+        assert_eq!(c.frame.get(PAD as u32, cy0), 0);
+        assert_eq!(c.frame.get(PAD as u32 + 11, cy0), 255);
+        assert_eq!(c.frame.get(PAD as u32 + 11, cy1), MUTED);
+    }
+
+    #[test]
+    fn empty_list_draws_nothing_and_does_not_panic() {
+        let (mut c, f) = setup();
+        ListView::default().draw(&mut c, &f, AREA, &[], true, 8);
+        ListView { selected: 9, top: 9 }.draw(&mut c, &f, AREA, &[row("a")], true, 8);
+        ListView::default().draw(&mut c, &f, Rect { x: 0, y: 44, w: 600, h: 10 }, &[row("a")], true, 8);
+        ListView::default().draw(&mut c, &f, Rect { x: 0, y: 44, w: 0, h: 300 }, &[row("a")], true, 8);
+    }
+}
