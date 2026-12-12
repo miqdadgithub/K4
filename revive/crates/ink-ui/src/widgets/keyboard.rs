@@ -153,7 +153,7 @@ impl Keyboard {
         let (s, n) = if row == BOTTOM_ROW { BOTTOM[col] } else { (col as f32, 1.0) };
         let x0 = (s * pitch).round() as i32;
         let x1 = ((s + n) * pitch).round() as i32 - GAP;
-        Rect { x: area.x + x0, y: area.y + ROWS_TOP + row as i32 * (KEY_H + GAP), w: x1 - x0, h: KEY_H }
+        Rect { x: area.x + x0, y: area.y + ROWS_TOP + row as i32 * (KEY_H + GAP), w: (x1 - x0).max(1), h: KEY_H }
     }
 
     fn label(&self, row: usize, col: usize) -> String {
@@ -319,6 +319,18 @@ mod tests {
             for x in 0..600 {
                 assert_eq!(c.frame.get(x, y), 255);
             }
+        }
+    }
+
+    #[test]
+    fn draws_at_every_width_without_panic() {
+        let f = Fonts::embedded();
+        let k = Keyboard::new(&"abc ".repeat(30));
+        for w in (0..=600).step_by(7).chain([599, 600]) {
+            let mut c = Canvas::new(600, 800);
+            k.draw(&mut c, &f, Rect { x: 0, y: 100, w, h: KEYBOARD_H }, 8);
+            let mut c = Canvas::new(600, 800);
+            k.draw(&mut c, &f, Rect { x: 590, y: 100, w, h: KEYBOARD_H }, 8);
         }
     }
 
