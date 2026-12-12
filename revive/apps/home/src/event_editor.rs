@@ -326,12 +326,23 @@ impl EventEditor {
         }
     }
 
-    /// "All events in the series": the series keeps its first day unless the Date row changed.
+    /// "All events in the series": the series keeps its first day unless the Date row
+    /// changed. Repeats set to Never makes one event on the Date row's day (the occurrence
+    /// opened, unless moved), not on the series' first day. A weekly series whose start
+    /// weekday was unticked starts on the first ticked day from its old start instead.
     fn series_event(&self) -> Event {
-        let start = match &self.original {
+        if self.repeat == Repeat::Never {
+            return self.form_event(self.date);
+        }
+        let mut start = match &self.original {
             Some(o) if self.date == self.occurrence => o.date,
-            _ => self.date,
+            _ => return self.form_event(self.date),
         };
+        if self.repeat == Repeat::Weekly && self.days.iter().any(|&d| d) {
+            while !self.days[start.weekday() as usize] {
+                start = start.add_days(1);
+            }
+        }
         self.form_event(start)
     }
 

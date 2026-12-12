@@ -395,3 +395,54 @@ fn read_only_reason_is_exposed() {
     let (ts, _) = TaskStore::load(&p);
     assert!(ts.read_only().is_some());
 }
+
+fn daily_from(summary: &str, from: Date) -> Event {
+    Event { rule: Some(Rule { freq: Freq::Daily, until: None }), ..ev(summary, from, None) }
+}
+
+#[test]
+fn update_all_to_single_drops_exclusions() {
+    let dir = TempDir::new("all-single");
+    let (mut s, _) = CalendarStore::load(&dir.join("calendar.ics"));
+    let uid = s.add(daily_from("Walk", d(2026, 12, 1))).unwrap();
+    s.delete_one(&uid, d(2026, 12, 1)).unwrap();
+    s.update_all(&uid, ev("Walk", d(2026, 12, 1), None)).unwrap();
+    assert!(s.events()[0].exdates.is_empty());
+    assert_eq!(names(s.on(d(2026, 12, 1))), ["Walk"]);
+}
+
+#[test]
+fn update_all_new_start_is_not_excluded() {
+    let dir = TempDir::new("all-start");
+    let (mut s, _) = CalendarStore::load(&dir.join("calendar.ics"));
+    let uid = s.add(daily_from("Walk", d(2026, 12, 1))).unwrap();
+    s.delete_one(&uid, d(2026, 12, 5)).unwrap();
+    s.delete_one(&uid, d(2026, 12, 7)).unwrap();
+    s.update_all(&uid, daily_from("Walk", d(2026, 12, 5))).unwrap();
+    assert_eq!(s.events()[0].exdates, vec![d(2026, 12, 7)]);
+    assert_eq!(names(s.on(d(2026, 12, 5))), ["Walk"]);
+}
+
+#[test]
+fn events_that_never_occur_are_refused() {
+    let dir = TempDir::new("never");
+    let (mut s, _) = CalendarStore::load(&dir.join("calendar.ics"));
+    // Weekly from Wednesday with an end before it.
+    let mut ends_early = weekly_mondays("Gym", d(2026, 12, 9));
+    ends_early.rule.as_mut().unwrap().until = Some(d(2026, 12, 8));
+    let err = s.add(ends_early.clone()).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidInput);
+    assert_eq!(err.to_string(), "this event would never occur");
+    let excluded = Event { exdates: vec![d(2026, 12, 3)], ..ev("x", d(2026, 12, 3), None) };
+    assert_eq!(s.add(excluded).unwrap_err().kind(), ErrorKind::InvalidInput);
+    assert!(s.events().is_empty());
+    let uid = s.add(weekly_mondays("Gym", d(2026, 12, 7))).unwrap();
+    let mut moved = ends_early.clone();
+    moved.uid = uid.clone();
+    assert_eq!(s.update_all(&uid, moved).unwrap_err().kind(), ErrorKind::InvalidInput);
+    assert_eq!(s.events()[0].date, d(2026, 12, 7));
+    // "This one" makes a single event, which always occurs: the repeat end is dropped.
+    assert!(s.update_one(&uid, d(2026, 12, 14), ends_early).is_ok());
+    assert_eq!(s.events().len(), 2);
+    assert_eq!(s.events()[0].exdates, vec![d(2026, 12, 14)]);
+}

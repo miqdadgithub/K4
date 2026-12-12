@@ -401,6 +401,16 @@ fn crowded_day_and_unset_clock() {
     assert_eq!(app.agenda_selected(), 11);
     let c = render_at(&mut app, EPOCH);
     assert!(app.agenda_top() > 0, "the list scrolled");
+    // The 120-character titles are cut with "…" before the time.
+    let f = Fonts::embedded();
+    let style = ink_ui::TextStyle { weight: ink_ui::Weight::Regular, size: 24.0, grey: 0 };
+    let row = &app.agenda_rows(d(1970, 1, 1))[11];
+    let detail_w = f.measure(&ink_ui::TextStyle { size: 20.0, ..style }, row.detail.as_deref().unwrap());
+    let text_w = 600 - 2 * 14 - detail_w - 8;
+    let mut scratch = Canvas::new(600, 100);
+    let drawn = f.draw_fit(&mut scratch, &style, 14, 40, text_w, &row.text, 8);
+    assert!(drawn > 0 && drawn <= text_w && drawn < f.measure(&style, &row.text));
+    assert!(f.measure(&style, &row.text) > text_w);
     for y in (0..CONTENT.y as u32).chain((CONTENT.y + CONTENT.h) as u32..800) {
         for x in 0..600u32 {
             assert_eq!(c.frame.get(x, y), base.frame.get(x, y), "pixel ({x},{y}) outside CONTENT");
@@ -502,4 +512,73 @@ fn calendar_tab_in_the_shell() {
     shell.on_gesture(tap(Key::Back));
     shell.on_gesture(tap(Key::Right));
     assert_eq!(shell.tab_titles()[shell.selected()], "Tasks");
+}
+
+#[test]
+fn all_events_to_never_makes_a_single_event_on_the_opened_day() {
+    let root = TempRoot::new("never");
+    let agenda = agenda(&root);
+    let uid = series(&agenda, "Walk");
+    agenda.borrow_mut().calendar.delete_one(&uid, d(2026, 12, 1)).unwrap();
+    let mut app = app_at(&agenda, at(d(2026, 12, 10), 9));
+    press(&mut app, &[Key::Select, Key::Select]);
+    press(&mut app, &[Key::Down, Key::Down, Key::Down, Key::Left]); // Repeats: Never
+    press(&mut app, &[Key::Down, Key::Select]); // Save → question
+    press(&mut app, &[Key::Down, Key::Select]); // All events in the series
+    assert!(!app.editing(), "{:?}", app.message());
+    let cal = &agenda.borrow().calendar;
+    assert_eq!(cal.events().len(), 1);
+    assert_eq!((cal.events()[0].date, cal.events()[0].rule.clone()), (d(2026, 12, 10), None));
+    assert_eq!(cal.on(d(2026, 12, 10))[0].summary, "Walk");
+}
+
+#[test]
+fn all_events_onto_an_excluded_day_still_shows_it() {
+    let root = TempRoot::new("ontoex");
+    let agenda = agenda(&root);
+    let uid = series(&agenda, "Walk");
+    agenda.borrow_mut().calendar.delete_one(&uid, d(2026, 12, 5)).unwrap();
+    let mut app = app_at(&agenda, at(d(2026, 12, 4), 9));
+    press(&mut app, &[Key::Select, Key::Select, Key::Down, Key::Right]); // Date: Sat 5 Dec
+    press(&mut app, &[Key::Down; 4]); // Time, Repeats, Ends, Save
+    press(&mut app, &[Key::Select, Key::Down, Key::Select]);
+    let cal = &agenda.borrow().calendar;
+    assert_eq!(cal.events()[0].date, d(2026, 12, 5));
+    assert_eq!(cal.on(d(2026, 12, 5)).len(), 1);
+}
+
+#[test]
+fn all_events_unticking_the_start_weekday_moves_the_start() {
+    let root = TempRoot::new("untick");
+    let agenda = agenda(&root);
+    let mut mon = [false; 7];
+    mon[0] = true;
+    let rule = Some(Rule { freq: Freq::Weekly { days: mon }, until: None });
+    agenda.borrow_mut().calendar.add(event("Choir", d(2026, 12, 7), None, rule)).unwrap();
+    let mut app = app_at(&agenda, at(d(2026, 12, 14), 9));
+    press(&mut app, &[Key::Select, Key::Select]);
+    press(&mut app, &[Key::Down; 4]); // On (cursor on M)
+    press(&mut app, &[Key::Select, Key::Right, Key::Right, Key::Select]); // M off, W on
+    press(&mut app, &[Key::Down, Key::Down, Key::Select, Key::Down, Key::Select]); // Save → All
+    let cal = &agenda.borrow().calendar;
+    assert_eq!(cal.events()[0].date, d(2026, 12, 9));
+    assert!(cal.on(d(2026, 12, 7)).is_empty());
+    assert!(cal.on(d(2026, 12, 14)).is_empty());
+    assert_eq!(cal.on(d(2026, 12, 16)).len(), 1);
+}
+
+#[test]
+fn failed_save_keeps_the_editor_with_the_reason() {
+    let root = TempRoot::new("fail");
+    let paths = root.paths();
+    fs::create_dir_all(paths.data_dir().join("calendar.ics.tmp")).unwrap();
+    let agenda = agenda(&root);
+    let mut app = app_at(&agenda, at(d(2026, 12, 14), 9));
+    app.on_gesture(tap(Key::Menu));
+    retitle(&mut app, 0, "x");
+    press(&mut app, &[Key::Down; 5]);
+    assert_eq!(app.on_gesture(tap(Key::Select)), AppAction::Redraw);
+    assert!(app.editing());
+    assert!(app.message().unwrap().starts_with("Could not save: "), "{:?}", app.message());
+    render_at(&mut app, at(d(2026, 12, 14), 9));
 }

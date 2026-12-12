@@ -73,7 +73,7 @@ impl Fonts {
     fn advance(&self, style: &TextStyle, c: char, next: Option<char>) -> f32 {
         let f = self.font(style.weight);
         if c == REPEAT_MARK && !f.has_glyph(c) {
-            return repeat_glyph(style.size, style.weight == Weight::Bold).0.advance_width;
+            return repeat_advance(style.size);
         }
         let mut a = f.metrics(c, style.size).advance_width;
         if let Some(n) = next {
@@ -162,13 +162,32 @@ impl Fonts {
 /// U+21BB CLOCKWISE OPEN CIRCLE ARROW, the "repeats" mark; not in Noto Sans.
 const REPEAT_MARK: char = '\u{21bb}';
 
+/// Side of the `↻` bitmap in pixels: a ring about cap height plus a pixel each side.
+fn repeat_box(size: f32) -> usize {
+    (size * 0.66).round().max(6.0) as usize + 2
+}
+
+/// Advance of `↻`, computed without building the glyph (measuring is frequent; the
+/// bitmap is built once per size and kept in the glyph cache).
+fn repeat_advance(size: f32) -> f32 {
+    repeat_box(size) as f32 + size * 0.12
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times `repeat_glyph` built a bitmap on this thread.
+    static REPEAT_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// A clockwise open circle arrow about cap height, standing on the baseline: a ring open
 /// at the top with an arrowhead on its upper-left end. Coverage by 4×4 supersampling.
 fn repeat_glyph(size: f32, bold: bool) -> (Metrics, Vec<u8>) {
     use std::f32::consts::PI;
-    let d = (size * 0.66).round().max(6.0);
+    #[cfg(test)]
+    REPEAT_BUILDS.with(|n| n.set(n.get() + 1));
+    let d = repeat_box(size) as f32 - 2.0;
     let stroke = (size * if bold { 0.11 } else { 0.08 }).max(1.2);
-    let n = d as usize + 2;
+    let n = repeat_box(size);
     let centre = n as f32 / 2.0;
     let r = d / 2.0 - stroke * 1.2;
     // The arc runs clockwise (y down) from just right of the top round to just left of it.
@@ -210,7 +229,7 @@ fn repeat_glyph(size: f32, bold: bool) -> (Metrics, Vec<u8>) {
         ymin: -1,
         width: n,
         height: n,
-        advance_width: n as f32 + size * 0.12,
+        advance_width: repeat_advance(size),
         ..Metrics::default()
     };
     (metrics, bitmap)
@@ -316,6 +335,20 @@ mod tests {
                 assert!(c.frame.get(x, y) > 200, "bottom corner ({x},{y}) is ink: a box, not a circle");
             }
         }
+    }
+
+    #[test]
+    fn repeat_mark_is_built_once_per_size() {
+        let f = Fonts::embedded();
+        let style = TextStyle { size: 33.0, ..reg() };
+        let before = REPEAT_BUILDS.with(|n| n.get());
+        let mut c = Canvas::new(200, 100);
+        for _ in 0..3 {
+            let w = f.measure(&style, "x ↻");
+            assert_eq!(f.draw(&mut c, &style, 10, 60, "x ↻", 6), w);
+            assert!(f.draw_fit(&mut c, &style, 10, 60, 40, "x ↻ x ↻", 6) <= 40);
+        }
+        assert_eq!(REPEAT_BUILDS.with(|n| n.get()) - before, 1);
     }
 
     #[test]

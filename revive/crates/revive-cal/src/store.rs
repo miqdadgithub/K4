@@ -178,6 +178,19 @@ fn uid_missing(uid: &str) -> bool {
     uid.trim().is_empty()
 }
 
+/// How far after its start an event must occur at least once to be saved.
+const MUST_OCCUR_WITHIN_DAYS: i64 = 3 * 366;
+
+/// Does `e` occur at least once in its first three years? (An event that never occurs
+/// would sit in the file unseen.)
+fn ever_occurs(e: &Event) -> bool {
+    (0..=MUST_OCCUR_WITHIN_DAYS).any(|n| occurs_on(e.date, e.rule.as_ref(), &e.exdates, e.date.add_days(n)))
+}
+
+fn never_occurs() -> io::Error {
+    invalid("this event would never occur")
+}
+
 /// Check an event and tidy its summary.
 fn checked_event(mut e: Event) -> io::Result<Event> {
     if !date_ok(e.date) {
@@ -278,6 +291,9 @@ impl CalendarStore {
     pub fn add(&mut self, e: Event) -> io::Result<String> {
         self.refresh()?;
         let mut e = checked_event(e)?;
+        if !ever_occurs(&e) {
+            return Err(never_occurs());
+        }
         if uid_missing(&e.uid) || self.index(&e.uid).is_some() {
             e.uid = new_uid(now_unix());
         }
@@ -295,10 +311,22 @@ impl CalendarStore {
         let i = self.index(uid).ok_or_else(|| not_found(uid))?;
         let mut e = checked_event(e)?;
         e.uid = uid.to_string();
-        // Keep "this event only" exclusions: an edit form does not carry them.
-        e.exdates.extend(self.events[i].exdates.iter().copied());
-        e.exdates.sort();
-        e.exdates.dedup();
+        // Keep "this event only" exclusions: an edit form does not carry them. A single
+        // event has none, and a new start day is never excluded.
+        if e.rule.is_none() {
+            e.exdates.clear();
+        } else {
+            e.exdates.extend(self.events[i].exdates.iter().copied());
+            e.exdates.sort();
+            e.exdates.dedup();
+            if e.date != self.events[i].date {
+                let start = e.date;
+                e.exdates.retain(|&d| d != start);
+            }
+        }
+        if !ever_occurs(&e) {
+            return Err(never_occurs());
+        }
         self.change(|events| {
             events[i] = e;
             Ok(())
@@ -321,6 +349,9 @@ impl CalendarStore {
         e.uid = new_uid(now_unix());
         e.rule = None;
         e.exdates.clear();
+        if !ever_occurs(&e) {
+            return Err(never_occurs());
+        }
         let new = e.uid.clone();
         self.change(|events| {
             if !events[i].exdates.contains(&on) {
