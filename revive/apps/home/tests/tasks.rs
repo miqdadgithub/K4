@@ -1,10 +1,10 @@
 use ink_ui::{Canvas, Fonts};
-use k4_platform::{DeviceStatus, Key, Rect, WifiState};
+use k4_platform::{DeviceStatus, Display, GrayFrame, Key, Rect, Refresh, WifiState};
 use revive_cal::{Date, Task};
 use revive_core::layout::CONTENT;
 use revive_core::{App, AppAction, Gesture, LocalTime, Paths, RenderCx, Settings};
 use revive_home::agenda::{Agenda, SharedAgenda};
-use revive_home::shell::Shell;
+use revive_home::shell::{Presenter, Shell, Update};
 use revive_home::tasks::TasksApp;
 use std::cell::RefCell;
 use std::fs;
@@ -115,9 +115,127 @@ fn select_ticks_and_unticks() {
     app.on_gesture(tap(Key::Down));
     app.on_gesture(tap(Key::Select));
     assert!(agenda.borrow().tasks.tasks()[0].done);
-    // The cursor follows the task into the Done section.
+    // The last open task was ticked: the cursor goes back up to "New task".
+    assert_eq!(app.selected_uid(), None);
+    app.on_gesture(tap(Key::Down)); // skips "No tasks" and "Done"
+    let uid = agenda.borrow().tasks.tasks()[0].uid.clone();
+    assert_eq!(app.selected_uid(), Some(uid.clone()));
     app.on_gesture(tap(Key::Select));
     assert!(!agenda.borrow().tasks.tasks()[0].done);
+    // Unticking follows the task back into the open list.
+    assert_eq!(app.selected_uid(), Some(uid));
+}
+
+fn uid_of(a: &SharedAgenda, summary: &str) -> String {
+    a.borrow().tasks.tasks().iter().find(|t| t.summary == summary).unwrap().uid.clone()
+}
+
+#[test]
+fn tick_moves_to_next_open_task_then_previous() {
+    let root = TempRoot::new("ticknext");
+    let agenda = agenda(&root);
+    for s in ["a", "b", "c"] {
+        add(&agenda, s, None);
+    }
+    let mut app = TasksApp::new(agenda.clone());
+    app.set_focused(true);
+    press(&mut app, &[Key::Down, Key::Down]); // on "b"
+    app.on_gesture(tap(Key::Select));
+    assert_eq!(app.selected_uid(), Some(uid_of(&agenda, "c")));
+    app.on_gesture(tap(Key::Select)); // "c" was the last open task
+    assert_eq!(app.selected_uid(), Some(uid_of(&agenda, "a")));
+}
+
+#[test]
+fn cursor_is_clamped_when_the_list_shrinks_outside() {
+    let root = TempRoot::new("shrink");
+    let agenda = agenda(&root);
+    for s in ["a", "b", "c"] {
+        add(&agenda, s, None);
+    }
+    let mut app = TasksApp::new(agenda.clone());
+    app.set_focused(true);
+    press(&mut app, &[Key::Down, Key::Down, Key::Down]); // on "c"
+    for s in ["b", "c"] {
+        let uid = uid_of(&agenda, s);
+        agenda.borrow_mut().tasks.delete(&uid).unwrap();
+    }
+    app.on_gesture(tap(Key::Select)); // acts on the last row left: "a"
+    assert!(agenda.borrow().tasks.tasks()[0].done);
+    assert!(!app.editing());
+}
+
+#[test]
+fn editor_survives_leaving_the_tab() {
+    let root = TempRoot::new("home");
+    let agenda = agenda(&root);
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), agenda.clone());
+    shell.render();
+    for k in [Key::Right, Key::Right, Key::Right, Key::Down, Key::Select, Key::Select] {
+        shell.on_gesture(tap(k));
+    }
+    for k in MILK {
+        shell.on_gesture(tap(k));
+    }
+    shell.on_gesture(tap(Key::Home));
+    assert_eq!(shell.selected(), 0);
+    shell.render();
+    for k in [Key::Right, Key::Right, Key::Right, Key::Down] {
+        shell.on_gesture(tap(k));
+    }
+    shell.render();
+    // Still in the keyboard with "milk": Done, then Save.
+    for k in [Key::Menu, Key::Down, Key::Down, Key::Select] {
+        shell.on_gesture(tap(k));
+    }
+    assert_eq!(agenda.borrow().tasks.tasks()[0].summary, "milk");
+}
+
+struct FakeDisplay(Vec<(Rect, Refresh)>);
+impl Display for FakeDisplay {
+    fn size(&self) -> (u32, u32) { (600, 800) }
+    fn present(&mut self, _f: &GrayFrame, rect: Rect, mode: Refresh) -> std::io::Result<()> { self.0.push((rect, mode)); Ok(()) }
+}
+
+#[test]
+fn typing_and_list_moves_never_flash() {
+    let root = TempRoot::new("quiet");
+    let agenda = agenda(&root);
+    for s in ["a", "b", "c"] {
+        add(&agenda, s, None);
+    }
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), agenda.clone());
+    let mut presenter = Presenter::new(8);
+    let mut d = FakeDisplay(Vec::new());
+    shell.render();
+    presenter.update(&mut d, &shell.canvas.frame, Update::Counted).unwrap();
+    let step = |shell: &mut Shell, k: Key, presenter: &mut Presenter, d: &mut FakeDisplay| {
+        let a = shell.on_gesture(tap(k));
+        shell.render();
+        let u = match a {
+            AppAction::Redraw => Update::Counted,
+            AppAction::RedrawQuiet => Update::Quiet,
+            _ => Update::None,
+        };
+        presenter.update(d, &shell.canvas.frame, u).unwrap();
+        a
+    };
+    for k in [Key::Right, Key::Right, Key::Right, Key::Down] {
+        step(&mut shell, k, &mut presenter, &mut d);
+    }
+    let setup = d.0.len();
+    // List cursor moves are quiet.
+    for k in [Key::Down, Key::Down, Key::Up, Key::Up, Key::Down, Key::Down, Key::Down, Key::Up, Key::Up, Key::Up] {
+        assert_eq!(step(&mut shell, k, &mut presenter, &mut d), AppAction::RedrawQuiet);
+    }
+    step(&mut shell, Key::Select, &mut presenter, &mut d); // New task → editor (counted)
+    step(&mut shell, Key::Select, &mut presenter, &mut d); // Title → keyboard (counted)
+    for i in 0..20 {
+        let k = [Key::Right, Key::Down, Key::Select, Key::Left, Key::Up][i % 5];
+        assert_eq!(step(&mut shell, k, &mut presenter, &mut d), AppAction::RedrawQuiet);
+    }
+    let fulls = d.0[setup..].iter().filter(|(_, m)| *m == Refresh::Full).count();
+    assert_eq!(fulls, 0, "{:?}", &d.0[setup..]);
 }
 
 #[test]
@@ -127,7 +245,7 @@ fn right_edits_and_delete_needs_confirmation() {
     add(&agenda, "bread", None);
     let mut app = TasksApp::new(agenda.clone());
     app.set_focused(true);
-    assert_eq!(app.on_gesture(tap(Key::Down)), AppAction::Redraw);
+    assert_eq!(app.on_gesture(tap(Key::Down)), AppAction::RedrawQuiet);
     assert_eq!(app.on_gesture(tap(Key::Right)), AppAction::Redraw);
     assert!(app.editing());
     press(&mut app, &[Key::Down, Key::Down, Key::Down, Key::Select]); // Delete
@@ -241,7 +359,7 @@ fn many_long_tasks_render_inside_content() {
         }
     }
     // Page keys move a page at a time.
-    assert_eq!(app.on_gesture(tap(Key::LeftPrev)), AppAction::Redraw);
+    assert_eq!(app.on_gesture(tap(Key::LeftPrev)), AppAction::RedrawQuiet);
     // Editing a 120-character title renders inside CONTENT too.
     press(&mut app, &[Key::Up, Key::Up, Key::Up, Key::Up]);
     app.on_gesture(tap(Key::Right));
@@ -267,4 +385,17 @@ fn keyboard_sits_inside_content_with_margins() {
     let kb_top = CONTENT.y + CONTENT.h - 12 - ink_ui::KEYBOARD_H;
     assert!((kb_top + 70..kb_top + 140).any(|y| c.frame.get(280, y as u32) == 0), "keyboard drawn");
     assert!((kb_top..CONTENT.y + CONTENT.h).all(|y| c.frame.get(5, y as u32) == 255), "keyboard keeps the left margin");
+}
+
+#[test]
+fn set_now_gives_today_before_any_render() {
+    let root = TempRoot::new("now");
+    let agenda = agenda(&root);
+    let mut app = TasksApp::new(agenda.clone());
+    app.set_now(&FRIDAY);
+    app.set_focused(true);
+    press(&mut app, &[Key::Select, Key::Select]);
+    press(&mut app, &MILK);
+    press(&mut app, &[Key::Menu, Key::Down, Key::Right, Key::Down, Key::Select]);
+    assert_eq!(agenda.borrow().tasks.tasks()[0].due, Some(d(2026, 12, 11)));
 }

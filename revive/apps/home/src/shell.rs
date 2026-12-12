@@ -47,7 +47,7 @@ pub struct Shell {
 
 impl Shell {
     pub fn new(fonts: Fonts, settings: Settings, manifests: &[AppManifest], now: LocalTime, status: DeviceStatus, agenda: SharedAgenda) -> Self {
-        Shell {
+        let mut shell = Shell {
             apps: build_apps(manifests, agenda),
             layout: TodayTabsLayout::new(),
             selected: 0,
@@ -57,6 +57,16 @@ impl Shell {
             status,
             canvas: Canvas::new(SCREEN_W as u32, SCREEN_H as u32),
             names: manifests.iter().map(|m| (m.exec.to_string_lossy().into_owned(), m.id.clone(), m.name.clone())).collect(),
+        };
+        shell.set_now(now);
+        shell
+    }
+
+    /// Sets the time shown and tells every app (call before handing it gestures).
+    pub fn set_now(&mut self, now: LocalTime) {
+        self.now = now;
+        for app in &mut self.apps {
+            app.set_now(&now);
         }
     }
 
@@ -116,6 +126,29 @@ impl Shell {
 
     pub fn on_gesture(&mut self, g: Gesture) -> AppAction {
         self.layout.on_gesture(g, &mut self.apps, &mut self.selected)
+    }
+}
+
+/// How the next frame goes to the panel, strongest last: `max` of two updates wins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Update {
+    None,
+    /// Clock ticks, status changes, `AppAction::RedrawQuiet`: `Presenter::present_quiet`.
+    Quiet,
+    /// `AppAction::Redraw`: `Presenter::present` (counts toward the periodic full refresh).
+    Counted,
+    /// A tab switch: `Presenter::present_tab_switch`.
+    TabSwitch,
+}
+
+impl Update {
+    /// The update an app's answer asks for.
+    pub fn from_action(a: &AppAction) -> Update {
+        match a {
+            AppAction::Redraw => Update::Counted,
+            AppAction::RedrawQuiet => Update::Quiet,
+            AppAction::None | AppAction::Handoff(_) => Update::None,
+        }
     }
 }
 
@@ -199,6 +232,16 @@ impl Presenter {
             d.present(frame, TAB_BAR_STRIP, Refresh::Full)?;
         }
         Ok(mode)
+    }
+
+    /// Presents `frame` the way `u` asks for.
+    pub fn update<D: Display>(&mut self, d: &mut D, frame: &GrayFrame, u: Update) -> io::Result<Option<Refresh>> {
+        match u {
+            Update::None => Ok(None),
+            Update::Quiet => self.present_quiet(d, frame),
+            Update::Counted => self.present(d, frame, false),
+            Update::TabSwitch => self.present_tab_switch(d, frame),
+        }
     }
 
     /// Partial refresh of the changed rectangle that does not count toward the periodic

@@ -1,7 +1,7 @@
 use k4_platform::{read_status, set_update_override, Display, EinkFb, GrayFrame, InputReader, Rect, Refresh, UPDATE_OVERRIDE_PATH};
 use revive_core::{load_settings, local_now, scan_apps, write_handoff, AppAction, GestureTracker, Paths};
 use revive_home::agenda::Agenda;
-use revive_home::shell::{Presenter, Shell};
+use revive_home::shell::{Presenter, Shell, Update};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -81,56 +81,50 @@ fn run() -> std::io::Result<()> {
     let mut last_status = Instant::now();
     while !STOP.load(Ordering::SeqCst) {
         let events = input.poll(1000)?;
-        // dirty: user-visible change (counts toward the periodic full refresh);
-        // tick: clock/status only (always a quiet partial refresh of the changed area).
-        let (mut dirty, mut tick, mut switched) = (false, false, false);
+        // The clock first, so apps see a fresh "today" (after midnight or a suspend) when
+        // they handle the gestures below.
+        let mut update = Update::None;
+        let now = local_now();
+        if now != shell.now {
+            shell.set_now(now);
+            update = Update::Quiet;
+        }
         for ev in &events {
             let Some(g) = tracker.feed(ev) else { continue };
             // Tab switches are ordinary redraws (partial, every Nth full) plus a tab-bar flash.
             let before = shell.selected();
-            match shell.on_gesture(g) {
-                AppAction::Handoff(h) => {
-                    if let Err(e) = shell.announce_handoff(&mut presenter, &mut fb, &h) {
-                        eprintln!("home: cannot draw hand-off message: {e}");
-                    }
-                    let _ = std::fs::create_dir_all(&paths.run);
-                    match write_handoff(&paths.handoff(), &h) {
-                        Ok(()) => return Ok(()),
-                        Err(e) => eprintln!("home: cannot write {}: {e}", paths.handoff().display()),
-                    }
+            let action = shell.on_gesture(g);
+            if let AppAction::Handoff(h) = &action {
+                if let Err(e) = shell.announce_handoff(&mut presenter, &mut fb, h) {
+                    eprintln!("home: cannot draw hand-off message: {e}");
                 }
-                AppAction::Redraw => dirty = true,
-                AppAction::None => {}
+                let _ = std::fs::create_dir_all(&paths.run);
+                match write_handoff(&paths.handoff(), h) {
+                    Ok(()) => return Ok(()),
+                    Err(e) => eprintln!("home: cannot write {}: {e}", paths.handoff().display()),
+                }
             }
-            switched |= shell.selected() != before;
-        }
-        let now = local_now();
-        if now != shell.now {
-            shell.now = now;
-            tick = true;
+            update = update.max(Update::from_action(&action));
+            if shell.selected() != before && update >= Update::Counted {
+                update = Update::TabSwitch;
+            }
         }
         if last_status.elapsed() >= STATUS_EVERY {
             last_status = Instant::now();
             let s = read_status();
             if s != shell.status {
                 shell.status = s;
-                tick = true;
+                update = update.max(Update::Quiet);
             }
         }
-        if dirty || tick {
+        if update != Update::None {
             let t = Instant::now();
             shell.render();
             timing.mark("render", t);
             let t = Instant::now();
-            let mode = if dirty && switched {
-                presenter.present_tab_switch(&mut fb, &shell.canvas.frame)?
-            } else if dirty {
-                presenter.present(&mut fb, &shell.canvas.frame, false)?
-            } else {
-                presenter.present_quiet(&mut fb, &shell.canvas.frame)?
-            };
+            let mode = presenter.update(&mut fb, &shell.canvas.frame, update)?;
             if timing.0 {
-                eprintln!("timing: present {mode:?}: {} ms", t.elapsed().as_millis());
+                eprintln!("timing: present {update:?} {mode:?}: {} ms", t.elapsed().as_millis());
             }
         }
     }

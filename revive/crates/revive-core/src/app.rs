@@ -63,7 +63,11 @@ impl GestureTracker {
 #[derive(Debug, PartialEq)]
 pub enum AppAction {
     None,
+    /// Something changed: redraw, counted toward the periodic full refresh.
     Redraw,
+    /// A small change (a cursor move, a typed character): redraw as a quiet partial update
+    /// that never brings on the periodic full-screen flash.
+    RedrawQuiet,
     Handoff(Handoff),
 }
 
@@ -83,6 +87,9 @@ pub trait App {
     /// True if the app has content the user can move into (Down/Select from the tab bar).
     /// Apps that return false get `Tap(Select)` directly while their tab is shown.
     fn takes_focus(&self) -> bool { false }
+    /// Told the local time before gestures are handled (and whenever it changes), so the
+    /// app's idea of "today" is fresh even before its next render.
+    fn set_now(&mut self, _now: &LocalTime) {}
     /// Told when keyboard focus enters (true) or leaves (false) the app's content.
     fn set_focused(&mut self, _focused: bool) {}
 }
