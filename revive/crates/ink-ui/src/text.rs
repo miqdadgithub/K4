@@ -95,20 +95,20 @@ impl Fonts {
             let (m, bitmap) = cache
                 .entry(key)
                 .or_insert_with(|| self.font(style.weight).rasterize(c, style.size));
-            let gx = pen.round() as i32 + m.xmin;
-            let gy = baseline - m.height as i32 - m.ymin;
+            let gx = (pen.round() as i32).saturating_add(m.xmin);
+            let gy = baseline.saturating_sub(m.height as i32).saturating_sub(m.ymin);
             for row in 0..m.height {
                 for col in 0..m.width {
                     let cov = bitmap[row * m.width + col];
-                    let px = gx + col as i32;
+                    let px = gx.saturating_add(col as i32);
                     if cov == 0 || px >= clip_x {
                         continue;
                     }
-                    canvas.blend_pixel(px, gy + row as i32, style.grey, alpha(cov, darkness));
+                    canvas.blend_pixel(px, gy.saturating_add(row as i32), style.grey, alpha(cov, darkness));
                 }
             }
             if m.width > 0 && m.height > 0 {
-                let r = Rect { x: gx, y: gy, w: (m.width as i32).min(clip_x - gx), h: m.height as i32 };
+                let r = Rect { x: gx, y: gy, w: (m.width as i32).min(clip_x.saturating_sub(gx)), h: m.height as i32 };
                 if r.w > 0 {
                     touched = Some(touched.map_or(r, |t| t.union(r)));
                 }
@@ -195,6 +195,17 @@ mod tests {
         let mut c = Canvas::new(100, 100);
         assert_eq!(f.draw_fit(&mut c, &reg(), 10, 50, 2, "Hello", 6), 0);
         assert!(c.take_dirty().is_none());
+    }
+
+    #[test]
+    fn draw_fit_extreme_boxes_do_not_panic() {
+        let f = Fonts::embedded();
+        let mut c = Canvas::new(100, 100);
+        for max_w in [-5, 0, 1, 2, 5] {
+            f.draw_fit(&mut c, &reg(), 10, 50, max_w, "Hello world", 6);
+            f.draw_fit(&mut c, &reg(), -50, 50, max_w, "Hello world", 6);
+        }
+        f.draw(&mut c, &reg(), -200, 50, "Hello world", 6);
     }
 
     #[test]
