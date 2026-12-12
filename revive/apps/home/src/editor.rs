@@ -84,16 +84,21 @@ impl TextInput {
     }
 
     /// Feeds a key to the open keyboard. Done (Menu) stores the text into `target` and
-    /// closes; Cancel (Back) closes and leaves `target` as it was.
-    pub fn on_key(&mut self, key: Key, target: &mut String) {
-        let Some(kb) = &mut self.keyboard else { return };
+    /// closes; Cancel (Back) closes and leaves `target` as it was. Returns true if the
+    /// keyboard closed (a big screen change) rather than just moved or typed.
+    pub fn on_key(&mut self, key: Key, target: &mut String) -> bool {
+        let Some(kb) = &mut self.keyboard else { return false };
         match kb.on_key(key) {
             KeyboardEvent::Done => {
                 *target = kb.text.clone();
                 self.keyboard = None;
+                true
             }
-            KeyboardEvent::Cancel => self.keyboard = None,
-            KeyboardEvent::Changed | KeyboardEvent::None => {}
+            KeyboardEvent::Cancel => {
+                self.keyboard = None;
+                true
+            }
+            KeyboardEvent::Changed | KeyboardEvent::None => false,
         }
     }
 
@@ -116,7 +121,10 @@ enum Field {
 /// What the app should do after a key in the editor.
 #[derive(Debug, PartialEq)]
 pub enum EditorOutcome {
-    Stay,
+    /// Still editing; the screen changed a lot (keyboard opened or closed).
+    Redraw,
+    /// Still editing; a small change (cursor move, typed character, a choice, a prompt).
+    Quiet,
     Discard,
     /// Add (empty uid) or update this task.
     Save(Task),
@@ -158,8 +166,7 @@ impl TaskEditor {
     /// Handles one key. `message` receives the line to show (cleared by the caller first).
     pub fn on_key(&mut self, key: Key, today: Date, message: &mut Option<String>) -> EditorOutcome {
         if self.input.is_open() {
-            self.input.on_key(key, &mut self.title);
-            return EditorOutcome::Stay;
+            return if self.input.on_key(key, &mut self.title) { EditorOutcome::Redraw } else { EditorOutcome::Quiet };
         }
         let fields = self.fields();
         let field = fields[self.row.min(fields.len() - 1)];
@@ -172,7 +179,10 @@ impl TaskEditor {
                 self.due = step_due(self.due, today, if key == Key::Left { -1 } else { 1 });
             }
             Key::Select => match field {
-                Field::Title => self.input.open(&self.title),
+                Field::Title => {
+                    self.input.open(&self.title);
+                    return EditorOutcome::Redraw;
+                }
                 Field::Due => {}
                 Field::Save if self.title.trim().is_empty() => *message = Some(TITLE_EMPTY.into()),
                 Field::Save => return EditorOutcome::Save(self.task()),
@@ -186,7 +196,7 @@ impl TaskEditor {
             },
             _ => {}
         }
-        EditorOutcome::Stay
+        EditorOutcome::Quiet
     }
 
     /// The task to save: the original with the new title and due date, or a new open task.
@@ -274,7 +284,7 @@ mod tests {
         assert_eq!(e.title, "breadq");
         // Any other key disarms a pending delete.
         for k in [Key::Down, Key::Down, Key::Down, Key::Select, Key::Up, Key::Down, Key::Select] {
-            assert_eq!(e.on_key(k, today, &mut msg), EditorOutcome::Stay);
+            assert_eq!(e.on_key(k, today, &mut msg), EditorOutcome::Quiet);
         }
         assert_eq!(e.on_key(Key::Select, today, &mut msg), EditorOutcome::Delete("u".into()));
     }

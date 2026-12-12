@@ -11,6 +11,20 @@ const BOX_GAP: i32 = 14;
 const DETAIL_GAP: i32 = 8;
 const TEXT_SIZE: f32 = 24.0;
 const DETAIL_SIZE: f32 = 20.0;
+/// Heading rows: a 2 px rule this far below the row top, then a small bold uppercase label.
+const HEADING_RULE_Y: i32 = 18;
+const HEADING_SIZE: f32 = 16.0;
+
+/// How a row is drawn. Headings and notes have no separator line under them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RowStyle {
+    #[default]
+    Item,
+    /// A section label ("DONE"): 2 px rule above, bold 16 px uppercase, black.
+    Heading,
+    /// A muted remark in the list ("No tasks").
+    Note,
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ListRow {
@@ -19,6 +33,7 @@ pub struct ListRow {
     pub detail: Option<String>,
     pub checkbox: Option<bool>,
     pub muted: bool,
+    pub style: RowStyle,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -67,6 +82,12 @@ impl ListView {
         let detail_style = |grey| TextStyle { weight: Weight::Regular, size: DETAIL_SIZE, grey };
         for (n, row) in rows.iter().enumerate().skip(self.top).take(visible) {
             let r = Rect { x: area.x, y: area.y + (n - self.top) as i32 * ROW_H, w: area.w, h: ROW_H };
+            if row.style == RowStyle::Heading {
+                c.fill_rect(Rect { x: r.x + PAD, y: r.y + HEADING_RULE_Y, w: r.w - 2 * PAD, h: 2 }, 0);
+                let hs = TextStyle { weight: Weight::Bold, size: HEADING_SIZE, grey: 0 };
+                f.draw_fit(c, &hs, r.x + PAD, r.y + HEADING_RULE_Y + 26, r.w - 2 * PAD, &row.text.to_uppercase(), darkness);
+                continue;
+            }
             let inverted = focused && n == self.selected;
             let ink = if inverted {
                 255
@@ -77,7 +98,7 @@ impl ListView {
             };
             if inverted {
                 c.fill_rect(r, 0);
-            } else {
+            } else if row.style == RowStyle::Item {
                 c.hline(r.x + PAD, r.y + ROW_H - 1, r.w - 2 * PAD, 1, 200);
             }
             let mut x = r.x + PAD;
@@ -204,6 +225,25 @@ mod tests {
         assert_eq!(c.frame.get(PAD as u32, cy0), 0);
         assert_eq!(c.frame.get(PAD as u32 + 11, cy0), 255);
         assert_eq!(c.frame.get(PAD as u32 + 11, cy1), MUTED);
+    }
+
+    #[test]
+    fn heading_and_note_rows_look_different() {
+        let (mut c, f) = setup();
+        let rows = vec![
+            ListRow { text: "No tasks".into(), style: RowStyle::Note, ..Default::default() },
+            ListRow { text: "Done".into(), style: RowStyle::Heading, ..Default::default() },
+            row("Item"),
+        ];
+        ListView::default().draw(&mut c, &f, AREA, &rows, false, 8);
+        let line = |y: i32| (PAD..AREA.w - PAD).all(|x| c.frame.get(x as u32, y as u32) < 255);
+        // No separators under the note or the heading; the item keeps its own.
+        assert!(!line(AREA.y + ROW_H - 1));
+        assert!(!line(AREA.y + 2 * ROW_H - 1));
+        assert!(line(AREA.y + 3 * ROW_H - 1));
+        // A 2 px black rule above the heading label.
+        let rule = AREA.y + ROW_H + HEADING_RULE_Y;
+        assert!((PAD..AREA.w - PAD).all(|x| c.frame.get(x as u32, rule as u32) == 0 && c.frame.get(x as u32, rule as u32 + 1) == 0));
     }
 
     #[test]

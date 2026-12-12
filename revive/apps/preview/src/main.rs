@@ -112,6 +112,7 @@ fn render(screen: &str) -> Result<Canvas, String> {
                     detail: (i % 3 == 0).then(|| "14:00".to_string()),
                     checkbox: Some(i % 4 == 1),
                     muted: i % 4 == 1,
+                    style: Default::default(),
                 })
                 .collect();
             ListView { selected: 3, top: 0 }.draw(&mut c, &f, body, &rows, true, DARKNESS);

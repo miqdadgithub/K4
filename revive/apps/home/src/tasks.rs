@@ -1,12 +1,16 @@
 //! The Tasks tab: open tasks by due date, then recently done ones; tick with Select, edit
 //! with Right, add with Menu or the "New task" row. Every change is saved at once.
 //!
-//! "Today" (for the due choice and `overdue`) is the date of the last `render`, since
-//! gestures carry no time; the shell always renders before it delivers gestures.
-use ink_ui::{draw_header, ListRow, ListView};
+//! "Today" (for the due choice and `overdue`) comes from `set_now` (the shell calls it
+//! before handing over gestures) and from every `render`.
+//!
+//! Cursor moves and typing answer `RedrawQuiet` (no periodic full-screen flash); opening or
+//! closing the editor or keyboard and ticking answer `Redraw`. Leaving the tab keeps an
+//! open editor (and what was typed) for when the owner comes back.
+use ink_ui::{draw_header, ListRow, ListView, RowStyle};
 use k4_platform::{Key, Rect};
 use revive_cal::{format_short_date, Date, Task};
-use revive_core::{App, AppAction, Gesture, RenderCx};
+use revive_core::{App, AppAction, Gesture, LocalTime, RenderCx};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::agenda::{Agenda, SharedAgenda};
@@ -64,6 +68,14 @@ impl TasksApp {
         self.editor.is_some()
     }
 
+    /// The task under the cursor; `None` on "New task".
+    pub fn selected_uid(&self) -> Option<String> {
+        match self.rows().0.get(self.list.selected) {
+            Some(Row::Task { uid, .. }) => Some(uid.clone()),
+            _ => None,
+        }
+    }
+
     /// The line shown under the header: the last error or prompt, else the read-only notice.
     pub fn message(&self) -> Option<&str> {
         match &self.message {
@@ -84,21 +96,21 @@ impl TasksApp {
         let open = agenda.tasks.open_sorted();
         if open.is_empty() {
             rows.push(Row::Note);
-            shown.push(ListRow { text: NO_TASKS.into(), muted: true, ..Default::default() });
+            shown.push(ListRow { text: NO_TASKS.into(), muted: true, style: RowStyle::Note, ..Default::default() });
         }
         for t in open {
             let detail = t.due.map(|d| if d < self.today { OVERDUE.to_string() } else { format_short_date(d) });
             rows.push(Row::Task { uid: t.uid.clone(), done: false });
-            shown.push(ListRow { text: t.summary.clone(), detail, checkbox: Some(false), muted: false });
+            shown.push(ListRow { text: t.summary.clone(), detail, checkbox: Some(false), ..Default::default() });
         }
         let done = agenda.tasks.recently_done(DONE_SHOWN);
         if !done.is_empty() {
             rows.push(Row::Note);
-            shown.push(ListRow { text: DONE.into(), muted: true, ..Default::default() });
+            shown.push(ListRow { text: DONE.into(), style: RowStyle::Heading, ..Default::default() });
         }
         for t in done {
             rows.push(Row::Task { uid: t.uid.clone(), done: true });
-            shown.push(ListRow { text: t.summary.clone(), detail: None, checkbox: Some(true), muted: true });
+            shown.push(ListRow { text: t.summary.clone(), checkbox: Some(true), muted: true, ..Default::default() });
         }
         (rows, shown)
     }
@@ -136,7 +148,7 @@ impl TasksApp {
         if rows[self.list.selected] == Row::Note && !self.step(pages.signum(), &rows) {
             self.step(-pages.signum(), &rows);
         }
-        if self.list.selected == before { AppAction::None } else { AppAction::Redraw }
+        if self.list.selected == before { AppAction::None } else { AppAction::RedrawQuiet }
     }
 
     fn open_editor(&mut self, editor: TaskEditor) -> AppAction {
@@ -154,19 +166,36 @@ impl TasksApp {
             return AppAction::Redraw;
         }
         let r = self.agenda.borrow_mut().tasks.set_done(uid, !done, now_unix());
-        if let Err(e) = r {
-            self.message = Some(could_not_save(e));
+        match r {
+            Err(e) => {
+                self.message = Some(could_not_save(e));
+                self.settle(Some(uid));
+            }
+            // Unticked: follow the task back into the open list.
+            Ok(()) if done => self.settle(Some(uid)),
+            // Ticked: stay in the open list on the task that moved up into this row, or
+            // the one above it if this was the last open task.
+            Ok(()) => {
+                let (rows, _) = self.rows();
+                let i = self.list.selected.min(rows.len() - 1);
+                self.list.selected = match rows[i] {
+                    Row::Task { done: false, .. } => i,
+                    _ => i.saturating_sub(1),
+                };
+                self.settle(None);
+            }
         }
-        self.settle(Some(uid));
         AppAction::Redraw
     }
 
     fn list_key(&mut self, key: Key) -> AppAction {
+        // The list may have shrunk since the last render (a file copied in, a failed save).
+        self.settle(None);
         let (rows, _) = self.rows();
-        let current = rows.get(self.list.selected).cloned().unwrap_or(Row::New);
+        let current = rows[self.list.selected].clone();
         match key {
             Key::Up | Key::Down => {
-                if self.step(if key == Key::Up { -1 } else { 1 }, &rows) { AppAction::Redraw } else { AppAction::None }
+                if self.step(if key == Key::Up { -1 } else { 1 }, &rows) { AppAction::RedrawQuiet } else { AppAction::None }
             }
             Key::LeftNext | Key::RightNext => self.page_by(1),
             Key::LeftPrev | Key::RightPrev => self.page_by(-1),
@@ -194,7 +223,8 @@ impl TasksApp {
         let outcome = editor.on_key(key, self.today, &mut message);
         self.message = message;
         let result = match outcome {
-            EditorOutcome::Stay => return AppAction::Redraw,
+            EditorOutcome::Redraw => return AppAction::Redraw,
+            EditorOutcome::Quiet => return AppAction::RedrawQuiet,
             EditorOutcome::Discard => {
                 self.editor = None;
                 return AppAction::Redraw;
@@ -268,12 +298,16 @@ impl App for TasksApp {
         true
     }
 
+    fn set_now(&mut self, now: &LocalTime) {
+        self.today = Agenda::today(now);
+    }
+
+    /// Losing focus (Home, another tab) keeps the list position and any open editor; only
+    /// a passing message is dropped.
     fn set_focused(&mut self, focused: bool) {
         self.focused = focused;
         if !focused {
-            self.editor = None;
             self.message = None;
-            self.list = ListView::default();
         }
     }
 }
