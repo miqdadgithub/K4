@@ -6,14 +6,17 @@ use revive_core::layout::CONTENT;
 use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, HomeLayout, LocalTime, Placement, RenderCx, Settings, TodayTabsLayout};
 use std::io;
 
+use crate::agenda::SharedAgenda;
 use crate::more::MoreApp;
 use crate::placeholder::PlaceholderApp;
 use crate::read::{ReadApp, KOREADER_ID};
+use crate::tasks::TasksApp;
 use crate::today::TodayApp;
 
 /// Home tabs in order: Home, Read, Calendar, Tasks, More. The `koreader` manifest backs
-/// the Read tab; other plugins with `placement = more` are listed under More.
-pub fn build_apps(manifests: &[AppManifest]) -> Vec<Box<dyn App>> {
+/// the Read tab; other plugins with `placement = more` are listed under More. The Tasks tab
+/// (and later Calendar and Home) share `agenda`.
+pub fn build_apps(manifests: &[AppManifest], agenda: SharedAgenda) -> Vec<Box<dyn App>> {
     let koreader = manifests.iter().find(|m| m.id == KOREADER_ID).cloned();
     for m in manifests.iter().filter(|m| m.id != KOREADER_ID && m.placement == Placement::Tab) {
         eprintln!("home: plugin '{}' has placement = tab, which is not supported yet; not shown", m.id);
@@ -24,7 +27,7 @@ pub fn build_apps(manifests: &[AppManifest]) -> Vec<Box<dyn App>> {
         Box::new(TodayApp::new()),
         Box::new(ReadApp::new(koreader)),
         Box::new(PlaceholderApp::new("calendar", "Calendar")),
-        Box::new(PlaceholderApp::new("tasks", "Tasks")),
+        Box::new(TasksApp::new(agenda)),
         Box::new(MoreApp::new(more)),
     ]
 }
@@ -43,9 +46,9 @@ pub struct Shell {
 }
 
 impl Shell {
-    pub fn new(fonts: Fonts, settings: Settings, manifests: &[AppManifest], now: LocalTime, status: DeviceStatus) -> Self {
+    pub fn new(fonts: Fonts, settings: Settings, manifests: &[AppManifest], now: LocalTime, status: DeviceStatus, agenda: SharedAgenda) -> Self {
         Shell {
-            apps: build_apps(manifests),
+            apps: build_apps(manifests, agenda),
             layout: TodayTabsLayout::new(),
             selected: 0,
             fonts,

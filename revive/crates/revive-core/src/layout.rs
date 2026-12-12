@@ -33,8 +33,9 @@ pub trait HomeLayout {
 /// Focus model: the tab bar has focus by default. Left/Right switch tabs (wrapping) and
 /// always return focus to the tab bar; Home goes to tab 0. On a tab whose app
 /// `takes_focus()`, Down or Select move focus into the app's content; after that every
-/// gesture goes to the app, except Back (and Up when the app has nowhere to move, i.e.
-/// answers `AppAction::None`), which return focus to the tab bar. On a tab whose app does
+/// gesture goes to the app first. Back and Up return focus to the tab bar, and Left/Right
+/// switch tabs, only when the app answers them with `AppAction::None` (an app with an open
+/// editor or its own Left/Right meaning keeps them). On a tab whose app does
 /// not take focus, Select is passed to the app as `Tap(Select)` (Read launches KOReader).
 /// `Hold(Select)` is always passed to the current app, focused or not, so More's
 /// "Hold Select to return to the Amazon UI" works straight from the tab bar.
@@ -93,6 +94,15 @@ impl HomeLayout for TodayTabsLayout {
         if *selected_tab >= n {
             *selected_tab = 0;
         }
+        // While focused, the app answers Left/Right/Back/Up first (an editor, a day grid);
+        // `AppAction::None` means "not mine" and the layout's own meaning applies.
+        let offered = self.focused && matches!(g, Gesture::Tap(Key::Left | Key::Right | Key::Back | Key::Up));
+        if offered {
+            let a = apps[*selected_tab].on_gesture(g);
+            if a != AppAction::None {
+                return a;
+            }
+        }
         match g {
             Gesture::Tap(Key::Left) => self.switch(apps, selected_tab, (*selected_tab + n - 1) % n),
             Gesture::Tap(Key::Right) => self.switch(apps, selected_tab, (*selected_tab + 1) % n),
@@ -106,11 +116,8 @@ impl HomeLayout for TodayTabsLayout {
             _ if self.focused => {
                 let app = &mut apps[*selected_tab];
                 match g {
-                    Gesture::Tap(Key::Back) => self.unfocus(app.as_mut()),
-                    Gesture::Tap(Key::Up) => match app.on_gesture(g) {
-                        AppAction::None => self.unfocus(app.as_mut()),
-                        a => a,
-                    },
+                    // Already offered above and answered `None`.
+                    Gesture::Tap(Key::Back) | Gesture::Tap(Key::Up) => self.unfocus(app.as_mut()),
                     _ => app.on_gesture(g),
                 }
             }
@@ -147,10 +154,17 @@ mod tests {
     fn none(_: Gesture) -> AppAction { AppAction::None }
     fn launch(g: Gesture) -> AppAction { if g == Gesture::Tap(Key::Select) { AppAction::Handoff(Handoff::ReturnToStock) } else { AppAction::None } }
     fn redraw(_: Gesture) -> AppAction { AppAction::Redraw }
+    /// Like More: handles its own moves, leaves Back/Left/Right to the layout.
+    fn redraw_but_nav(g: Gesture) -> AppAction {
+        match g {
+            Gesture::Tap(Key::Back | Key::Left | Key::Right) => AppAction::None,
+            _ => AppAction::Redraw,
+        }
+    }
 
     fn five(log: &Rc<RefCell<Vec<(String, Gesture)>>>) -> Vec<Box<dyn App>> {
         let mk = |id: &str, focusable, reply| Box::new(Probe { id: id.into(), focusable, log: log.clone(), reply }) as Box<dyn App>;
-        vec![mk("home", false, none), mk("read", false, launch), mk("calendar", false, none), mk("tasks", false, none), mk("more", true, redraw)]
+        vec![mk("home", false, none), mk("read", false, launch), mk("calendar", false, none), mk("tasks", false, none), mk("more", true, redraw_but_nav)]
     }
 
     #[test] fn tabs_wrap_and_home_resets() {
@@ -185,6 +199,31 @@ mod tests {
         let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new(); let mut sel = 4;
         l.on_gesture(Gesture::Tap(Key::Select), &mut apps, &mut sel); assert!(l.focused());
         l.on_gesture(Gesture::Tap(Key::Right), &mut apps, &mut sel); assert_eq!(sel, 0); assert!(!l.focused());
+    }
+    #[test] fn back_goes_to_app_first() {
+        let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new(); let mut sel = 4;
+        // An app that answers Back itself (closing an editor) keeps focus.
+        apps[4] = Box::new(Probe { id: "more".into(), focusable: true, log: log.clone(), reply: redraw });
+        l.on_gesture(Gesture::Tap(Key::Down), &mut apps, &mut sel); assert!(l.focused());
+        assert_eq!(l.on_gesture(Gesture::Tap(Key::Back), &mut apps, &mut sel), AppAction::Redraw);
+        assert!(l.focused());
+        assert_eq!(log.borrow().last(), Some(&("more".to_string(), Gesture::Tap(Key::Back))));
+        // An app answering None to Back gives focus back to the tab bar.
+        apps[4] = Box::new(Probe { id: "more".into(), focusable: true, log: log.clone(), reply: redraw_but_nav });
+        l.on_gesture(Gesture::Tap(Key::Back), &mut apps, &mut sel); assert!(!l.focused());
+    }
+    #[test] fn left_right_go_to_focused_app_first() {
+        let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new(); let mut sel = 4;
+        apps[4] = Box::new(Probe { id: "more".into(), focusable: true, log: log.clone(), reply: redraw });
+        l.on_gesture(Gesture::Tap(Key::Select), &mut apps, &mut sel); assert!(l.focused());
+        l.on_gesture(Gesture::Tap(Key::Right), &mut apps, &mut sel); assert_eq!(sel, 4); assert!(l.focused());
+        l.on_gesture(Gesture::Tap(Key::Left), &mut apps, &mut sel); assert_eq!(sel, 4); assert!(l.focused());
+        assert_eq!(log.borrow().last(), Some(&("more".to_string(), Gesture::Tap(Key::Left))));
+        // Unfocused, Left/Right never reach the app.
+        apps[4] = Box::new(Probe { id: "more".into(), focusable: true, log: log.clone(), reply: redraw_but_nav });
+        l.on_gesture(Gesture::Tap(Key::Back), &mut apps, &mut sel); assert!(!l.focused());
+        let n = log.borrow().len();
+        l.on_gesture(Gesture::Tap(Key::Left), &mut apps, &mut sel); assert_eq!(sel, 3); assert_eq!(log.borrow().len(), n);
     }
     #[test] fn empty_app_list_does_not_panic() {
         let mut apps: Vec<Box<dyn App>> = Vec::new(); let mut l = TodayTabsLayout::new(); let mut sel = 0;

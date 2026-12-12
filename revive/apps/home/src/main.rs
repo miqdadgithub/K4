@@ -1,5 +1,6 @@
 use k4_platform::{read_status, set_update_override, Display, EinkFb, GrayFrame, InputReader, Rect, Refresh, UPDATE_OVERRIDE_PATH};
 use revive_core::{load_settings, local_now, scan_apps, write_handoff, AppAction, GestureTracker, Paths};
+use revive_home::agenda::Agenda;
 use revive_home::shell::{Presenter, Shell};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -55,7 +56,10 @@ fn run() -> std::io::Result<()> {
     timing.mark("read_status", t);
     let full_every = settings.full_refresh_every;
     let mut tracker = GestureTracker::new(settings.long_press_ms);
-    let mut shell = Shell::new(fonts, settings, &manifests, local_now(), status);
+    let t = Instant::now();
+    let agenda = Agenda::load(&paths).shared();
+    timing.mark("Agenda::load", t);
+    let mut shell = Shell::new(fonts, settings, &manifests, local_now(), status, agenda);
 
     let mut fb = EinkFb::open("/dev/fb0")?;
     let mut input = InputReader::open(&["/dev/input/event0", "/dev/input/event1"])?;
