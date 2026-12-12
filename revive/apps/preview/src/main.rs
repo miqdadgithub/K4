@@ -1,9 +1,9 @@
 //! Host-only tool: renders a screen to a PNG so layouts can be checked without a Kindle.
-//! Usage: revive-preview --screen <topbar|tabbar|today|keyboard|list|tasks|task-edit> --out <file.png>
+//! Usage: revive-preview --screen <topbar|tabbar|today|keyboard|list|tasks|task-edit|calendar|event-edit> --out <file.png>
 use ink_ui::{draw_tab_bar, Keyboard, KEYBOARD_H, draw_header, ListRow, ListView, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
 use k4_platform::{DeviceStatus, WifiState};
 use k4_platform::Key;
-use revive_cal::{Date, Task};
+use revive_cal::{Date, Event, Freq, Rule, Task, Time};
 use revive_core::{Gesture, LocalTime, Paths, Settings};
 use revive_home::agenda::{Agenda, SharedAgenda};
 use revive_home::shell::Shell;
@@ -69,6 +69,48 @@ fn tasks_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
     Ok(shell.canvas)
 }
 
+/// 08:15, Monday 14 December 2026: the Calendar screens' moment.
+const CAL_NOW: LocalTime = LocalTime { year: 2026, month: 12, day: 14, weekday: 1, hour: 8, minute: 15 };
+
+/// A weekly Mon+Wed "Gym" at 18:00, an all-day "Holiday" on 24 Dec, "Dentist" on Mon 14 Dec
+/// 09:00–10:00, and a task due 14 Dec.
+fn sample_calendar(agenda: &SharedAgenda) -> Result<(), String> {
+    let day = |d| Date::new(2026, 12, d).ok_or("bad sample date");
+    let time = |h| Time::new(h, 0).ok_or("bad sample time");
+    let mut a = agenda.borrow_mut();
+    let err = |e: std::io::Error| format!("cannot write sample calendar: {e}");
+    let mut mon_wed = [false; 7];
+    mon_wed[0] = true;
+    mon_wed[2] = true;
+    let events = [
+        ("Gym", day(2)?, Some((time(18)?, time(19)?)), Some(Rule { freq: Freq::Weekly { days: mon_wed }, until: None })),
+        ("Holiday", day(24)?, None, None),
+        ("Dentist", day(14)?, Some((time(9)?, time(10)?)), None),
+    ];
+    for (summary, date, time, rule) in events {
+        a.calendar.add(Event { uid: String::new(), summary: summary.into(), date, time, rule, exdates: Vec::new() }).map_err(err)?;
+    }
+    a.tasks
+        .add(Task { uid: String::new(), summary: "Buy milk".into(), due: Some(day(14)?), done: false, completed_stamp: None })
+        .map_err(err)?;
+    Ok(())
+}
+
+/// The home shell on the Calendar tab with the grid focused, after `keys`.
+fn calendar_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
+    let root = SampleRoot::new();
+    let agenda = root.agenda();
+    sample_calendar(&agenda)?;
+    let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
+    let mut shell = Shell::new(f, Settings::default(), &[], CAL_NOW, status, agenda);
+    shell.render();
+    for &k in [Key::Right, Key::Right, Key::Down].iter().chain(keys) {
+        shell.on_gesture(Gesture::Tap(k));
+    }
+    shell.render();
+    Ok(shell.canvas)
+}
+
 fn render(screen: &str) -> Result<Canvas, String> {
     let f = Fonts::embedded();
     let mut c = Canvas::new(SCREEN_W as u32, SCREEN_H as u32);
@@ -121,7 +163,17 @@ fn render(screen: &str) -> Result<Canvas, String> {
         "tasks" => return tasks_shell(f, &[Key::Down]),
         // Editing "Buy milk" (due tomorrow) with the keyboard open on its title.
         "task-edit" => return tasks_shell(f, &[Key::Down, Key::Down, Key::Right, Key::Select]),
-        other => return Err(format!("unknown screen '{other}' (expected topbar, tabbar, today, keyboard, list, tasks or task-edit)")),
+        // December 2026 with sample events and a task; Mon 14 Dec selected in the grid.
+        "calendar" => return calendar_shell(f, &[]),
+        // Editing "Gym" (weekly, Mon + Wed) from Mon 14 Dec, the cursor on the On row.
+        "event-edit" => {
+            return calendar_shell(f, &[Key::Select, Key::Down, Key::Select, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down])
+        }
+        other => {
+            return Err(format!(
+                "unknown screen '{other}' (expected topbar, tabbar, today, keyboard, list, tasks, task-edit, calendar or event-edit)"
+            ))
+        }
     }
     Ok(c)
 }
@@ -142,7 +194,7 @@ fn main() -> ExitCode {
         i += 2;
     }
     let (Some(screen), Some(out)) = (screen, out) else {
-        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|keyboard|list|tasks|task-edit> --out <file.png>");
+        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|keyboard|list|tasks|task-edit|calendar|event-edit> --out <file.png>");
         return ExitCode::from(2);
     };
     match render(&screen) {
