@@ -60,8 +60,21 @@ impl Fonts {
         }
     }
 
+    /// Metrics and coverage bitmap of `c`: from the font, or drawn here for the few marks
+    /// the embedded fonts lack (`↻`).
+    fn rasterize(&self, c: char, weight: Weight, size: f32) -> (Metrics, Vec<u8>) {
+        let f = self.font(weight);
+        if c == REPEAT_MARK && !f.has_glyph(c) {
+            return repeat_glyph(size, weight == Weight::Bold);
+        }
+        f.rasterize(c, size)
+    }
+
     fn advance(&self, style: &TextStyle, c: char, next: Option<char>) -> f32 {
         let f = self.font(style.weight);
+        if c == REPEAT_MARK && !f.has_glyph(c) {
+            return repeat_glyph(style.size, style.weight == Weight::Bold).0.advance_width;
+        }
         let mut a = f.metrics(c, style.size).advance_width;
         if let Some(n) = next {
             a += f.horizontal_kern(c, n, style.size).unwrap_or(0.0);
@@ -94,7 +107,7 @@ impl Fonts {
             let mut cache = self.cache.borrow_mut();
             let (m, bitmap) = cache
                 .entry(key)
-                .or_insert_with(|| self.font(style.weight).rasterize(c, style.size));
+                .or_insert_with(|| self.rasterize(c, style.weight, style.size));
             let gx = (pen.round() as i32).saturating_add(m.xmin);
             let gy = baseline.saturating_sub(m.height as i32).saturating_sub(m.ymin);
             for row in 0..m.height {
@@ -144,6 +157,63 @@ impl Fonts {
         }
         0
     }
+}
+
+/// U+21BB CLOCKWISE OPEN CIRCLE ARROW, the "repeats" mark; not in Noto Sans.
+const REPEAT_MARK: char = '\u{21bb}';
+
+/// A clockwise open circle arrow about cap height, standing on the baseline: a ring open
+/// at the top with an arrowhead on its upper-left end. Coverage by 4×4 supersampling.
+fn repeat_glyph(size: f32, bold: bool) -> (Metrics, Vec<u8>) {
+    use std::f32::consts::PI;
+    let d = (size * 0.66).round().max(6.0);
+    let stroke = (size * if bold { 0.11 } else { 0.08 }).max(1.2);
+    let n = d as usize + 2;
+    let centre = n as f32 / 2.0;
+    let r = d / 2.0 - stroke * 1.2;
+    // The arc runs clockwise (y down) from just right of the top round to just left of it.
+    let (start, end) = (-PI / 2.0 + 0.45, -PI / 2.0 - 0.75 + 2.0 * PI);
+    let (ex, ey) = (centre + r * end.cos(), centre + r * end.sin());
+    let (tx, ty) = (-end.sin(), end.cos());
+    let (nx, ny) = (end.cos(), end.sin());
+    let h = stroke * 2.4;
+    let tri = [(ex + tx * h, ey + ty * h), (ex + nx * h, ey + ny * h), (ex - nx * h, ey - ny * h)];
+    let in_tri = |px: f32, py: f32| {
+        let side = |(ax, ay): (f32, f32), (bx, by): (f32, f32)| (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+        let s = [side(tri[0], tri[1]), side(tri[1], tri[2]), side(tri[2], tri[0])];
+        s.iter().all(|&v| v >= 0.0) || s.iter().all(|&v| v <= 0.0)
+    };
+    let mut bitmap = vec![0u8; n * n];
+    for y in 0..n {
+        for x in 0..n {
+            let mut hits = 0;
+            for sy in 0..4 {
+                for sx in 0..4 {
+                    let px = x as f32 + (sx as f32 + 0.5) / 4.0;
+                    let py = y as f32 + (sy as f32 + 0.5) / 4.0;
+                    let (dx, dy) = (px - centre, py - centre);
+                    let mut a = dy.atan2(dx);
+                    if a < start {
+                        a += 2.0 * PI;
+                    }
+                    let on_ring = ((dx * dx + dy * dy).sqrt() - r).abs() <= stroke / 2.0 && a <= end;
+                    if on_ring || in_tri(px, py) {
+                        hits += 1;
+                    }
+                }
+            }
+            bitmap[y * n + x] = (hits * 255 / 16) as u8;
+        }
+    }
+    let metrics = Metrics {
+        xmin: (size * 0.06).round() as i32,
+        ymin: -1,
+        width: n,
+        height: n,
+        advance_width: n as f32 + size * 0.12,
+        ..Metrics::default()
+    };
+    (metrics, bitmap)
 }
 
 #[cfg(test)]
@@ -224,6 +294,28 @@ mod tests {
         c.fill_rect(Rect { x: 0, y: 0, w: 200, h: 100 }, 0);
         f.draw(&mut c, &TextStyle { grey: 255, ..reg() }, 10, 50, "Hi", 6);
         assert!(c.frame.pixels.iter().any(|&p| p > 192));
+    }
+
+    #[test]
+    fn repeat_mark_is_drawn_without_the_font() {
+        // Noto Sans has no U+21BB; it is drawn as a circle arrow, not the missing-glyph box.
+        let f = Fonts::embedded();
+        let style = TextStyle { size: 40.0, ..reg() };
+        for weight in [Weight::Regular, Weight::Bold] {
+            let style = TextStyle { weight, ..style };
+            let mut c = Canvas::new(100, 100);
+            let w = f.draw(&mut c, &style, 20, 70, "↻", 6);
+            assert!(w > 15 && w < 45, "{w}");
+            let ink: Vec<(u32, u32)> =
+                (0..100).flat_map(|y| (0..100).map(move |x| (x, y))).filter(|&(x, y)| c.frame.get(x, y) < 128).collect();
+            assert!(ink.len() > 40);
+            let (x0, x1) = (ink.iter().map(|p| p.0).min().unwrap(), ink.iter().map(|p| p.0).max().unwrap());
+            let (y0, y1) = (ink.iter().map(|p| p.1).min().unwrap(), ink.iter().map(|p| p.1).max().unwrap());
+            assert!(y1 <= 70 && y1 - y0 > 15, "sits on the baseline, about cap height");
+            for (x, y) in [(x0, y1), (x1, y1)] {
+                assert!(c.frame.get(x, y) > 200, "bottom corner ({x},{y}) is ink: a box, not a circle");
+            }
+        }
     }
 
     #[test]

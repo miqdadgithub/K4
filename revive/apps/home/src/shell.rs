@@ -8,14 +8,14 @@ use std::io;
 
 use crate::agenda::SharedAgenda;
 use crate::more::MoreApp;
-use crate::placeholder::PlaceholderApp;
+use crate::calendar::CalendarApp;
 use crate::read::{ReadApp, KOREADER_ID};
 use crate::tasks::TasksApp;
 use crate::today::TodayApp;
 
 /// Home tabs in order: Home, Read, Calendar, Tasks, More. The `koreader` manifest backs
-/// the Read tab; other plugins with `placement = more` are listed under More. The Tasks tab
-/// (and later Calendar and Home) share `agenda`.
+/// the Read tab; other plugins with `placement = more` are listed under More. The Calendar
+/// and Tasks tabs (and later Home) share `agenda`.
 pub fn build_apps(manifests: &[AppManifest], agenda: SharedAgenda) -> Vec<Box<dyn App>> {
     let koreader = manifests.iter().find(|m| m.id == KOREADER_ID).cloned();
     for m in manifests.iter().filter(|m| m.id != KOREADER_ID && m.placement == Placement::Tab) {
@@ -26,7 +26,7 @@ pub fn build_apps(manifests: &[AppManifest], agenda: SharedAgenda) -> Vec<Box<dy
     vec![
         Box::new(TodayApp::new()),
         Box::new(ReadApp::new(koreader)),
-        Box::new(PlaceholderApp::new("calendar", "Calendar")),
+        Box::new(CalendarApp::new(agenda.clone())),
         Box::new(TasksApp::new(agenda)),
         Box::new(MoreApp::new(more)),
     ]
