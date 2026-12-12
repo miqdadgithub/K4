@@ -1,0 +1,452 @@
+//! The calendar and task stores: load a `.ics` file, query it, edit it, save it safely.
+//!
+//! Every edit is saved at once. A save copies the current file to `<name>.ics.bak`, writes
+//! `<name>.ics.tmp`, fsyncs it and renames it over the file, so the disk always holds either
+//! the old or the new file. If any step fails the edit is undone in memory and the error
+//! returned. Blocks Revive could not read are written back verbatim.
+//!
+//! A file that exists but cannot be read (permissions, not UTF-8) leaves the store empty and
+//! read-only: every edit fails, so that file is never overwritten by an empty one.
+
+use std::ffi::OsString;
+use std::fs::{self, File};
+use std::io::{self, ErrorKind, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::date::{utc_stamp, Date, Time};
+use crate::ics::{parse_events, parse_tasks, write_events, write_tasks, Parsed};
+use crate::model::{Event, Task};
+use crate::recur::{occurrences_between, occurs_on};
+
+/// Longest summary kept, in characters (the keyboard's field limit).
+const MAX_SUMMARY: usize = 120;
+
+/// One event as it appears on one day.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Occurrence {
+    pub uid: String,
+    pub summary: String,
+    pub date: Date,
+    pub time: Option<(Time, Time)>,
+    pub repeating: bool,
+}
+
+/// `"revive-<now>-<counter>@kindle"`; the counter makes uids unique within the process.
+pub fn new_uid(now_unix: i64) -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("revive-{now_unix}-{n}@kindle")
+}
+
+/// Replace `path` with `text` safely: `mkdir -p` the parent, copy the current file to
+/// `<path>.bak` (no backup, no save), write `<path>.tmp`, fsync, rename, fsync the directory.
+pub fn save_file(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
+    match fs::metadata(path) {
+        Ok(_) => {
+            fs::copy(path, with_suffix(path, ".bak"))?;
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let tmp = with_suffix(path, ".tmp");
+    let written = (|| {
+        let mut f = File::create(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()
+    })();
+    if let Err(e) = written.and_then(|_| fs::rename(&tmp, path)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        let _ = File::open(parent).and_then(|d| d.sync_all());
+    }
+    Ok(())
+}
+
+/// `calendar.ics` + `.bak` → `calendar.ics.bak` (appended, the extension is kept).
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut s: OsString = path.as_os_str().to_owned();
+    s.push(suffix);
+    PathBuf::from(s)
+}
+
+fn now_unix() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Read a store file: missing → empty; unreadable → empty, read-only, with a warning.
+fn read_file<T>(path: &Path, parse: fn(&str) -> Parsed<T>) -> (Parsed<T>, bool) {
+    let empty = |warnings| Parsed { items: Vec::new(), kept: Vec::new(), warnings };
+    match fs::read(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => (empty(Vec::new()), false),
+        Err(e) => {
+            (empty(vec![format!("{}: cannot read ({e}); not saving over it", path.display())]), true)
+        }
+        Ok(bytes) => match String::from_utf8(bytes) {
+            Ok(text) => (parse(&text), false),
+            Err(_) => (empty(vec![format!("{}: not UTF-8 text; not saving over it", path.display())]), true),
+        },
+    }
+}
+
+fn read_only_error(path: &Path) -> io::Error {
+    io::Error::new(
+        ErrorKind::PermissionDenied,
+        format!("{} could not be read, so it is not changed", path.display()),
+    )
+}
+
+fn invalid(msg: &str) -> io::Error {
+    io::Error::new(ErrorKind::InvalidInput, msg.to_string())
+}
+
+fn not_found(uid: &str) -> io::Error {
+    io::Error::new(ErrorKind::NotFound, format!("no item with uid {uid}"))
+}
+
+/// A real date the writer can store (four-digit year, and so is the next day).
+fn date_ok(d: Date) -> bool {
+    Date::new(d.year, d.month, d.day).is_some()
+        && (1000..=9999).contains(&d.year)
+        && (1000..=9999).contains(&d.add_days(1).year)
+}
+
+fn clean_summary(s: &str) -> String {
+    s.trim().chars().take(MAX_SUMMARY).collect::<String>().trim_end().to_string()
+}
+
+fn uid_missing(uid: &str) -> bool {
+    uid.trim().is_empty()
+}
+
+/// Check an event and tidy its summary.
+fn checked_event(mut e: Event) -> io::Result<Event> {
+    if !date_ok(e.date) {
+        return Err(invalid("event date out of range"));
+    }
+    if let Some((start, end)) = e.time {
+        if Time::new(start.hour, start.minute).is_none() || Time::new(end.hour, end.minute).is_none() {
+            return Err(invalid("event time out of range"));
+        }
+        if end < start {
+            return Err(invalid("event ends before it starts"));
+        }
+    }
+    if e.rule.as_ref().and_then(|r| r.until).is_some_and(|u| !date_ok(u)) {
+        return Err(invalid("repeat end date out of range"));
+    }
+    if !e.exdates.iter().all(|d| date_ok(*d)) {
+        return Err(invalid("excluded date out of range"));
+    }
+    e.summary = clean_summary(&e.summary);
+    Ok(e)
+}
+
+/// Check a task, tidy its summary, and make `completed_stamp` agree with `done`.
+fn checked_task(mut t: Task, now_unix: i64) -> io::Result<Task> {
+    if t.due.is_some_and(|d| !date_ok(d)) {
+        return Err(invalid("task due date out of range"));
+    }
+    t.summary = clean_summary(&t.summary);
+    if !t.done {
+        t.completed_stamp = None;
+    } else if t.completed_stamp.is_none() {
+        t.completed_stamp = Some(utc_stamp(now_unix));
+    }
+    Ok(t)
+}
+
+// ---------------------------------------------------------------- calendar
+
+pub struct CalendarStore {
+    path: PathBuf,
+    events: Vec<Event>,
+    kept: Vec<String>,
+    read_only: bool,
+}
+
+impl CalendarStore {
+    /// Load `path` (missing → empty). Returns the warnings to log.
+    pub fn load(path: &Path) -> (CalendarStore, Vec<String>) {
+        let (parsed, read_only) = read_file(path, parse_events);
+        let store =
+            CalendarStore { path: path.to_path_buf(), events: parsed.items, kept: parsed.kept, read_only };
+        (store, parsed.warnings)
+    }
+
+    pub fn events(&self) -> &[Event] {
+        &self.events
+    }
+
+    /// Everything on `day`: all-day first, then by start time, then by summary.
+    pub fn on(&self, day: Date) -> Vec<Occurrence> {
+        let mut out: Vec<Occurrence> = self
+            .events
+            .iter()
+            .filter(|e| occurs_on(e.date, e.rule.as_ref(), &e.exdates, day))
+            .map(|e| Occurrence {
+                uid: e.uid.clone(),
+                summary: e.summary.clone(),
+                date: day,
+                time: e.time,
+                repeating: e.rule.is_some(),
+            })
+            .collect();
+        out.sort_by(|a, b| {
+            let key = |o: &Occurrence| (o.time.is_some(), o.time.map(|(s, _)| s));
+            key(a).cmp(&key(b)).then_with(|| a.summary.cmp(&b.summary))
+        });
+        out
+    }
+
+    /// The days of the month with at least one event, ascending (empty for a bad month).
+    pub fn days_with_events(&self, year: i32, month: u32) -> Vec<Date> {
+        let Some(first) = Date::new(year, month, 1) else { return Vec::new() };
+        let last = Date { day: Date::days_in_month(year, month), ..first };
+        let mut days: Vec<Date> = self
+            .events
+            .iter()
+            .flat_map(|e| occurrences_between(e.date, e.rule.as_ref(), &e.exdates, first, last))
+            .collect();
+        days.sort();
+        days.dedup();
+        days
+    }
+
+    /// Add an event (a new uid if it has none or a taken one); returns its uid.
+    pub fn add(&mut self, e: Event) -> io::Result<String> {
+        self.writable()?;
+        let mut e = checked_event(e)?;
+        if uid_missing(&e.uid) || self.index(&e.uid).is_some() {
+            e.uid = new_uid(now_unix());
+        }
+        let uid = e.uid.clone();
+        self.change(|events| {
+            events.push(e);
+            Ok(())
+        })?;
+        Ok(uid)
+    }
+
+    /// Replace the whole event (every occurrence of a series); the uid stays `uid`.
+    pub fn update_all(&mut self, uid: &str, e: Event) -> io::Result<()> {
+        self.writable()?;
+        let i = self.index(uid).ok_or_else(|| not_found(uid))?;
+        let mut e = checked_event(e)?;
+        e.uid = uid.to_string();
+        self.change(|events| {
+            events[i] = e;
+            Ok(())
+        })
+    }
+
+    /// Change one occurrence: `on` is left out of the series and `e` added as a new single
+    /// event; returns the new uid. For a single event this is `update_all` (same uid).
+    pub fn update_one(&mut self, uid: &str, on: Date, e: Event) -> io::Result<String> {
+        self.writable()?;
+        let i = self.index(uid).ok_or_else(|| not_found(uid))?;
+        if self.events[i].rule.is_none() {
+            self.update_all(uid, e)?;
+            return Ok(uid.to_string());
+        }
+        if !date_ok(on) {
+            return Err(invalid("date out of range"));
+        }
+        let mut e = checked_event(e)?;
+        e.uid = new_uid(now_unix());
+        e.rule = None;
+        e.exdates.clear();
+        let new = e.uid.clone();
+        self.change(|events| {
+            if !events[i].exdates.contains(&on) {
+                events[i].exdates.push(on);
+            }
+            events.push(e);
+            Ok(())
+        })?;
+        Ok(new)
+    }
+
+    /// Remove the event (the whole series).
+    pub fn delete_all(&mut self, uid: &str) -> io::Result<()> {
+        self.writable()?;
+        let i = self.index(uid).ok_or_else(|| not_found(uid))?;
+        self.change(|events| {
+            events.remove(i);
+            Ok(())
+        })
+    }
+
+    /// Remove one occurrence: a single event goes; a series gets `on` as an `EXDATE`.
+    pub fn delete_one(&mut self, uid: &str, on: Date) -> io::Result<()> {
+        self.writable()?;
+        let i = self.index(uid).ok_or_else(|| not_found(uid))?;
+        if self.events[i].rule.is_none() {
+            return self.delete_all(uid);
+        }
+        if !date_ok(on) {
+            return Err(invalid("date out of range"));
+        }
+        self.change(|events| {
+            if !events[i].exdates.contains(&on) {
+                events[i].exdates.push(on);
+            }
+            Ok(())
+        })
+    }
+
+    fn index(&self, uid: &str) -> Option<usize> {
+        self.events.iter().position(|e| e.uid == uid)
+    }
+
+    fn writable(&self) -> io::Result<()> {
+        if self.read_only {
+            Err(read_only_error(&self.path))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Apply `edit`, save, and put the old events back if the save fails.
+    fn change(&mut self, edit: impl FnOnce(&mut Vec<Event>) -> io::Result<()>) -> io::Result<()> {
+        let before = self.events.clone();
+        let saved = edit(&mut self.events).and_then(|_| {
+            save_file(&self.path, &write_events(&self.events, &self.kept, now_unix()))
+        });
+        if saved.is_err() {
+            self.events = before;
+        }
+        saved
+    }
+}
+
+// ---------------------------------------------------------------- tasks
+
+pub struct TaskStore {
+    path: PathBuf,
+    tasks: Vec<Task>,
+    kept: Vec<String>,
+    read_only: bool,
+}
+
+impl TaskStore {
+    /// Load `path` (missing → empty). Returns the warnings to log.
+    pub fn load(path: &Path) -> (TaskStore, Vec<String>) {
+        let (parsed, read_only) = read_file(path, parse_tasks);
+        let store = TaskStore { path: path.to_path_buf(), tasks: parsed.items, kept: parsed.kept, read_only };
+        (store, parsed.warnings)
+    }
+
+    pub fn tasks(&self) -> &[Task] {
+        &self.tasks
+    }
+
+    /// Add a task (a new uid if it has none or a taken one); returns its uid.
+    pub fn add(&mut self, t: Task) -> io::Result<String> {
+        self.writable()?;
+        let now = now_unix();
+        let mut t = checked_task(t, now)?;
+        if uid_missing(&t.uid) || self.index(&t.uid).is_some() {
+            t.uid = new_uid(now);
+        }
+        let uid = t.uid.clone();
+        self.change(now, |tasks| {
+            tasks.push(t);
+            Ok(())
+        })?;
+        Ok(uid)
+    }
+
+    /// Replace the task with the same uid.
+    pub fn update(&mut self, t: Task) -> io::Result<()> {
+        self.writable()?;
+        let i = self.index(&t.uid).ok_or_else(|| not_found(&t.uid))?;
+        let now = now_unix();
+        let t = checked_task(t, now)?;
+        self.change(now, |tasks| {
+            tasks[i] = t;
+            Ok(())
+        })
+    }
+
+    /// Tick or untick; ticking stamps `COMPLETED` with `now_unix`.
+    pub fn set_done(&mut self, uid: &str, done: bool, now_unix: i64) -> io::Result<()> {
+        self.writable()?;
+        let i = self.index(uid).ok_or_else(|| not_found(uid))?;
+        self.change(now_unix, |tasks| {
+            let t = &mut tasks[i];
+            t.done = done;
+            t.completed_stamp = done.then(|| utc_stamp(now_unix));
+            Ok(())
+        })
+    }
+
+    pub fn delete(&mut self, uid: &str) -> io::Result<()> {
+        self.writable()?;
+        let i = self.index(uid).ok_or_else(|| not_found(uid))?;
+        self.change(now_unix(), |tasks| {
+            tasks.remove(i);
+            Ok(())
+        })
+    }
+
+    /// Open tasks by due date (undated last), then by summary.
+    pub fn open_sorted(&self) -> Vec<&Task> {
+        let mut out: Vec<&Task> = self.tasks.iter().filter(|t| !t.done).collect();
+        out.sort_by(|a, b| {
+            let key = |t: &Task| (t.due.is_none(), t.due);
+            key(a).cmp(&key(b)).then_with(|| a.summary.cmp(&b.summary))
+        });
+        out
+    }
+
+    /// Tasks due on `day`, open and done.
+    pub fn due_on(&self, day: Date) -> Vec<&Task> {
+        self.tasks.iter().filter(|t| t.due == Some(day)).collect()
+    }
+
+    /// Open tasks due before `today`.
+    pub fn overdue(&self, today: Date) -> Vec<&Task> {
+        self.tasks.iter().filter(|t| !t.done && t.due.is_some_and(|d| d < today)).collect()
+    }
+
+    /// Up to `n` done tasks, newest `completed_stamp` first (unstamped last).
+    pub fn recently_done(&self, n: usize) -> Vec<&Task> {
+        let mut out: Vec<&Task> = self.tasks.iter().filter(|t| t.done).collect();
+        out.sort_by(|a, b| b.completed_stamp.cmp(&a.completed_stamp));
+        out.truncate(n);
+        out
+    }
+
+    fn index(&self, uid: &str) -> Option<usize> {
+        self.tasks.iter().position(|t| t.uid == uid)
+    }
+
+    fn writable(&self) -> io::Result<()> {
+        if self.read_only {
+            Err(read_only_error(&self.path))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Apply `edit`, save, and put the old tasks back if the save fails.
+    fn change(&mut self, now: i64, edit: impl FnOnce(&mut Vec<Task>) -> io::Result<()>) -> io::Result<()> {
+        let before = self.tasks.clone();
+        let saved = edit(&mut self.tasks)
+            .and_then(|_| save_file(&self.path, &write_tasks(&self.tasks, &self.kept, now)));
+        if saved.is_err() {
+            self.tasks = before;
+        }
+        saved
+    }
+}
+
+#[cfg(test)]
+mod tests;
