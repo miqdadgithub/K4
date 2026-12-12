@@ -178,10 +178,11 @@ fn uid_missing(uid: &str) -> bool {
     uid.trim().is_empty()
 }
 
-/// How far after its start an event must occur at least once to be saved.
-const MUST_OCCUR_WITHIN_DAYS: i64 = 3 * 366;
+/// How far after its start an event must occur at least once to be saved: nine years, so
+/// a yearly 29 February series whose first day is excluded still counts (2096 → 2104).
+const MUST_OCCUR_WITHIN_DAYS: i64 = 9 * 366;
 
-/// Does `e` occur at least once in its first three years? (An event that never occurs
+/// Does `e` occur at least once in its first nine years? (An event that never occurs
 /// would sit in the file unseen.)
 fn ever_occurs(e: &Event) -> bool {
     (0..=MUST_OCCUR_WITHIN_DAYS).any(|n| occurs_on(e.date, e.rule.as_ref(), &e.exdates, e.date.add_days(n)))

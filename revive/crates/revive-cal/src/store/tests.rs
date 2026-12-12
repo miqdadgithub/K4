@@ -446,3 +446,14 @@ fn events_that_never_occur_are_refused() {
     assert_eq!(s.events().len(), 2);
     assert_eq!(s.events()[0].exdates, vec![d(2026, 12, 14)]);
 }
+
+#[test]
+fn leap_day_series_with_excluded_start_is_kept() {
+    let dir = TempDir::new("leap");
+    let (mut s, _) = CalendarStore::load(&dir.join("calendar.ics"));
+    // 2100 is not a leap year: after an excluded 29 Feb 2096 the next one is in 2104.
+    let yearly = Rule { freq: Freq::Yearly, until: None };
+    let e = Event { rule: Some(yearly), exdates: vec![d(2096, 2, 29)], ..ev("Leap", d(2096, 2, 29), None) };
+    s.add(e).unwrap();
+    assert_eq!(names(s.on(d(2104, 2, 29))), ["Leap"]);
+}
