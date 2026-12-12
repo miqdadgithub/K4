@@ -27,6 +27,10 @@ pub fn occurs_on(start: Date, rule: Option<&Rule>, exdates: &[Date], day: Date) 
     if rule.until.is_some_and(|u| day > u) {
         return false;
     }
+    if day == start {
+        // RFC 5545: DTSTART is always the first occurrence, even off the BYDAY mask.
+        return true;
+    }
     match &rule.freq {
         Freq::Daily => true,
         Freq::Weekly { days } => {
@@ -49,6 +53,11 @@ pub fn occurrences_between(
     from: Date,
     to: Date,
 ) -> Vec<Date> {
+    let Some(rule) = rule else {
+        let single = from <= start && start <= to && !exdates.contains(&start);
+        return if single { vec![start] } else { Vec::new() };
+    };
+    let rule = Some(rule);
     let mut last = to;
     if let Some(u) = rule.and_then(|r| r.until) {
         last = last.min(u);
@@ -76,5 +85,11 @@ mod tests {
     #[test] fn yearly_feb_29() { let r = Rule { freq: Freq::Yearly, until: None }; assert_eq!(occurrences_between(d(2028,2,29), Some(&r), &[], d(2028,1,1), d(2033,1,1)), vec![d(2028,2,29), d(2032,2,29)]); }
     #[test] fn until_before_start_means_only_nothing() { let r = Rule { freq: Freq::Daily, until: Some(d(2026,1,1)) }; assert!(occurrences_between(d(2026,6,1), Some(&r), &[], d(2025,1,1), d(2027,1,1)).is_empty()); }
     #[test] fn bounded_and_old_dates() { let r = Rule { freq: Freq::Daily, until: None }; assert_eq!(occurrences_between(d(1970,1,1), Some(&r), &[], d(1970,1,1), d(2099,12,31)).len(), 400); }
+    fn mo_we() -> Rule { let mut days = [false; 7]; days[0] = true; days[2] = true; Rule { freq: Freq::Weekly { days }, until: None } }
+    #[test] fn weekly_starting_midweek_skips_monday_before_start() { assert_eq!(occurrences_between(d(2026,12,9), Some(&mo_we()), &[], d(2026,12,7), d(2026,12,14)), vec![d(2026,12,9), d(2026,12,14)]); }
+    #[test] fn weekly_mask_without_start_weekday_still_has_start() { let mut days = [false; 7]; days[0] = true; let r = Rule { freq: Freq::Weekly { days }, until: None }; assert_eq!(occurrences_between(d(2026,12,9), Some(&r), &[], d(2026,12,1), d(2026,12,21)), vec![d(2026,12,9), d(2026,12,14), d(2026,12,21)]); assert!(!occurs_on(d(2026,12,9), Some(&r), &[], d(2026,12,16))); }
+    #[test] fn monthly_30th_skips_february() { let r = Rule { freq: Freq::Monthly, until: None }; assert_eq!(occurrences_between(d(2026,1,30), Some(&r), &[], d(2026,1,1), d(2026,3,31)), vec![d(2026,1,30), d(2026,3,30)]); }
+    #[test] fn exdate_on_non_occurrence_changes_nothing() { let r = mo_we(); let all = occurrences_between(d(2026,12,7), Some(&r), &[], d(2026,12,1), d(2026,12,31)); assert_eq!(occurrences_between(d(2026,12,7), Some(&r), &[d(2026,12,8)], d(2026,12,1), d(2026,12,31)), all); }
+    #[test] fn single_event_far_range() { assert_eq!(occurrences_between(d(2026,6,1), None, &[], d(1000,1,1), d(9999,12,31)), vec![d(2026,6,1)]); assert!(occurrences_between(d(2026,6,1), None, &[d(2026,6,1)], d(1000,1,1), d(9999,12,31)).is_empty()); assert!(occurrences_between(d(2026,6,1), None, &[], d(2026,6,2), d(2026,7,1)).is_empty()); }
     #[test] fn from_after_to_is_empty() { assert!(occurrences_between(d(2026,1,1), None, &[], d(2026,2,1), d(2026,1,1)).is_empty()); }
 }
