@@ -90,3 +90,19 @@ fn icons_draw_something_and_stay_in_bounds() {
         assert!(n > 20, "{icon:?} drew too little");
     }
 }
+
+#[test]
+fn keyboard_draw_stays_in_area() {
+    use ink_ui::{Keyboard, KEYBOARD_H};
+    let f = Fonts::embedded();
+    let mut c = Canvas::new(600, 800);
+    let area = Rect { x: 0, y: 300, w: 600, h: KEYBOARD_H };
+    Keyboard::new(&"long ".repeat(30)).draw(&mut c, &f, area, 8);
+    for y in (0..300).chain(300 + KEYBOARD_H..800) {
+        for x in 0..600 {
+            assert_eq!(c.frame.get(x, y as u32), 255, "pixel {x},{y}");
+        }
+    }
+    let dark = (300..300 + KEYBOARD_H as u32).any(|y| (0..600).any(|x| c.frame.get(x, y) < 128));
+    assert!(dark);
+}
