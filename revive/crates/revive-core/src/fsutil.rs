@@ -2,9 +2,11 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::Path;
 
-/// Write `bytes` to `path` atomically: write `path.tmp`, fsync, rename over `path`.
+/// Write `bytes` to `path` atomically: write `<path>.tmp` (suffix appended), fsync, rename over `path`.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let tmp = path.with_extension("tmp");
+    let mut tmp_name = path.as_os_str().to_owned();
+    tmp_name.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp_name);
     let res = (|| {
         let mut f = File::create(&tmp)?;
         f.write_all(bytes)?;
@@ -38,7 +40,19 @@ mod tests {
         let f = d.join("x.toml");
         write_atomic(&f, b"hi").unwrap();
         assert_eq!(fs::read(&f).unwrap(), b"hi");
-        assert!(!f.with_extension("tmp").exists());
+        assert!(!d.join("x.toml.tmp").exists());
+        fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn atomic_tmp_appends_suffix() {
+        let d = std::env::temp_dir().join(format!("revive-fs-sfx-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("x.tmp"), b"keep").unwrap();
+        write_atomic(&d.join("x.ics"), b"data").unwrap();
+        assert_eq!(fs::read(d.join("x.tmp")).unwrap(), b"keep");
+        assert!(!d.join("x.ics.tmp").exists());
+        assert_eq!(fs::read(d.join("x.ics")).unwrap(), b"data");
         fs::remove_dir_all(&d).ok();
     }
 }

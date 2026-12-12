@@ -32,6 +32,9 @@ impl Paths {
     pub fn apps_dir(&self) -> PathBuf { self.us.join("apps") }
     pub fn log_file(&self) -> PathBuf { self.us.join("logs").join("session.log") }
     pub fn tz_file(&self) -> PathBuf { self.us.join("TZ") }
+    pub fn data_dir(&self) -> PathBuf { self.us.join("data") }
+    pub fn calendar_file(&self) -> PathBuf { self.data_dir().join("calendar.ics") }
+    pub fn tasks_file(&self) -> PathBuf { self.data_dir().join("tasks.ics") }
 
     /// `/mnt/us/DONT_START_FRAMEWORK`, or `$REVIVE_ROOT/DONT_START_FRAMEWORK` when overridden.
     pub fn dont_start_framework(&self) -> PathBuf {
@@ -66,5 +69,13 @@ mod tests {
         assert_eq!(p.log_file(), PathBuf::from("/mnt/us/revive/logs/session.log"));
         assert_eq!(p.tz_file(), PathBuf::from("/mnt/us/revive/TZ"));
         assert_eq!(p.dont_start_framework(), PathBuf::from("/mnt/us/DONT_START_FRAMEWORK"));
+    }
+
+    #[test]
+    fn data_paths() {
+        let p = Paths::from_root(Some(Path::new("/tmp/x")));
+        assert_eq!(p.data_dir(), PathBuf::from("/tmp/x/us/data"));
+        assert_eq!(p.calendar_file(), PathBuf::from("/tmp/x/us/data/calendar.ics"));
+        assert_eq!(p.tasks_file(), PathBuf::from("/tmp/x/us/data/tasks.ics"));
     }
 }
