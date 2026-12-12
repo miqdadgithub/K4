@@ -75,7 +75,7 @@ fn read_tab_with_koreader_launches_it() {
 
 #[test]
 fn today_renders_with_unset_clock() {
-    let mut t = TodayApp::new();
+    let mut t = TodayApp::new(agenda());
     let f = Fonts::embedded();
     let mut c = Canvas::new(600, 800);
     let s = Settings::default();

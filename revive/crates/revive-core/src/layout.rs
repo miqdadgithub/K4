@@ -39,6 +39,8 @@ pub trait HomeLayout {
 /// not take focus, Select is passed to the app as `Tap(Select)` (Read launches KOReader).
 /// `Hold(Select)` is always passed to the current app, focused or not, so More's
 /// "Hold Select to return to the Amazon UI" works straight from the tab bar.
+/// An app answering `AppAction::SwitchTab(n)` loses focus and tab `n` is shown, counted
+/// as a tab switch (the layout answers `Redraw`).
 #[derive(Default)]
 pub struct TodayTabsLayout {
     focused: bool,
@@ -87,6 +89,17 @@ impl HomeLayout for TodayTabsLayout {
     }
 
     fn on_gesture(&mut self, g: Gesture, apps: &mut [Box<dyn App>], selected_tab: &mut usize) -> AppAction {
+        match self.route(g, apps, selected_tab) {
+            // An app asked for another tab ("+N more" on Home); one that does not exist is ignored.
+            AppAction::SwitchTab(to) if to < apps.len() => self.switch(apps, selected_tab, to),
+            AppAction::SwitchTab(_) => AppAction::None,
+            a => a,
+        }
+    }
+}
+
+impl TodayTabsLayout {
+    fn route(&mut self, g: Gesture, apps: &mut [Box<dyn App>], selected_tab: &mut usize) -> AppAction {
         let n = apps.len();
         if n == 0 {
             return AppAction::None;
@@ -224,6 +237,24 @@ mod tests {
         l.on_gesture(Gesture::Tap(Key::Back), &mut apps, &mut sel); assert!(!l.focused());
         let n = log.borrow().len();
         l.on_gesture(Gesture::Tap(Key::Left), &mut apps, &mut sel); assert_eq!(sel, 3); assert_eq!(log.borrow().len(), n);
+    }
+    /// Like the Today card's "+N more" row: Select asks for the Calendar tab.
+    fn switch_to_calendar(g: Gesture) -> AppAction {
+        match g {
+            Gesture::Tap(Key::Select) => AppAction::SwitchTab(2),
+            Gesture::Tap(Key::Down) => AppAction::SwitchTab(99),
+            _ => AppAction::None,
+        }
+    }
+    #[test] fn switch_tab_unfocuses_and_switches() {
+        let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new(); let mut sel = 0;
+        apps[0] = Box::new(Probe { id: "home".into(), focusable: true, log: log.clone(), reply: switch_to_calendar });
+        l.on_gesture(Gesture::Tap(Key::Down), &mut apps, &mut sel); assert!(l.focused());
+        // A tab that does not exist is ignored.
+        assert_eq!(l.on_gesture(Gesture::Tap(Key::Down), &mut apps, &mut sel), AppAction::None);
+        assert_eq!((sel, l.focused()), (0, true));
+        assert_eq!(l.on_gesture(Gesture::Tap(Key::Select), &mut apps, &mut sel), AppAction::Redraw);
+        assert_eq!(sel, 2); assert!(!l.focused());
     }
     #[test] fn empty_app_list_does_not_panic() {
         let mut apps: Vec<Box<dyn App>> = Vec::new(); let mut l = TodayTabsLayout::new(); let mut sel = 0;

@@ -69,6 +69,8 @@ pub enum AppAction {
     /// that never brings on the periodic full-screen flash.
     RedrawQuiet,
     Handoff(Handoff),
+    /// Show tab `n` (the layout leaves the app's content and switches, like Left/Right).
+    SwitchTab(usize),
 }
 
 pub struct RenderCx<'a> {

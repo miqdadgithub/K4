@@ -1,5 +1,5 @@
 //! Host-only tool: renders a screen to a PNG so layouts can be checked without a Kindle.
-//! Usage: revive-preview --screen <topbar|tabbar|today|keyboard|list|tasks|task-edit|calendar|event-edit> --out <file.png>
+//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|keyboard|list|tasks|task-edit|calendar|event-edit> --out <file.png>
 use ink_ui::{draw_tab_bar, Keyboard, KEYBOARD_H, draw_header, ListRow, ListView, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
 use k4_platform::{DeviceStatus, WifiState};
 use k4_platform::Key;
@@ -111,6 +111,34 @@ fn calendar_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
     Ok(shell.canvas)
 }
 
+/// Today (Sun 6 Dec): all-day "Holiday", "Standup" at 09:00, "Taxes" overdue, "Milk" due.
+fn sample_today(agenda: &SharedAgenda) -> Result<(), String> {
+    let day = |d| Date::new(2026, 12, d).ok_or("bad sample date");
+    let time = |h, m| Time::new(h, m).ok_or("bad sample time");
+    let mut a = agenda.borrow_mut();
+    let err = |e: std::io::Error| format!("cannot write sample data: {e}");
+    a.calendar.add(Event { uid: String::new(), summary: "Holiday".into(), date: day(6)?, time: None, rule: None, exdates: Vec::new() }).map_err(err)?;
+    let standup = Some((time(9, 0)?, time(9, 15)?));
+    a.calendar.add(Event { uid: String::new(), summary: "Standup".into(), date: day(6)?, time: standup, rule: None, exdates: Vec::new() }).map_err(err)?;
+    for (summary, due) in [("Taxes", day(1)?), ("Milk", day(6)?)] {
+        a.tasks.add(Task { uid: String::new(), summary: summary.into(), due: Some(due), done: false, completed_stamp: None }).map_err(err)?;
+    }
+    Ok(())
+}
+
+/// The home shell on the Home tab, with or without the sample data.
+fn today_shell(f: Fonts, with_data: bool) -> Result<Canvas, String> {
+    let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
+    let root = SampleRoot::new();
+    let agenda = root.agenda();
+    if with_data {
+        sample_today(&agenda)?;
+    }
+    let mut shell = Shell::new(f, Settings::default(), &[], NOW, status, agenda);
+    shell.render();
+    Ok(shell.canvas)
+}
+
 fn render(screen: &str) -> Result<Canvas, String> {
     let f = Fonts::embedded();
     let mut c = Canvas::new(SCREEN_W as u32, SCREEN_H as u32);
@@ -133,14 +161,10 @@ fn render(screen: &str) -> Result<Canvas, String> {
                 .collect();
             draw_tab_bar(&mut c, &f, &tabs, 0, DARKNESS);
         }
-        "today" => {
-            // The real home shell, at a fixed moment, with no data.
-            let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
-            let root = SampleRoot::new();
-            let mut shell = Shell::new(f, Settings::default(), &[], NOW, status, root.agenda());
-            shell.render();
-            return Ok(shell.canvas);
-        }
+        // The real home shell, at a fixed moment, with sample events and tasks.
+        "today" => return today_shell(f, true),
+        // The same with no data: "Nothing planned today".
+        "today-empty" => return today_shell(f, false),
         "keyboard" => {
             let area = k4_platform::Rect { x: 0, y: 44 + 30, w: SCREEN_W, h: KEYBOARD_H };
             Keyboard::new("Dentist").draw(&mut c, &f, area, DARKNESS);
@@ -171,7 +195,7 @@ fn render(screen: &str) -> Result<Canvas, String> {
         }
         other => {
             return Err(format!(
-                "unknown screen '{other}' (expected topbar, tabbar, today, keyboard, list, tasks, task-edit, calendar or event-edit)"
+                "unknown screen '{other}' (expected topbar, tabbar, today, today-empty, keyboard, list, tasks, task-edit, calendar or event-edit)"
             ))
         }
     }
@@ -194,7 +218,7 @@ fn main() -> ExitCode {
         i += 2;
     }
     let (Some(screen), Some(out)) = (screen, out) else {
-        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|keyboard|list|tasks|task-edit|calendar|event-edit> --out <file.png>");
+        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|keyboard|list|tasks|task-edit|calendar|event-edit> --out <file.png>");
         return ExitCode::from(2);
     };
     match render(&screen) {
