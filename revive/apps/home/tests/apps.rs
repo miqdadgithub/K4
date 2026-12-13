@@ -1,10 +1,10 @@
 use ink_ui::{Canvas, Fonts};
-use k4_platform::{DeviceStatus, Display, GrayFrame, Key, Rect, Refresh, WifiState};
+use k4_platform::{DeviceStatus, Display, GrayFrame, Key, Rect, Refresh, UpdateMode, WifiState};
 use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, LocalTime, Paths, Placement, RenderCx, Settings};
 use revive_home::agenda::{Agenda, SharedAgenda};
 use revive_home::more::MoreApp;
 use revive_home::read::ReadApp;
-use revive_home::shell::{diff_rect, Presenter, Shell, TAB_BAR_STRIP};
+use revive_home::shell::{diff_rect, Presenter, Shell, CLEAR_SETTLE, TAB_BAR_STRIP};
 use revive_home::today::TodayApp;
 use std::path::PathBuf;
 
@@ -210,26 +210,36 @@ fn tab_switch_flashes_only_the_tab_bar_and_eighth_is_full_screen() {
 }
 
 #[derive(Debug, PartialEq, Clone)]
-enum Ev { Override(bool), Show(Rect, Refresh) }
+enum Ev { Mode(UpdateMode), Show(Rect, Refresh), Wait(std::time::Duration) }
 struct RecDisplay(std::rc::Rc<std::cell::RefCell<Vec<Ev>>>);
 impl Display for RecDisplay {
     fn size(&self) -> (u32, u32) { (600, 800) }
     fn present(&mut self, _f: &GrayFrame, rect: Rect, mode: Refresh) -> std::io::Result<()> { self.0.borrow_mut().push(Ev::Show(rect, mode)); Ok(()) }
 }
 
+/// The clearing sequence: GC flash of `rect`, wait for the driver, back to GU.
+fn clear(rect: Rect) -> Vec<Ev> {
+    vec![Ev::Mode(UpdateMode::GrayClear), Ev::Show(rect, Refresh::Full), Ev::Wait(CLEAR_SETTLE), Ev::Mode(UpdateMode::GrayNoFlash)]
+}
+
 #[test]
-fn full_refreshes_clear_with_override_off_and_others_keep_it_on() {
+fn clearing_refreshes_flash_gc_then_return_to_gray_no_flash() {
     use std::{cell::RefCell, rc::Rc};
+    assert_eq!(CLEAR_SETTLE, std::time::Duration::from_millis(400));
     let log = Rc::new(RefCell::new(Vec::new()));
-    let sink = log.clone();
+    let (modes, waits) = (log.clone(), log.clone());
     let mut d = RecDisplay(log.clone());
-    let mut p = Presenter::with_override(8, Box::new(move |on| sink.borrow_mut().push(Ev::Override(on))));
+    let mut p = Presenter::with_modes(
+        8,
+        Box::new(move |m| modes.borrow_mut().push(Ev::Mode(m))),
+        Box::new(move |t| waits.borrow_mut().push(Ev::Wait(t))),
+    );
     let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status(), agenda());
     let full = Rect { x: 0, y: 0, w: 600, h: 800 };
     shell.render();
     p.present(&mut d, &shell.canvas.frame, true).unwrap();
-    // Start-up: real clear with the override off, then on for the session.
-    assert_eq!(log.borrow().clone(), vec![Ev::Override(false), Ev::Show(full, Refresh::Full), Ev::Override(true)]);
+    // Start-up: a real GC clear of the whole screen, then GU for the session.
+    assert_eq!(log.borrow().clone(), clear(full));
     for i in 1..=8 {
         log.borrow_mut().clear();
         let prev = shell.canvas.frame.clone();
@@ -238,18 +248,41 @@ fn full_refreshes_clear_with_override_off_and_others_keep_it_on() {
         let diff = diff_rect(&prev, &shell.canvas.frame).unwrap();
         p.present_tab_switch(&mut d, &shell.canvas.frame).unwrap();
         let want = if i < 8 {
-            vec![Ev::Show(diff, Refresh::Partial), Ev::Show(TAB_BAR_STRIP, Refresh::Full)]
+            // Partial without any mode write, then a GC flash of only the tab-bar strip.
+            let mut v = vec![Ev::Show(diff, Refresh::Partial)];
+            v.extend(clear(TAB_BAR_STRIP));
+            v
         } else {
-            vec![Ev::Override(false), Ev::Show(full, Refresh::Full), Ev::Override(true)]
+            clear(full)
         };
         assert_eq!(log.borrow().clone(), want, "update {i}");
     }
-    // Quiet (clock) updates never toggle.
+    // Counted partials and quiet (clock) updates never write the mode.
     log.borrow_mut().clear();
+    shell.on_gesture(Gesture::Tap(Key::Down));
+    shell.render();
+    p.present(&mut d, &shell.canvas.frame, false).unwrap();
     shell.now = LocalTime { minute: 33, ..SUNDAY };
     shell.render();
     p.present_quiet(&mut d, &shell.canvas.frame).unwrap();
-    assert!(matches!(log.borrow().as_slice(), [Ev::Show(_, Refresh::Partial)]));
+    assert!(log.borrow().iter().all(|e| matches!(e, Ev::Show(_, Refresh::Partial))), "{:?}", log.borrow());
+    assert!(!log.borrow().is_empty());
+    // An explicit full is a clear too.
+    log.borrow_mut().clear();
+    p.present(&mut d, &shell.canvas.frame, true).unwrap();
+    assert_eq!(log.borrow().clone(), clear(full));
+}
+
+#[test]
+fn exit_restores_override_0_and_skip_1() {
+    let dir = std::env::temp_dir().join(format!("revive-home-restore-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("override_upd_mode"), "2").unwrap();
+    std::fs::write(dir.join("skip_buffers_equal"), "0").unwrap();
+    k4_platform::restore_driver_defaults_at(&dir).unwrap();
+    assert_eq!(std::fs::read_to_string(dir.join("override_upd_mode")).unwrap(), "0");
+    assert_eq!(std::fs::read_to_string(dir.join("skip_buffers_equal")).unwrap(), "1");
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]

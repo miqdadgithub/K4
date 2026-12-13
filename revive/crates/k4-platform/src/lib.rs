@@ -7,7 +7,11 @@ pub mod keys;
 pub mod lipc;
 pub mod status;
 
-pub use einkfb::{set_update_override, set_update_override_at, to_device_byte, Display, EinkFb, Refresh, UPDATE_OVERRIDE_PATH};
+pub use einkfb::{
+    restore_driver_defaults_at, set_skip_buffers_equal, set_skip_buffers_equal_at, set_update_mode, set_update_mode_at,
+    set_update_override, set_update_override_at, to_device_byte, Display, EinkFb, Refresh, UpdateMode, SKIP_BUFFERS_EQUAL_PATH,
+    UPDATE_OVERRIDE_PATH,
+};
 pub use frame::GrayFrame;
 pub use geom::Rect;
 pub use input::{key_bit_set, parse_input_event, InputReader, KeyAction, KeyEvent};

@@ -1,4 +1,7 @@
-use k4_platform::{read_status, set_update_override, Display, EinkFb, GrayFrame, InputReader, Rect, Refresh, UPDATE_OVERRIDE_PATH};
+use k4_platform::{
+    read_status, restore_driver_defaults_at, set_skip_buffers_equal, set_update_mode, Display, EinkFb, GrayFrame, InputReader, Rect,
+    Refresh, UpdateMode, SKIP_BUFFERS_EQUAL_PATH, UPDATE_OVERRIDE_PATH,
+};
 use revive_core::{load_settings, local_now, scan_apps, write_handoff, AppAction, GestureTracker, Paths};
 use revive_home::agenda::Agenda;
 use revive_home::shell::{Presenter, Shell, Update};
@@ -11,21 +14,23 @@ extern "C" fn on_signal(_sig: libc::c_int) {
     STOP.store(true, Ordering::SeqCst);
 }
 
-/// Writes the driver's partial-update override; failures are logged only (host runs have
-/// no sysfs).
-fn write_override(on: bool) {
-    if let Err(e) = set_update_override(on) {
-        eprintln!("home: cannot write {} to {UPDATE_OVERRIDE_PATH}: {e}", on as u8);
+/// Writes the driver's update mode; failures are logged only (host runs have no sysfs).
+fn write_mode(mode: UpdateMode) {
+    if let Err(e) = set_update_mode(mode) {
+        eprintln!("home: cannot write {} to {UPDATE_OVERRIDE_PATH}: {e}", mode as u8);
     }
 }
 
-/// Resets the override to 0 when dropped: on every return from `run` (normal exit,
-/// hand-off, SIGTERM/SIGINT, I/O error). The Presenter turns it on after the first
-/// (clearing) frame.
-struct RestoreOverride;
-impl Drop for RestoreOverride {
+/// Puts the e-ink driver back the way the stock UI expects it (`override_upd_mode` = 0,
+/// `skip_buffers_equal` = 1) when dropped: on every return from `run` (normal exit,
+/// hand-off, SIGTERM/SIGINT, I/O error).
+struct RestoreDriver;
+impl Drop for RestoreDriver {
     fn drop(&mut self) {
-        write_override(false);
+        let dir = std::path::Path::new(UPDATE_OVERRIDE_PATH).parent().unwrap_or(std::path::Path::new("/"));
+        if let Err(e) = restore_driver_defaults_at(dir) {
+            eprintln!("home: cannot restore e-ink driver defaults in {}: {e}", dir.display());
+        }
     }
 }
 
@@ -68,8 +73,14 @@ fn run() -> std::io::Result<()> {
         libc::signal(libc::SIGINT, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t);
     }
 
-    let _restore = RestoreOverride;
-    let mut presenter = Presenter::with_override(full_every, Box::new(write_override));
+    let _restore = RestoreDriver;
+    // Home's normal driver state: never skip "unchanged" buffers, GC16 partials without a
+    // flash. The first (clearing) frame below writes GrayClear and then GrayNoFlash.
+    if let Err(e) = set_skip_buffers_equal(false) {
+        eprintln!("home: cannot write 0 to {SKIP_BUFFERS_EQUAL_PATH}: {e}");
+    }
+    write_mode(UpdateMode::GrayNoFlash);
+    let mut presenter = Presenter::with_modes(full_every, Box::new(write_mode), Box::new(std::thread::sleep));
     let t = Instant::now();
     shell.render();
     timing.mark("first render", t);
