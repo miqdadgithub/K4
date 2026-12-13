@@ -1,10 +1,11 @@
 //! The home screen as a whole: the five tabs, the layout, and getting frames onto the
 //! e-ink panel with as little refreshing as possible.
 use ink_ui::{draw_card, Canvas, Fonts, TextStyle, Weight, RefreshPolicy, SCREEN_H, SCREEN_W, TAB_BAR_H};
-use k4_platform::{DeviceStatus, Display, GrayFrame, Rect, Refresh};
+use k4_platform::{DeviceStatus, Display, GrayFrame, Rect, Refresh, UpdateMode};
 use revive_core::layout::CONTENT;
 use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, HomeLayout, LocalTime, Placement, RenderCx, Settings, TodayTabsLayout};
 use std::io;
+use std::time::Duration;
 
 use crate::agenda::SharedAgenda;
 use crate::more::MoreApp;
@@ -181,31 +182,46 @@ pub fn diff_rect(a: &GrayFrame, b: &GrayFrame) -> Option<Rect> {
 /// The bottom tab bar strip, flashed after a tab switch to clear the old highlight's ghost.
 pub const TAB_BAR_STRIP: Rect = Rect { x: 0, y: SCREEN_H - TAB_BAR_H, w: SCREEN_W, h: TAB_BAR_H };
 
+/// How long a clearing (GC) update is given to finish before the update mode goes back to
+/// GrayNoFlash: the driver may still be processing it after the ioctl returns.
+pub const CLEAR_SETTLE: Duration = Duration::from_millis(400);
+
 /// Sends frames to the panel: the first frame and forced updates as a full-screen full
 /// refresh; otherwise only the changed rectangle as a partial refresh, except that every
 /// `full_every`-th update (via `RefreshPolicy`) becomes a full-screen full refresh.
 ///
-/// Every full-screen Full refresh is a real clearing refresh: the driver's partial-update
-/// override is switched off for it and back on afterwards (with the override on, a Full
-/// update does not fully clear residue of earlier screens). The first frame therefore
-/// leaves the override on for the rest of the session. The tab-bar strip refresh and all
-/// partials run with the override on and never toggle it.
+/// The driver runs in `UpdateMode::GrayNoFlash` (GC16 partials, no flash). Every clearing
+/// refresh (full screen, or the tab-bar strip after a tab switch) is sent as
+/// `[GrayClear, Full, wait CLEAR_SETTLE, GrayNoFlash]`, so it flashes and wipes the residue
+/// of earlier screens. Partials never write the mode.
 pub struct Presenter {
     last: Option<GrayFrame>,
     policy: RefreshPolicy,
-    set_override: Box<dyn FnMut(bool)>,
+    set_mode: Box<dyn FnMut(UpdateMode)>,
+    wait: Box<dyn FnMut(Duration)>,
 }
 
 impl Presenter {
-    /// A presenter that does not touch the update override (host tools, tests).
+    /// A presenter that does not touch the driver and never sleeps (host tools, tests).
     pub fn new(full_every: u32) -> Self {
-        Self::with_override(full_every, Box::new(|_| {}))
+        Self::with_modes(full_every, Box::new(|_| {}), Box::new(|_| {}))
     }
 
-    /// `set_override(on)` is called as `false` before and `true` after each full-screen
-    /// Full refresh. It should log, not fail, when the sysfs file cannot be written.
-    pub fn with_override(full_every: u32, set_override: Box<dyn FnMut(bool)>) -> Self {
-        Presenter { last: None, policy: RefreshPolicy::new(full_every), set_override }
+    /// `set_mode` writes the driver's update mode (it should log, not fail, when the sysfs
+    /// file cannot be written); `wait` sleeps (injectable so tests do not).
+    pub fn with_modes(full_every: u32, set_mode: Box<dyn FnMut(UpdateMode)>, wait: Box<dyn FnMut(Duration)>) -> Self {
+        Presenter { last: None, policy: RefreshPolicy::new(full_every), set_mode, wait }
+    }
+
+    /// A clearing GC flash of `rect`, then back to GrayNoFlash.
+    fn clear<D: Display>(&mut self, d: &mut D, frame: &GrayFrame, rect: Rect) -> io::Result<()> {
+        (self.set_mode)(UpdateMode::GrayClear);
+        let r = d.present(frame, rect, Refresh::Full);
+        if r.is_ok() {
+            (self.wait)(CLEAR_SETTLE);
+        }
+        (self.set_mode)(UpdateMode::GrayNoFlash);
+        r
     }
 
     /// Returns the refresh used, or `None` if nothing changed.
@@ -219,22 +235,21 @@ impl Presenter {
         let Some(rect) = (if force { Some(screen) } else { changed }) else { return Ok(None) };
         let mode = self.policy.decide(force);
         if mode == Refresh::Full {
-            (self.set_override)(false);
-            let r = self.send(d, frame, screen, mode);
-            (self.set_override)(true);
-            r
+            self.clear(d, frame, screen)?;
+            self.remember(frame);
+            Ok(Some(Refresh::Full))
         } else {
             self.send(d, frame, rect, mode)
         }
     }
 
-    /// A tab switch: the normal `present`, then (if that was partial) a Full refresh of
+    /// A tab switch: the normal `present`, then (if that was partial) a clearing GC flash of
     /// just the tab bar strip so the previous black highlight does not linger. The strip
     /// flash does not count toward, or reset, the periodic full refresh.
     pub fn present_tab_switch<D: Display>(&mut self, d: &mut D, frame: &GrayFrame) -> io::Result<Option<Refresh>> {
         let mode = self.present(d, frame, false)?;
         if mode == Some(Refresh::Partial) {
-            d.present(frame, TAB_BAR_STRIP, Refresh::Full)?;
+            self.clear(d, frame, TAB_BAR_STRIP)?;
         }
         Ok(mode)
     }
@@ -263,10 +278,14 @@ impl Presenter {
 
     fn send<D: Display>(&mut self, d: &mut D, frame: &GrayFrame, rect: Rect, mode: Refresh) -> io::Result<Option<Refresh>> {
         d.present(frame, rect, mode)?;
+        self.remember(frame);
+        Ok(Some(mode))
+    }
+
+    fn remember(&mut self, frame: &GrayFrame) {
         match &mut self.last {
             Some(prev) if prev.pixels.len() == frame.pixels.len() => prev.pixels.copy_from_slice(&frame.pixels),
             _ => self.last = Some(frame.clone()),
         }
-        Ok(Some(mode))
     }
 }

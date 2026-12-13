@@ -34,6 +34,51 @@ pub fn set_update_override_at(path: &std::path::Path, on: bool) -> io::Result<()
     std::fs::write(path, if on { "1" } else { "0" })
 }
 
+/// The lab126 update modes home uses, as written to `override_upd_mode` (the driver
+/// accepts 0..=6: 1 MU, 2 GU, 3 GC, 4 PU, 5 GL, 6 GLF). On the K4 panel MU maps to the
+/// 1-bit DU waveform (faint antialiased text, ghosts), GU and GC to GC16 (proper greys).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateMode {
+    /// 0: the driver's own choice (what the stock UI expects; flashes every update when
+    /// the framework is stopped).
+    Default = 0,
+    /// 2 (GU): grey partial updates without a flash. Home's normal state.
+    GrayNoFlash = 2,
+    /// 3 (GC): grey flashing update that clears residue of earlier screens.
+    GrayClear = 3,
+}
+
+/// Driver switch: 1 = skip updates whose buffer the driver thinks unchanged.
+pub const SKIP_BUFFERS_EQUAL_PATH: &str = "/sys/devices/platform/eink_fb.0/skip_buffers_equal";
+
+/// Writes `mode` to the e-ink driver's `override_upd_mode`.
+pub fn set_update_mode(mode: UpdateMode) -> io::Result<()> {
+    set_update_mode_at(std::path::Path::new(UPDATE_OVERRIDE_PATH), mode)
+}
+
+/// As `set_update_mode`, for a given path (tests).
+pub fn set_update_mode_at(path: &std::path::Path, mode: UpdateMode) -> io::Result<()> {
+    std::fs::write(path, (mode as u8).to_string())
+}
+
+/// Writes "1" (skip) or "0" (never skip) to the driver's `skip_buffers_equal`.
+pub fn set_skip_buffers_equal(skip: bool) -> io::Result<()> {
+    set_skip_buffers_equal_at(std::path::Path::new(SKIP_BUFFERS_EQUAL_PATH), skip)
+}
+
+/// As `set_skip_buffers_equal`, for a given path (tests).
+pub fn set_skip_buffers_equal_at(path: &std::path::Path, skip: bool) -> io::Result<()> {
+    std::fs::write(path, if skip { "1" } else { "0" })
+}
+
+/// Puts the driver in `dir` (the `eink_fb.0` sysfs dir) back the way the stock UI expects
+/// it: `override_upd_mode` = 0, `skip_buffers_equal` = 1. Tries both; returns the first error.
+pub fn restore_driver_defaults_at(dir: &std::path::Path) -> io::Result<()> {
+    let a = set_update_mode_at(&dir.join("override_upd_mode"), UpdateMode::Default);
+    let b = set_skip_buffers_equal_at(&dir.join("skip_buffers_equal"), true);
+    a.and(b)
+}
+
 const FBIOGET_VSCREENINFO: libc::c_ulong = 0x4600;
 const FBIOGET_FSCREENINFO: libc::c_ulong = 0x4602;
 const FBIO_EINK_UPDATE_DISPLAY_AREA: libc::c_ulong = 18141;
@@ -161,6 +206,20 @@ mod tests {
         set_update_override_at(&p, false).unwrap(); assert_eq!(std::fs::read_to_string(&p).unwrap(), "0");
         std::fs::remove_file(&p).ok();
         assert!(set_update_override_at(std::path::Path::new("/nonexistent-dir/x"), true).is_err());
+    }
+    #[test] fn update_mode_and_skip_write_numbers() {
+        let dir = std::env::temp_dir().join(format!("revive-eink-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ov = dir.join("override_upd_mode");
+        let skip = dir.join("skip_buffers_equal");
+        set_update_mode_at(&ov, UpdateMode::GrayNoFlash).unwrap(); assert_eq!(std::fs::read_to_string(&ov).unwrap(), "2");
+        set_update_mode_at(&ov, UpdateMode::GrayClear).unwrap(); assert_eq!(std::fs::read_to_string(&ov).unwrap(), "3");
+        set_skip_buffers_equal_at(&skip, false).unwrap(); assert_eq!(std::fs::read_to_string(&skip).unwrap(), "0");
+        restore_driver_defaults_at(&dir).unwrap();
+        assert_eq!(std::fs::read_to_string(&ov).unwrap(), "0");
+        assert_eq!(std::fs::read_to_string(&skip).unwrap(), "1");
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(restore_driver_defaults_at(std::path::Path::new("/nonexistent-dir")).is_err());
     }
     #[test] fn device_bytes_are_inverted() { assert_eq!(to_device_byte(0), 255); assert_eq!(to_device_byte(255), 0); }
 }
