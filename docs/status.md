@@ -1,65 +1,57 @@
-# Status: what is done, what is broken, what is next
+# Status: what works, what is not tested yet, what is next
 
-Last surveyed: **6 Dec 2026**. Revive v2 rows updated **10 Dec 2026**. First read-only from the USB drive, then over
-**SSH via Wi-Fi** as root. Nothing on the device was changed except two
-approved edits for access (see [connecting.md](connecting.md#what-we-changed-on-the-device)).
+Last updated: **13 Dec 2026**, after Plan 2 (Calendar and Tasks).
 
-## Done and working ✅
+## Works ✅
 
 | Part | Notes |
 |------|-------|
-| Jailbreak + developer keys | Custom packages install through MRInstaller |
-| KUAL 2.7.37 | Launcher works |
-| MRInstaller | Installed USBNetwork successfully (log Jul 27) |
-| USBNetwork 0.57.N | Toggle works when **unplugged**; **SSH over Wi-Fi works** with key login |
-| KOReader v2026.07.1 | Runs; input devices detected correctly |
-| Kindle Companion plugin | Source recovered intact ([doc](kindle-companion.md)) |
-| Sleep-screen collections + GCIDE dictionary | Installed; credits manifest recovered |
-| Revive boot hook | Two clean init scripts (`S94revive-boot`, `S97revive-session`) that use Amazon's own `DONT_START_FRAMEWORK` switch. Recovered into [`rootfs/etc/init.d`](../rootfs/etc/init.d) |
-| Revive v2 foundation (new Rust source in `revive/`) | Today page, top bar, tab bar, keys, partial e-ink refresh without flashing, Return to Amazon UI (hold Select), time zone, supervisor with crash fallback, deploy/enable/disable scripts. Tested on the computer and on the Kindle ([doc](revive.md#revive-v2-new-source-code-10-dec-2026)) |
-| Suspend/resume via powerd | Shown in the Dec 3 logs ([doc](power-experiments.md)) |
+| Boot into Revive | Two small start-up scripts that use the Kindle's own `DONT_START_FRAMEWORK` switch ([`rootfs/etc/init.d`](../rootfs/etc/init.d)). Verified on a Kindle 4 |
+| Ways back to the Amazon UI | More → hold Select (this boot), `tools/disable-revive.sh` (permanent), automatic fallback after repeated crashes. Verified on a Kindle 4 |
+| Today page | Clock, date, greeting, Wi-Fi, battery, TODAY card with today's events and due tasks |
+| Read → KOReader → back | Verified on a Kindle 4 |
+| Calendar | Month view, day agenda, repeating events (daily, weekly on chosen days, monthly, yearly, end date, "this event only") |
+| Tasks | Due dates, overdue marking, tick off, edit, delete |
+| On-screen keyboard | Driven with the 5-way pad |
+| Calendar files | Standard `.ics` in `/mnt/us/revive/data/`; unknown content is kept; saves are atomic with a `.bak` copy; outside changes are reloaded |
+| E-ink | Greyscale updates without flashing (mode 2), clearing refresh at start, after KOReader and every 8th update (mode 3). Dark text without flashing verified on a Kindle 4 ([details](revive.md#e-ink-notes-update-modes)) |
+| Tests on the computer | All crates, including the supervisor and the calendar code |
+| Kindle Companion (KOReader plugin) | Works ([doc](kindle-companion.md)) |
+| SSH over Wi-Fi (USBNetwork) | Recommended way to install and develop ([doc](connecting.md)) |
 
-## Works, but needs attention 🟡
+## Not yet verified on a device 🟡
 
-| Part | Issue |
+| Part | Notes |
 |------|-------|
-| **Revive v2**: boot into Revive | Verified on the author's Kindle (11 Dec): reboot into Revive (about 53 s), Read to KOReader and back, More hold Select to the Amazon UI then reboot back to Revive, and the crash fallback. **Hold Back at boot is not tested on the device.** Revive is currently enabled there; keep the escape routes at hand ([doc](revive.md#if-something-goes-wrong)) |
-| Revive v2: power | Revive does not manage sleep yet, so don't leave it enabled and unattended for long. Planned in the next plans |
-| Revive v2: Calendar, Tasks, Settings | Tabs exist but have no content yet. Weather shows a placeholder |
-| Revive v1 binaries | Kept as a backup in `prebuilt/revive/` (source lost, replaced by v2) |
-| Revive v1 sleep / RTC wake | Every power action was skipped while KOReader was in front (`session.log`). Scheduled wake never tested end-to-end |
-| RTC self-wake | Not proven without USB attached; suspend drain not measured |
-| Weather | v2 shows a placeholder only. `weather_lat`/`weather_lon` settings exist; no network code |
-| "Calendar, tasks and study" | Empty tabs in v2 (Calendar and Tasks come next) |
-| SSH over Wi-Fi when asleep | The stock firmware turns Wi-Fi off when the Kindle sleeps, so the SSH session drops. Revive or a keep-awake setting must handle this during development |
+| Plan 2 walk-through on the Kindle | Adding, editing and ticking events and tasks with the 5-way pad. Covered by tests on the computer; the full walk-through on a device is still to do |
+| Hold Back at boot | Should give the Amazon UI for that boot. Logic covered by tests only |
+| Sleep and wake | Revive does not manage sleep yet (Plan 3). **Do not leave Revive enabled and unattended for long** |
+| RTC self-wake | Resume after a timer works through `powerd`, but a timer wake alone (no USB attached) has not been proven, and the drain while asleep is not measured ([doc](power-experiments.md)) |
+| Weather | Placeholder only (Plan 3) |
 
-## Bugs 🔴
+## Known issues 🔴
 
-| # | Bug | Evidence | Priority |
-|---|-----|----------|----------|
-| 1 | **USBNet over the cable carries no traffic.** The Kindle has `usb0` up at `192.168.15.244`, but nothing crosses the cable (ECM: no carrier; RNDIS: transmit timeouts and receive errors) | Computer kernel log; `ifconfig usb0` shows 0 packets | Low. Wi-Fi SSH replaces it for development, and the final system won't need it |
-| 2 | Enumeration sometimes fails right after a mode switch (`error -71`) | Computer kernel log | Low. Replug after about 10 s |
-| 3 | The FAT user partition was not cleanly unmounted | `FAT-fs: Volume was not properly unmounted` | Run `fsck.vfat -n`, repair if needed |
-| 4 | Leftover disabled packages in `mrpackages/` | `*.before-repair-20261113-030912.disabled` | Cleanup |
-| 5 | KUAL USBNetwork menu hides most options on K4 | Menu conditions use `-g` (grep), which fails on firmware 4 (noted in `menu.json` itself) | Edit `usbnet/etc/config` directly |
-| 6 | With the Amazon framework stopped, the e-ink driver flashes the whole screen on every update (`override_upd_mode = 0`) | Seen on the device. **Worked around in v2:** `home` sets it to 1 while running ([details](revive.md#e-ink-finding-flashing-on-every-update)) | Fixed in v2 |
-| 7 | A Revive program that hangs (without crashing) is not detected, so the Amazon UI is not started | Found in review | Low. Hard reset while holding Back |
-
-## Answered by the SSH survey ✔️
-
-- Firmware **4.1.4**; hardware details in [architecture.md](architecture.md)
-- Boot hook: `/etc/init.d/revive-boot` + `revive-session`; the flag is `/mnt/us/DONT_START_FRAMEWORK`
-- On 6 Dec `/var/local/revive` did not exist, so Revive would have used built-in defaults. `tools/enable-revive.sh` creates it
-- Amazon files are unmodified; only five files were added to the root filesystem (`usbnet`, `usbnet-preinit`, `revive-boot`, `revive-session` and the usbNetwork command symlink)
+| # | Issue | Priority |
+|---|-------|----------|
+| 1 | If the TODAY card becomes empty at midnight while it has the focus, the next Down or Select press is ignored | Low. Press again |
+| 2 | A Revive program that hangs (without crashing) is not detected, so the Amazon UI is not started | Low. Restart while holding Back, or disable over SSH |
+| 3 | USB-cable networking carries no traffic (`usb0` is up but no packets cross the cable) | Low. SSH over Wi-Fi replaces it ([doc](connecting.md#known-problem-usb-cable-networking)) |
+| 4 | USB enumeration sometimes fails right after switching USB modes (`error -71`) | Low. Replug after about 10 s |
+| 5 | The KUAL USBNetwork menu hides most options on the Kindle 4 (its menu conditions fail on firmware 4) | Edit `usbnet/etc/config` directly |
+| 6 | The stock firmware turns Wi-Fi off when the Kindle sleeps, so SSH sessions drop | Wake the Kindle, or keep it awake while you work |
 
 ## Roadmap
 
 ```mermaid
 flowchart LR
-    A["1. Understand ✅"] --> B["2. Access ✅<br/>SSH over Wi-Fi"]
-    B --> C["3. Revive as source ✅<br/>new Rust workspace in this repo"]
-    C --> D["4. Boot into Revive ✅<br/>reboot, crash fallback tested"]
-    D --> E["5. Platform<br/>display, fonts, refresh, power"]
-    E --> F["6. Apps / plugins"]
-    F --> G["7. Installer + release"]
+    P1["Plan 1 ✅<br/>foundation, boot,<br/>ways back"] --> P2["Plan 2 ✅<br/>Calendar, Tasks,<br/>keyboard, .ics"]
+    P2 --> P3["Plan 3<br/>sleep, sleep screen,<br/>weather, clock sync"]
+    P3 --> P4["Plan 4<br/>Books list, Settings,<br/>plugins, installer"]
 ```
+
+- **Plan 3, power:** sleep and wake, a sleep screen, weather, setting the
+  clock from the network. Until this is done, don't leave Revive enabled
+  unattended.
+- **Plan 4:** the Read tab shows a list of your books and opens the chosen one
+  in KOReader; a Settings screen; plugins in the More tab; a one-step
+  MRInstaller package for other Kindle 4 owners.

@@ -1,7 +1,8 @@
-# Power and wake experiments (3 Dec 2026)
+# Power and wake experiments
 
-Raw logs: [`evidence/logs/powertest.log`](../evidence/logs/powertest.log),
-[`evidence/logs/waketest.log`](../evidence/logs/waketest.log).
+These results come from two small logging scripts run on a Kindle 4 (the raw
+logs are not published, because they also contain output from the original
+system's services).
 
 These tests checked whether the Kindle 4 can **sleep properly and wake itself up
 on a timer**. A home screen needs that to refresh things like the clock and
@@ -31,7 +32,7 @@ stateDiagram-v2
 | Active, Wi-Fi connected, 800 MHz | Battery current between −5 and −16 mA (97 %, about 4.14 V) |
 | Screensaver → suspend | Worked. powerd went `screenSaver → readyToSuspend → suspended` in about 100 s, and Wi-Fi dropped `CONNECTED → READY → NA` before suspend |
 | `rtcWakeup=120` set at screensaver | The device resumed after a 222 s gap, but the charger was attached at that moment (`chg=1`). That test can't tell an RTC wake from a USB wake |
-| `RTC_ARMED_180` during readyToSuspend | Suspended at 18:23:13, resumed at 18:24:10 (`powerd: System resumed`) and went back to `screenSaver`. Resuming works; the exact wake source was not logged |
+| `RTC_ARMED_180` during readyToSuspend | Suspended, then resumed about a minute later (`System resumed`) and went back to `screenSaver`. Resuming works; the exact wake source was not logged |
 | Current while suspended | Not measured (`susp_mA=0`, because you can't read it while asleep) |
 
 ## Conclusions so far

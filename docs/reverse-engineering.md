@@ -1,7 +1,12 @@
 # How this was investigated (reproducible)
 
-All work was **read-only**. The Kindle was mounted as a USB drive and copied
-to the computer. The books folder was not copied.
+The first version of Revive (v1) was written for this Kindle, but its source
+code was lost; only the two compiled programs (`home` and `revive-session`)
+were left on the device. This page shows how they were studied, so that v2
+could keep their behaviour. All work was **read-only**.
+
+The v1 programs are **not** included in this repository; v2 replaces them.
+In the commands below, `v1/` stands for a folder with your own copy of them.
 
 ## Tools
 
@@ -22,16 +27,16 @@ npx rea doctor                                             # ghidra: available: 
 
 ```bash
 # What is it? (Rust? dependency metadata? debug info left behind?)
-npx rea inspect-rust-binary prebuilt/revive/home
-npx rea audit-release-exposure prebuilt/revive/home
+npx rea inspect-rust-binary v1/home
+npx rea audit-release-exposure v1/home
 
 # Decompile everything to C-like pseudocode (one file per function)
-npx rea decompile-all prebuilt/revive/revive-session --output decomp-revive-session --provider ghidra
-npx rea decompile-all prebuilt/revive/home           --output decomp-home           --provider ghidra
+npx rea decompile-all v1/revive-session --output decomp-revive-session --provider ghidra
+npx rea decompile-all v1/home           --output decomp-home           --provider ghidra
 
 # Find where a string is used, then read that function
-npx rea search prebuilt/revive/revive-session --pattern DONT_START --provider ghidra
-npx rea xrefs  prebuilt/revive/revive-session 0x18afa --provider ghidra   # → 0x3566c, in FUN_00035634
+npx rea search v1/revive-session --pattern DONT_START --provider ghidra
+npx rea xrefs  v1/revive-session 0x18afa --provider ghidra   # → 0x3566c, in FUN_00035634
 ```
 
 ## Key functions found
