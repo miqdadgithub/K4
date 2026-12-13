@@ -56,7 +56,7 @@ switches the computer to RNDIS (it needs sudo).
 
 ## SSH over Wi-Fi (recommended for development)
 
-This is how we work with the device now.
+This is the easiest way to work with the Kindle during development.
 
 1. **Enable Wi-Fi SSH.** The KUAL menu item *Allow SSH over WiFi* does not show
    up on the K4 (the menu's `-g` conditions fail on firmware 4), so set it in the
@@ -89,13 +89,13 @@ This is how we work with the device now.
 The stock firmware turns Wi-Fi off when the Kindle goes to sleep. Press a button
 to wake it, or keep it awake while you work.
 
-## What we changed on the device
+## What this changes on the device
 
-Both changes were made on 6 Dec 2026, for access only:
+Setting up SSH over Wi-Fi changes two files on the user drive, nothing else:
 
 | File | Change |
 |------|--------|
-| `/mnt/us/usbnet/etc/authorized_keys` | Added one public key (`k4-omarchy`) |
+| `/mnt/us/usbnet/etc/authorized_keys` | One line added: your public key |
 | `/mnt/us/usbnet/etc/config` | `K3_WIFI="false"` → `"true"` |
 
 ## Known problem: USB cable networking

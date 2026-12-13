@@ -1,7 +1,6 @@
-# System architecture: the K4 as it is today
+# System architecture: the Kindle 4 and Revive
 
-Device: **Kindle 4 Non-Touch, silver (2011)**, board "Amazon.com MX50 YOSHI",
-board id `0x0E`, serial prefix `B00E`. Confirmed over SSH:
+Device: **Kindle 4 Non-Touch (2011)**, board "MX50 YOSHI". Read from the device over SSH:
 
 | | |
 |---|---|
@@ -24,15 +23,15 @@ flowchart TB
         ART["Sleep-screen collections<br/>+ GCIDE dictionary"]
     end
     subgraph L4["Community apps"]
-        KO["KOReader v2026.07.1"]
-        KUAL["KUAL 2.7.37 launcher"]
-        USBN["USBNetwork 0.57.N<br/>(dropbear SSH, busybox tools)"]
-        MRI["MRInstaller (MRPI r19303)"]
+        KO["KOReader"]
+        KUAL["KUAL launcher"]
+        USBN["USBNetwork<br/>(dropbear SSH, busybox tools)"]
+        MRI["MRInstaller"]
     end
     subgraph L3["Jailbreak"]
-        JB["Developer keys (packages signed with pubdevkey01)<br/>+ MKK 20141129 kindlet keystore"]
+        JB["Jailbreak (installed with community tools,<br/>see the MobileRead forums)"]
     end
-    subgraph L2["Amazon firmware 4.1.4, stock, unchanged"]
+    subgraph L2["Original firmware 4.1.4, unchanged"]
         FW["Java framework (cvm) · booklets"]
         LAB["lab126 services:<br/>powerd · wifid · volumd · lipc bus"]
     end
@@ -51,7 +50,7 @@ flowchart TB
     L4 --> L3 --> L2 --> L1 --> HW
 ```
 
-The **kernel and Amazon firmware are unchanged**. Everything we added lives
+The **kernel and the original firmware are unchanged**. Everything Revive adds lives
 on the user partition (`/mnt/us`, the USB drive), except a few small pieces on
 the root filesystem:
 
@@ -61,14 +60,14 @@ the root filesystem:
 | `/mnt/us/usbnet/` | USBNetwork: binaries, `etc/config`, the `auto` flag (start SSH at boot) |
 | `/mnt/us/koreader/` | KOReader plus the `kindlecompanion.koplugin` plugin |
 | `/mnt/us/KindleCompanion/` | Wallpaper collections (with a credits list) |
-| `/mnt/us/revive/` | Revive binaries, logs, `TZ` |
+| `/mnt/us/revive/` | Revive programs (`bin/`), logs, `TZ`, calendar and task files (`data/`) |
 | `/var/local/revive/` (rootfs) | Revive `settings.toml`, enable flag |
 | `/etc/init.d/usbnet`, `usbnet-preinit` (rootfs) | USBNetwork boot scripts (rc5 `S62`, `S82`) |
 | `/etc/init.d/revive-boot`, `revive-session` (rootfs) | Revive boot hook (rc5 `S94`, `S97`), source in [`rootfs/etc/init.d`](../rootfs/etc/init.d) |
 
-## Boot sequence today
+## Boot sequence
 
-Runlevel 5 order (`/etc/rc5.d`), with our additions in **bold**:
+Runlevel 5 order (`/etc/rc5.d`), with the additions from USBNetwork and Revive in **bold**:
 
 S30network → S60dbus → **S62usbnet-preinit** → S66powerd → S70wifid → S80volumd → S81usbnetd → **S82usbnet** → S90lipc-daemon → **S94revive-boot** → S95framework → S96boot_finished → **S97revive-session** → S98governor
 
@@ -96,8 +95,8 @@ sequenceDiagram
     end
 ```
 
-**Today Revive is disabled.** There is no enable flag and no `DONT_START_FRAMEWORK`,
-so the Amazon UI starts.
+When Revive is not enabled there is no `ENABLED` flag and no `DONT_START_FRAMEWORK`,
+so the Amazon UI starts as usual.
 
 ## Data and control paths
 
@@ -112,14 +111,10 @@ so the Amazon UI starts.
   events. `wifid` provides `cmState` and `signalStrength`.
 - **Computer link**: USBMS drive or USBNet + SSH. See [connecting.md](connecting.md).
 
-## History (from file dates and logs)
+## How this project started
 
-| Date (2026) | Event |
-|-------------|-------|
-| May 10 | First work on the device: old Amazon books moved to trash, update attempt (`update.bin.tmp.partial`) |
-| Jul 6 | KUAL installed; KOReader v2026.07.1 first run |
-| Jul 27 | USBNetwork 0.57.N installed through MRInstaller; SSH key `kindle-k4` added |
-| Nov 13 | Kindle Companion plugin and wallpapers; `mrpackages` repaired |
-| Dec 3 | Power and wake experiments ([power-experiments.md](power-experiments.md)) |
-| Dec 4 | Revive built and installed |
-| Dec 6 | Revive found disabled; device surveyed over USB and SSH (Wi-Fi); this documentation written |
+The project began with an unsupported Kindle 4 that still worked well but no
+longer had a future with the original software. A first version of Revive was
+written for it; when its source code was lost, the compiled programs were
+studied ([reverse-engineering.md](reverse-engineering.md)) and Revive was
+rebuilt from scratch as open source code in this repository.

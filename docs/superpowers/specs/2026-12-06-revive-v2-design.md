@@ -149,7 +149,9 @@ From the reverse-engineered binaries and init scripts
 - Source layout as a Cargo workspace: `apps/home`, `apps/session`,
   `crates/ink-ui` (canvas, text, refresh), `crates/k4-platform`
   (display, input, sysfs/lipc).
-- The recovered v1 binaries stay in `prebuilt/revive/` as a fallback.
+- The recovered v1 binaries were kept as a fallback during development (they
+  are no longer part of this repository; `tools/deploy.sh` keeps a copy on the
+  device in `/mnt/us/revive/bin-v1` if one exists).
 
 ## Design decisions made in the conversation
 
