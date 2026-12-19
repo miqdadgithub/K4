@@ -36,8 +36,35 @@ local book_extensions = {
     html=true, htm=true, md=true, doc=true, docx=true,
 }
 
+-- Revive (the home screen) starts KOReader with REVIVE_LAUNCHED=1, with a book to open or
+-- without one for the library. Once the file browser has been shown, this session is in
+-- library mode and behaves as usual.
+local revive_book = os.getenv("REVIVE_LAUNCHED") == "1"
+
 function Companion:init()
     self.ui.menu:registerToMainMenu(self)
+    self:bolderTextByDefault()
+    if not self.ui.document then
+        revive_book = false
+    elseif revive_book then
+        -- Leaving the book (Home key, file-browser icon, end-of-book action) closes the reader
+        -- first, which saves the progress; then, instead of the file browser, KOReader quits
+        -- (as its own Exit does) and Revive comes back.
+        self.ui.showFileManager = function() UIManager:quit() end
+    end
+end
+
+-- Text one step bolder (Font Weight +1: the Medium weight) for books without a weight of
+-- their own, unless a default was already chosen.
+function Companion:bolderTextByDefault()
+    if G_reader_settings:readSetting("copt_font_base_weight") ~= nil then return end
+    G_reader_settings:saveSetting("copt_font_base_weight", 1)
+    -- The open book loaded its defaults before plugins start; a weight saved with the book
+    -- still wins when its settings are read next.
+    local configurable = self.ui.document and self.ui.document.configurable
+    if configurable and configurable.font_base_weight == 0 then
+        configurable.font_base_weight = 1
+    end
 end
 
 function Companion:message(text)

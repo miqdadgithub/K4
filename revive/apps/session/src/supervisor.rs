@@ -98,13 +98,20 @@ fn sleep_or_stop(d: Duration) -> bool {
     stopping()
 }
 
-/// Spawn `program` in its own process group so a stop can kill everything it started.
-fn spawn(program: &Path, args: &[String]) -> std::io::Result<Child> {
-    Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .process_group(0)
-        .spawn()
+/// Set to `1` for external apps: the Kindle Companion KOReader plugin then quits KOReader
+/// when a book opened from Revive is closed, so Revive comes back.
+pub const LAUNCHED_ENV: &str = "REVIVE_LAUNCHED";
+
+/// An external app (KOReader) started from a hand-off.
+fn external(program: &Path, args: &[String]) -> Command {
+    let mut cmd = Command::new(program);
+    cmd.args(args).env(LAUNCHED_ENV, "1");
+    cmd
+}
+
+/// Spawn `cmd` in its own process group so a stop can kill everything it started.
+fn spawn(mut cmd: Command) -> std::io::Result<Child> {
+    cmd.stdin(Stdio::null()).process_group(0).spawn()
 }
 
 fn signal_group(child: &Child, sig: libc::c_int) {
@@ -199,7 +206,7 @@ pub fn run(paths: &Paths) -> i32 {
         if stopping() {
             return stop(paths, &log);
         }
-        let status = match spawn(&home, &[]) {
+        let status = match spawn(Command::new(&home)) {
             Ok(child) => match wait_or_stop(child, &log) {
                 Some(st) => {
                     log.log(&format!("home exited: {}", describe(&st)));
@@ -220,7 +227,7 @@ pub fn run(paths: &Paths) -> i32 {
         match take_handoff(&paths.handoff()) {
             Some(Handoff::LaunchExternal { program, args, .. }) => {
                 log.log(&format!("launching {program} {args:?}"));
-                match spawn(Path::new(&program), &args) {
+                match spawn(external(Path::new(&program), &args)) {
                     Ok(child) => match wait_or_stop(child, &log) {
                         Some(st) => {
                             log.log(&format!("{program} exited: {}", describe(&st)));
@@ -279,6 +286,15 @@ mod tests {
         t.record(1, false);
         t.record(2, true);
         assert_eq!(t.record(3, false), Verdict::Restart);
+    }
+
+    #[test]
+    fn external_apps_know_revive_started_them() {
+        let c = external(Path::new("/mnt/us/koreader/koreader.sh"), &["/mnt/us/documents/a.epub".into()]);
+        let env: Vec<_> = c.get_envs().collect();
+        assert_eq!(env, [(std::ffi::OsStr::new(LAUNCHED_ENV), Some(std::ffi::OsStr::new("1")))]);
+        assert_eq!(LAUNCHED_ENV, "REVIVE_LAUNCHED");
+        assert_eq!(c.get_args().collect::<Vec<_>>(), ["/mnt/us/documents/a.epub"]);
     }
 
     #[test]
