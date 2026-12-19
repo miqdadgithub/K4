@@ -36,7 +36,7 @@ impl Drop for RestoreDriver {
 }
 
 const STATUS_EVERY: Duration = Duration::from_secs(60);
-/// wget's network timeout for the weather, in seconds.
+/// How long one weather fetch may take before wget is killed, in seconds.
 const WGET_TIMEOUT_S: u32 = 15;
 /// How long the "Restarting…" screen waits for init to stop home before giving up.
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(60);
