@@ -51,7 +51,7 @@ impl Default for Settings {
             min_battery_for_wake: 15,
             full_refresh_every: 8,
             long_press_ms: 800,
-            text_darkness: 8,
+            text_darkness: 9,
             weather_lat: None,
             weather_lon: None,
             home_layout: HomeLayoutKind::Today,
@@ -217,7 +217,7 @@ mod tests {
         assert!(s.clock_24h);
         assert_eq!(
             (s.idle_sleep_mins, s.wake_interval_mins, s.sync_every_n_wakes, s.min_battery_for_wake, s.text_darkness),
-            (10, 60, 1, 15, 8)
+            (10, 60, 1, 15, 9)
         );
     }
 
@@ -250,7 +250,7 @@ mod tests {
     #[test]
     fn out_of_range_falls_back() {
         let s = load_from_str("text_darkness = 11\nfull_refresh_every = -1\nmin_battery_for_wake = 300\nidle_sleep_mins = 4\n");
-        assert_eq!((s.text_darkness, s.full_refresh_every, s.min_battery_for_wake), (8, 8, 15));
+        assert_eq!((s.text_darkness, s.full_refresh_every, s.min_battery_for_wake), (9, 8, 15));
         assert_eq!(s.idle_sleep_mins, 4);
     }
 

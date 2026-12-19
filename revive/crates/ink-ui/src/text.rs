@@ -1,4 +1,4 @@
-//! Text rendering with the embedded Noto Sans (Regular and Bold).
+//! Text rendering with the embedded Noto Sans (Medium as `Regular`, and Bold).
 //!
 //! Blending rule: for a pixel with glyph coverage `c` (0..=255), `a = (c/255)^g` with
 //! `g = 1.0 + (5 - darkness) * 0.12` (darkness clamped to 0..=10), and the pixel becomes
@@ -27,14 +27,21 @@ pub struct TextStyle {
 type GlyphKey = (char, Weight, u32);
 
 pub struct Fonts {
-    regular: Font,
+    regular: Font, // Noto Sans Medium
     bold: Font,
     cache: RefCell<HashMap<GlyphKey, (Metrics, Vec<u8>)>>,
 }
 
 fn alpha(coverage: u8, darkness: u8) -> f32 {
-    let g = 1.0 + (5.0 - darkness.min(10) as f32) * 0.12;
-    (coverage as f32 / 255.0).powf(g)
+    let d = darkness.min(10) as f32;
+    let a = (coverage as f32 / 255.0).powf(1.0 + (5.0 - d) * 0.12);
+    if d <= 6.0 {
+        return a;
+    }
+    // Contrast stretch above 6: thin grey edges go dark and stems solid, because the
+    // panel renders light anti-aliased stems too pale. (a - t) / (1 - 2t) clips both ends; `max(a)` keeps faint fringes from losing ink.
+    let t = (d - 6.0) * 0.05;
+    (((a - t) / (1.0 - 2.0 * t)).clamp(0.0, 1.0)).max(a)
 }
 
 /// Grey of a pixel with `coverage` of `ink` over white.
@@ -47,7 +54,7 @@ impl Fonts {
     pub fn embedded() -> Fonts {
         let load = |b: &[u8]| Font::from_bytes(b, FontSettings::default()).expect("embedded font is valid");
         Fonts {
-            regular: load(include_bytes!("../fonts/NotoSans-Regular.ttf")),
+            regular: load(include_bytes!("../fonts/NotoSans-Medium.ttf")),
             bold: load(include_bytes!("../fonts/NotoSans-Bold.ttf")),
             cache: RefCell::new(HashMap::new()),
         }
@@ -349,6 +356,42 @@ mod tests {
             assert!(f.draw_fit(&mut c, &style, 10, 60, 40, "x ↻ x ↻", 6) <= 40);
         }
         assert_eq!(REPEAT_BUILDS.with(|n| n.get()) - before, 1);
+    }
+
+    #[test]
+    fn alpha_is_monotonic_in_darkness_and_coverage() {
+        for c in [1u8, 40, 128, 200, 254] {
+            for d in 0..10u8 {
+                assert!(alpha(c, d + 1) >= alpha(c, d), "c={c} d={d}");
+            }
+        }
+        for d in 0..=10u8 {
+            for c in 0..255u8 {
+                assert!(alpha(c + 1, d) >= alpha(c, d), "c={c} d={d}");
+            }
+        }
+    }
+
+    #[test]
+    fn alpha_endpoints_hold_at_every_darkness() {
+        for d in 0..=12u8 {
+            assert_eq!(alpha(255, d), 1.0);
+            assert_eq!(alpha(0, d), 0.0);
+            assert_eq!(coverage_to_grey(255, 0, d), 0);
+            assert_eq!(coverage_to_grey(0, 0, d), 255);
+        }
+    }
+
+    #[test]
+    fn max_darkness_makes_half_coverage_nearly_black() {
+        assert!(coverage_to_grey(128, 0, 10) <= 40, "{}", coverage_to_grey(128, 0, 10));
+        assert!(coverage_to_grey(128, 0, 9) <= 70, "{}", coverage_to_grey(128, 0, 9));
+    }
+
+    #[test]
+    fn darkness_up_to_six_is_the_plain_gamma() {
+        let g = 1.0 + (5.0 - 6.0f32) * 0.12;
+        assert!((alpha(128, 6) - (128.0f32 / 255.0).powf(g)).abs() < 1e-6);
     }
 
     #[test]

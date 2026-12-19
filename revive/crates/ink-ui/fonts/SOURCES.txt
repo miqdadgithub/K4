@@ -1,11 +1,12 @@
-Noto Sans Regular and Bold (static, hinted with ttfautohint), SIL Open Font License 1.1.
+Noto Sans Medium and Bold (static, hinted with ttfautohint), SIL Open Font License 1.1, subset to Latin.
 Upstream: https://github.com/notofonts/latin-greek-cyrillic
 Obtained from the Arch Linux package noto-fonts 1:2026.12.01-1 (built from the official notofonts releases):
-  /usr/share/fonts/noto/NotoSans-Regular.ttf  (font version 2.015)
-  /usr/share/fonts/noto/NotoSans-Bold.ttf
+  /usr/share/fonts/noto/NotoSans-Medium.ttf, /usr/share/fonts/noto/NotoSans-Bold.ttf  (font version 2.015)
+Subset by tools/subset-fonts.sh (uvx --from fonttools pyftsubset, --layout-features=kern), unicodes:
+  U+0020-007E,U+00A0-017F,U+2010-2027,U+2030-203A,U+20AC,U+2122,U+2190-2194,U+21BB,U+2212,U+00B0
 SHA-256:
-  478c558ea716033cd60c03438f628dfa75694dcf6b5f6d505a2f05fd2b4f3823  NotoSans-Regular.ttf
-  1df075a380fc7cb898acf64c1f7b3b4dd780de3caa860178bf929de35817a913  NotoSans-Bold.ttf
+  2b212c0e300c9ae1a08b63df653774e1b20f474ee1900e66ee078ad248cef466  NotoSans-Medium.ttf
+  086d2d57b96c9af5f05b29c9b41623ff632ca5f69f5575a493d7ae3cc4e3f8c0  NotoSans-Bold.ttf
 OFL.txt: the package's /usr/share/licenses/noto-fonts/LICENSE is Apache-2.0 (not the font licence; the package
 metadata says OFL-1.1-no-RFN). OFL.txt here is the OFL 1.1 text from /usr/share/doc/systemd/LICENSES/OFL-1.1.txt
 (SPDX template) with the copyright line taken from the font's own name table.

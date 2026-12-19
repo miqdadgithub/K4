@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// Same as the `text_darkness` default.
-const DARKNESS: u8 = 8;
+const DARKNESS: u8 = 9;
 
 /// The fixed moment of the shell screens: 14:32, Sunday 6 December 2026.
 const NOW: LocalTime = LocalTime { year: 2026, month: 12, day: 6, weekday: 0, hour: 14, minute: 32 };
