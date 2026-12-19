@@ -91,3 +91,20 @@ Rows (form widget; Left/Right change choices, Select edits text with the keyboar
 
 - Deploy, convert wallpapers, restart home; with the owner: text darkness (try 7–10), Settings rows (name, Wi-Fi off/on, restart via hold), weather appears, Books → open a book → close it → back in Revive with progress shown, power switch → sleep screen → wake → redrawn, hold-power restart screen.
 - Update README/docs (Settings, Books, sleep, weather; Amazon notice unchanged), screenshots, push.
+
+---
+
+### Task 5b: Library browser with folders and a remembered place (owner request 2026-12-19)
+
+Owner: "make it look like KOReader … see the folders and the books … I have to go into KOReader and exit KOReader". KOReader stays the page renderer only; Revive owns all browsing.
+
+- Books tab = folder browser of `/mnt/us/documents`: header shows the path (`Books › Want to Read`), rows: `‹ Recent` (books with progress, newest first) at the top level, then folders (folder icon, item count), then books (title · progress). Select opens a folder/book; Back goes up one level (at the top level Back leaves the tab as now); Menu opens a small menu: `Sort: Recent / Title`, `Open KOReader library`.
+- Remembered place: before a hand-off, `home` writes `/tmp/revive/ui-state.json` (selected tab, Books folder, selected path); on start it restores it if younger than 1 day. Returning from a book lands on the same tab, folder and book. Corrupt/missing file → defaults.
+- KOReader's Home key in a Revive-launched session also returns to Revive (the plugin already quits on file-manager entry — verify, document).
+- Tests: folder navigation up/down, empty folders, hidden/`.sdr` skipped, deep paths cut with `…`, state round-trip, stale state ignored.
+
+### Task 5c: Cover view
+
+- EPUB covers: read the zip (OPF `cover`/`cover-image` manifest item or first image), decode JPEG/PNG (pure-Rust `jpeg-decoder`/`png` + `miniz_oxide`/a small zip reader — no C), scale to 150×200 greyscale with dithering, cache at `/mnt/us/revive/cache/covers/<hash>.png` (built lazily, a few per tick, never blocking a key press > 50 ms). PDFs/others: generated typographic cover (title, author, border).
+- Books view toggle `List / Covers` (Menu); covers grid 3×3 per page with the title under each, selection = thick black frame; page keys page.
+- Tests: cover extraction from a fixture EPUB, broken zip → generated cover, cache reuse.
