@@ -1,4 +1,5 @@
 //! Apps shown inside the home shell, and turning raw key events into gestures.
+use crate::books::BooksPlace;
 use crate::clock::LocalTime;
 use crate::handoff::Handoff;
 use crate::settings::Settings;
@@ -116,6 +117,10 @@ pub trait App {
     fn show_message(&mut self, _text: String) {}
     /// Told the typed city the weather could not find (`None` once it changes).
     fn location_not_found(&mut self, _city: Option<&str>) {}
+    /// The Books tab's place in the library, kept across a hand-off (other apps: `None`).
+    fn books_place(&self) -> Option<BooksPlace> { None }
+    /// Goes back to a place from `books_place`.
+    fn restore_books_place(&mut self, _place: &BooksPlace) {}
 }
 
 #[cfg(test)]

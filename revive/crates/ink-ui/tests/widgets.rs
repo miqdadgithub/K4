@@ -74,7 +74,7 @@ fn battery_fill_grows_with_percentage() {
 
 #[test]
 fn icons_draw_something_and_stay_in_bounds() {
-    let all = [Icon::Home, Icon::Books, Icon::Settings, Icon::Calendar, Icon::Tasks, Icon::More, Icon::Wifi, Icon::WifiOff, Icon::Battery, Icon::Charging, Icon::Cloud, Icon::Sun, Icon::Rain, Icon::Snow, Icon::Fog, Icon::Thunder];
+    let all = [Icon::Home, Icon::Books, Icon::Settings, Icon::Calendar, Icon::Tasks, Icon::More, Icon::Wifi, Icon::WifiOff, Icon::Battery, Icon::Charging, Icon::Cloud, Icon::Sun, Icon::Rain, Icon::Snow, Icon::Fog, Icon::Thunder, Icon::Folder, Icon::Clock];
     for icon in all {
         let mut c = Canvas::new(100, 100);
         ink_ui::draw_icon(&mut c, icon, Rect { x: 30, y: 30, w: 28, h: 28 }, 0);

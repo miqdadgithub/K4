@@ -6,6 +6,8 @@ use k4_platform::Rect;
 
 pub const FORM_ROW_H: i32 = 64;
 pub const HEADER_H: i32 = 52;
+/// The header's title text (to fit a title before drawing it).
+pub const HEADER_TITLE: TextStyle = TextStyle { weight: Weight::Bold, size: 28.0, grey: 0 };
 const PAD: i32 = 14;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -45,14 +47,13 @@ pub fn draw_form(c: &mut Canvas, f: &Fonts, area: Rect, rows: &[FormRow], select
 pub fn draw_header(c: &mut Canvas, f: &Fonts, area: Rect, title: &str, hint: &str, darkness: u8) -> Rect {
     c.fill_rect(Rect { x: area.x, y: area.y, w: area.w, h: HEADER_H }, 255);
     let hs = TextStyle { weight: Weight::Regular, size: 16.0, grey: MUTED };
-    let ts = TextStyle { weight: Weight::Bold, size: 28.0, grey: 0 };
     let right = area.x + area.w - MARGIN;
     let hw = if hint.is_empty() { 0 } else { f.measure(&hs, hint) };
     if hw > 0 {
         f.draw(c, &hs, right - hw, area.y + 32, hint, darkness);
     }
     let gap = if hw > 0 { hw + 12 } else { 0 };
-    f.draw_fit(c, &ts, area.x + MARGIN, area.y + 36, area.w - 2 * MARGIN - gap, title, darkness);
+    f.draw_fit(c, &HEADER_TITLE, area.x + MARGIN, area.y + 36, area.w - 2 * MARGIN - gap, title, darkness);
     c.hline(area.x, area.y + HEADER_H - 1, area.w, 1, 0);
     c.mark_dirty(Rect { x: area.x, y: area.y, w: area.w, h: HEADER_H });
     Rect { x: area.x, y: area.y + HEADER_H, w: area.w, h: (area.h - HEADER_H).max(0) }

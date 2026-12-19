@@ -1,6 +1,6 @@
 //! Scrolling list of rows with an optional checkbox and right-aligned detail.
 use crate::text::{TextStyle, Weight};
-use crate::widgets::MUTED;
+use crate::widgets::{draw_icon, Icon, MUTED};
 use crate::{Canvas, Fonts};
 use k4_platform::Rect;
 
@@ -8,6 +8,8 @@ pub const ROW_H: i32 = 56;
 const PAD: i32 = 14;
 const BOX: i32 = 22;
 const BOX_GAP: i32 = 14;
+const ICON: i32 = 26;
+const ICON_GAP: i32 = 14;
 const DETAIL_GAP: i32 = 8;
 const TEXT_SIZE: f32 = 24.0;
 const DETAIL_SIZE: f32 = 20.0;
@@ -32,6 +34,8 @@ pub struct ListRow {
     /// Right-aligned, e.g. "14:00".
     pub detail: Option<String>,
     pub checkbox: Option<bool>,
+    /// Drawn at the left, like the checkbox (a folder).
+    pub icon: Option<Icon>,
     pub muted: bool,
     pub style: RowStyle,
 }
@@ -110,6 +114,10 @@ impl ListView {
                 }
                 x += BOX + BOX_GAP;
             }
+            if let Some(icon) = row.icon {
+                draw_icon(c, icon, Rect { x, y: r.y + (ROW_H - ICON) / 2, w: ICON, h: ICON }, ink);
+                x += ICON + ICON_GAP;
+            }
             let mut right = r.x + r.w - PAD;
             if let Some(d) = &row.detail {
                 let ds = detail_style(ink);
@@ -128,6 +136,7 @@ impl ListView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::widgets::Icon;
 
     fn row(t: &str) -> ListRow {
         ListRow { text: t.into(), ..Default::default() }
@@ -253,6 +262,20 @@ mod tests {
         assert_eq!(c.frame.get(PAD as u32, cy0), 0);
         assert_eq!(c.frame.get(PAD as u32 + 11, cy0), 255);
         assert_eq!(c.frame.get(PAD as u32 + 11, cy1), MUTED);
+    }
+
+    #[test]
+    fn icon_rows_draw_the_icon_and_move_the_text_right() {
+        let (mut c, f) = setup();
+        let rows = vec![ListRow { text: "Want to Read".into(), icon: Some(Icon::Folder), ..Default::default() }, row("Want to Read")];
+        ListView::default().draw(&mut c, &f, AREA, &rows, false, 8);
+        let ink = |x0: i32, x1: i32, row: i32| {
+            (AREA.y + row * ROW_H..AREA.y + (row + 1) * ROW_H - 2).any(|y| (x0..x1).any(|x| c.frame.get(x as u32, y as u32) < 128))
+        };
+        assert!(ink(PAD, PAD + ICON, 0), "the icon");
+        assert!(!ink(PAD + ICON, PAD + ICON + ICON_GAP, 0), "a gap after the icon");
+        assert!(ink(PAD + ICON + ICON_GAP, AREA.w, 0), "then the text");
+        assert!(ink(PAD, PAD + 10, 1), "without an icon the text starts at the edge");
     }
 
     #[test]

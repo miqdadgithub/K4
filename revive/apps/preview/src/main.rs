@@ -1,5 +1,5 @@
 //! Host-only tool: renders a screen to a PNG so layouts can be checked without a Kindle.
-//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books> --out <file.png>
+//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu> --out <file.png>
 use ink_ui::{draw_tab_bar, Keyboard, KEYBOARD_H, draw_header, ListRow, ListView, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
 use k4_platform::{DeviceStatus, System, WifiState};
 use k4_platform::Key;
@@ -168,8 +168,9 @@ fn koreader() -> AppManifest {
     }
 }
 
-/// Eight books under `documents`, four read in KOReader (one finished, one with an Arabic
-/// title the fonts cannot draw), and a note that is not a book.
+/// Ten books under `documents` in three folders, four read in KOReader (one finished, one
+/// with an Arabic title the fonts cannot draw), a note that is not a book and Amazon's
+/// dictionaries.
 fn sample_books(paths: &Paths) -> Result<(), String> {
     let docs = paths.documents_dir();
     let err = |e: std::io::Error| format!("cannot write sample books in {}: {e}", docs.display());
@@ -180,10 +181,10 @@ fn sample_books(paths: &Paths) -> Result<(), String> {
         Ok(p)
     };
     let read = [
-        ("Books/The_Stranger", "pdf", Some(("The Stranger", "Albert Camus")), "0.42", 600),
-        ("Books/Communist Manifesto", "pdf", None, "1", 86_400),
+        ("The_Stranger", "pdf", Some(("The Stranger", "Albert Camus")), "0.42", 600),
+        ("Classics/Communist Manifesto", "pdf", None, "1", 86_400),
         ("Arabic/Al_Muqaddimah", "epub", Some(("المقدمة", "ابن خلدون")), "0.18", 3 * 86_400),
-        ("Books/Confessions", "pdf", None, "0.07", 9 * 86_400),
+        ("Want to Read/Confessions", "pdf", None, "0.07", 9 * 86_400),
     ];
     for (stem, ext, props, percent, age_s) in read {
         write(&format!("{stem}.{ext}"), "")?;
@@ -195,7 +196,17 @@ fn sample_books(paths: &Paths) -> Result<(), String> {
         let when = std::time::SystemTime::now() - std::time::Duration::from_secs(age_s);
         std::fs::File::options().write(true).open(&meta).and_then(|f| f.set_modified(when)).map_err(err)?;
     }
-    for rel in ["Books/Meditations.epub", "Books/Pride_and_Prejudice.epub", "Books/Moby Dick.mobi", "Comics/Tintin in Tibet.cbz", "You are Jailbroken.txt"] {
+    let unread = [
+        "Want to Read/Meditations.epub",
+        "Want to Read/Pride_and_Prejudice.epub",
+        "Want to Read/Moby Dick.mobi",
+        "Want to Read/Sci-Fi/Dune.epub",
+        "Classics/Don Quixote.epub",
+        "Tintin in Tibet.cbz",
+        "You are Jailbroken.txt",
+        "dictionaries/Oxford.mobi",
+    ];
+    for rel in unread {
         write(rel, "")?;
     }
     Ok(())
@@ -337,7 +348,7 @@ fn render(screen: &str) -> Result<Canvas, String> {
                     detail: (i % 3 == 0).then(|| "14:00".to_string()),
                     checkbox: Some(i % 4 == 1),
                     muted: i % 4 == 1,
-                    style: Default::default(),
+                    ..Default::default()
                 })
                 .collect();
             ListView { selected: 3, top: 0 }.draw(&mut c, &f, body, &rows, true, DARKNESS);
@@ -356,11 +367,15 @@ fn render(screen: &str) -> Result<Canvas, String> {
         "settings" => return settings_shell(f, &[Key::Down; 5]),
         // Settings → Advanced, the cursor on the Amazon interface.
         "settings-advanced" => return settings_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Select]),
-        // The Books tab with the sample books, the cursor on the third row.
-        "books" => return books_shell(f, &[Key::Down, Key::Down]),
+        // The Books tab's top level with the sample books, the cursor on "Want to Read".
+        "books" => return books_shell(f, &[Key::Down, Key::Down, Key::Down]),
+        // Inside "Want to Read", the cursor on "Confessions".
+        "books-folder" => return books_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Select, Key::Down]),
+        // The Books menu over the top level.
+        "books-menu" => return books_shell(f, &[Key::Menu]),
         other => {
             return Err(format!(
-                "unknown screen '{other}' (expected topbar, tabbar, today, today-empty, today-focused, today-crowded, keyboard, list, tasks, task-edit, calendar, event-edit, settings, settings-advanced or books)"
+                "unknown screen '{other}' (expected topbar, tabbar, today, today-empty, today-focused, today-crowded, keyboard, list, tasks, task-edit, calendar, event-edit, settings, settings-advanced, books, books-folder or books-menu)"
             ))
         }
     }
@@ -383,7 +398,7 @@ fn main() -> ExitCode {
         i += 2;
     }
     let (Some(screen), Some(out)) = (screen, out) else {
-        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books> --out <file.png>");
+        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu> --out <file.png>");
         return ExitCode::from(2);
     };
     match render(&screen) {

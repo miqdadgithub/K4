@@ -1,13 +1,17 @@
-//! The Books tab: the books in the documents folder, most recently read first, each opened
-//! straight in KOReader (installed as the plugin with id `koreader`). The last row and Menu
-//! open KOReader's own library. The `Library` is shared with the Home tab's
-//! CONTINUE READING card.
-use ink_ui::{draw_header, Fonts, ListRow, ListView};
+//! The Books tab: a library browser over the documents folder. The top level lists
+//! `Recent` (the books read in KOReader, newest first), then the folders, then the books;
+//! Select enters a folder or opens a book straight in KOReader (installed as the plugin
+//! with id `koreader`), Back goes up. Menu opens a small menu: the sort order, and
+//! KOReader's own library. Each folder keeps its selected row while browsing, and the
+//! place is kept across a hand-off (`books_place`). The `Library` is shared with the Home
+//! tab's CONTINUE READING card.
+use ink_ui::{draw_card, draw_header, Fonts, Icon, ListRow, ListView, RowStyle, HEADER_TITLE, MARGIN, ROW_H};
 use k4_platform::{Key, Rect};
-use revive_core::books::{scan_books, Book, DONE_AT};
+use revive_core::books::{read_folder, scan_books, sort_books, Book, BooksPlace, Folder, DONE_AT};
 use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, RenderCx};
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::collections::HashMap;
+use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -16,14 +20,23 @@ use crate::editor::draw_message;
 pub const KOREADER_ID: &str = "koreader";
 pub const NOT_INSTALLED: &str = "KOReader is not installed";
 pub const OPEN_LIBRARY: &str = "Open KOReader library";
-pub const HINT: &str = "Menu: KOReader library";
-/// A shown tab looks for new books at most this often; focusing the Books tab looks at once.
+pub const EMPTY_FOLDER: &str = "No books here";
+pub const RECENT: &str = "Recent";
+pub const SORT_BY: &str = "Sort by";
+/// Shown at the top level only; in folders the path gets the whole header.
+pub const HINT: &str = "Menu: options";
+const SEPARATOR: &str = " › ";
+const MENU_ROWS: usize = 2;
+/// The Home tab looks for new books at most this often; focusing the Books tab looks at once.
 pub const RESCAN_EVERY: Duration = Duration::from_secs(60);
 
 /// The books and the KOReader that opens them.
 pub struct Library {
     root: PathBuf,
     koreader: Option<AppManifest>,
+    /// Titles these cannot draw (Arabic) are shown by their file names.
+    fonts: Rc<Fonts>,
+    /// Every book under `root`, for Recent and CONTINUE READING.
     books: Vec<Book>,
     scanned: Option<Instant>,
 }
@@ -32,21 +45,24 @@ pub struct Library {
 pub type SharedLibrary = Rc<RefCell<Library>>;
 
 impl Library {
-    pub fn new(root: PathBuf, koreader: Option<AppManifest>) -> Self {
-        Library { root, koreader, books: Vec::new(), scanned: None }
+    pub fn new(root: PathBuf, koreader: Option<AppManifest>, fonts: Rc<Fonts>) -> Self {
+        Library { root, koreader, fonts, books: Vec::new(), scanned: None }
     }
 
     pub fn shared(self) -> SharedLibrary {
         Rc::new(RefCell::new(self))
     }
 
-    /// Scans the documents folder if it never was, or not for `RESCAN_EVERY`. A title the
-    /// fonts cannot draw (Arabic) is shown as the file name.
-    pub fn refresh(&mut self, fonts: &Fonts) {
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Scans every book if they never were, or not for `RESCAN_EVERY`.
+    pub fn refresh(&mut self) {
         if self.scanned.is_some_and(|t| t.elapsed() < RESCAN_EVERY) {
             return;
         }
-        self.books = scan_books(&self.root, |t| t.chars().all(|c| fonts.has_glyph(c)));
+        self.books = scan_books(&self.root, |t| t.chars().all(|c| self.fonts.has_glyph(c)));
         self.scanned = Some(Instant::now());
     }
 
@@ -55,13 +71,19 @@ impl Library {
         self.scanned = None;
     }
 
-    pub fn books(&self) -> &[Book] {
-        &self.books
-    }
-
     /// The book to continue: the most recently read one that is not finished.
     pub fn current(&self) -> Option<&Book> {
         self.books.iter().find(|b| b.last_opened.is_some() && b.percent.is_some_and(|p| p < DONE_AT))
+    }
+
+    /// The books with progress, most recently read first.
+    pub fn recent(&self) -> Vec<Book> {
+        self.books.iter().filter(|b| b.percent.is_some()).cloned().collect()
+    }
+
+    /// The folder `rel` inside the documents folder, read now.
+    pub fn folder(&self, rel: &Path) -> Folder {
+        read_folder(&self.root.join(rel), |t| t.chars().all(|c| self.fonts.has_glyph(c)))
     }
 
     /// KOReader opening `book`, or its own library for `None`; `None` without KOReader.
@@ -73,9 +95,49 @@ impl Library {
     }
 }
 
+/// `parts` joined with ` › `, or with leading parts left out (`… › c › d`) until it `fits`;
+/// the last part alone is kept even if it does not (drawing cuts it with `…`).
+pub fn fit_path(parts: &[&str], fits: impl Fn(&str) -> bool) -> String {
+    let full = parts.join(SEPARATOR);
+    if parts.len() < 2 || fits(&full) {
+        return full;
+    }
+    let cut = |i: usize| format!("…{SEPARATOR}{}", parts[i..].join(SEPARATOR));
+    (1..parts.len()).map(cut).find(|s| fits(s)).unwrap_or_else(|| cut(parts.len() - 1))
+}
+
+/// What the Books tab shows: the Recent list or a folder (relative to the documents
+/// folder; empty: the top level).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Place {
+    Recent,
+    Folder(PathBuf),
+}
+
+/// The top level of the documents folder.
+fn top() -> Place {
+    Place::Folder(PathBuf::new())
+}
+
+enum Entry {
+    /// The Recent list, with how many books it holds.
+    Recent(usize),
+    Folder { rel: PathBuf, name: String, items: usize },
+    Book(Book),
+}
+
 pub struct BooksApp {
     library: SharedLibrary,
+    place: Place,
+    entries: Vec<Entry>,
+    /// `entries` lists `place` (false after a restore, until the next render or focus).
+    loaded: bool,
     list: ListView,
+    /// The selected entry of each place visited, relative to the documents folder.
+    remembered: HashMap<Place, PathBuf>,
+    by_title: bool,
+    /// The menu is open with this row selected.
+    menu: Option<usize>,
     /// Rows per page at the last render.
     page: usize,
     focused: bool,
@@ -84,19 +146,49 @@ pub struct BooksApp {
 
 impl BooksApp {
     pub fn new(library: SharedLibrary) -> Self {
-        BooksApp { library, list: ListView::default(), page: 1, focused: false, message: None }
+        BooksApp {
+            library,
+            place: top(),
+            entries: Vec::new(),
+            loaded: false,
+            list: ListView::default(),
+            remembered: HashMap::new(),
+            by_title: false,
+            menu: None,
+            page: 1,
+            focused: false,
+            message: None,
+        }
     }
 
-    /// `Books · 23`.
+    /// The path shown in the header, whole: `Books › Want to Read`.
     pub fn header(&self) -> String {
-        format!("Books · {}", self.library.borrow().books().len())
+        self.path_parts().join(SEPARATOR)
     }
 
-    /// The rows as drawn: the books, then `Open KOReader library`.
+    fn path_parts(&self) -> Vec<String> {
+        let mut parts = vec!["Books".to_string()];
+        match &self.place {
+            Place::Recent => parts.push(RECENT.into()),
+            Place::Folder(rel) => parts.extend(rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned())),
+        }
+        parts
+    }
+
+    /// The rows as drawn (a note when the place is empty).
     pub fn rows(&self) -> Vec<ListRow> {
-        let library = self.library.borrow();
-        let books = library.books().iter().map(|b| ListRow { text: b.title.clone(), detail: Some(b.progress()), ..Default::default() });
-        books.chain([ListRow { text: OPEN_LIBRARY.into(), ..Default::default() }]).collect()
+        if self.entries.is_empty() {
+            return vec![ListRow { text: EMPTY_FOLDER.into(), muted: true, style: RowStyle::Note, ..Default::default() }];
+        }
+        let row = |icon, text: &str, detail: String| ListRow { icon, text: text.into(), detail: Some(detail), ..Default::default() };
+        self.entries
+            .iter()
+            .map(|e| match e {
+                Entry::Recent(n) => row(Some(Icon::Clock), RECENT, n.to_string()),
+                Entry::Folder { name, items, .. } => row(Some(Icon::Folder), name, items.to_string()),
+                Entry::Book(b) => row(None, &b.title, b.progress()),
+            })
+            .collect()
     }
 
     pub fn selected(&self) -> usize {
@@ -106,6 +198,77 @@ impl BooksApp {
     /// The line under the header (KOReader missing).
     pub fn message(&self) -> Option<&str> {
         self.message
+    }
+
+    fn menu_rows(&self) -> Vec<ListRow> {
+        let sort = if self.by_title { "Title" } else { RECENT };
+        vec![
+            ListRow { text: SORT_BY.into(), detail: Some(sort.into()), ..Default::default() },
+            ListRow { text: OPEN_LIBRARY.into(), ..Default::default() },
+        ]
+    }
+
+    /// The entry's path inside the documents folder; `None` for the Recent row.
+    fn entry_key(&self, e: &Entry) -> Option<PathBuf> {
+        match e {
+            Entry::Recent(_) => None,
+            Entry::Folder { rel, .. } => Some(rel.clone()),
+            Entry::Book(b) => b.path.strip_prefix(self.library.borrow().root()).ok().map(Path::to_path_buf),
+        }
+    }
+
+    /// Keeps the selected row of the place shown for when it is shown again.
+    fn remember(&mut self) {
+        let Some(e) = self.entries.get(self.list.selected) else { return };
+        match self.entry_key(e) {
+            Some(key) => self.remembered.insert(self.place.clone(), key),
+            None => self.remembered.remove(&self.place),
+        };
+    }
+
+    /// Lists the place shown (a folder is read now; Recent comes from the last scan) and
+    /// puts the cursor on its remembered row.
+    fn load(&mut self) {
+        let library = self.library.borrow();
+        let mut entries = Vec::new();
+        match &self.place {
+            Place::Recent => entries.extend(library.recent().into_iter().map(Entry::Book)),
+            Place::Folder(rel) => {
+                let recent = library.recent().len();
+                if rel.as_os_str().is_empty() && recent > 0 {
+                    entries.push(Entry::Recent(recent));
+                }
+                let mut folder = library.folder(rel);
+                sort_books(&mut folder.books, self.by_title);
+                entries.extend(folder.folders.into_iter().map(|(name, items)| Entry::Folder { rel: rel.join(&name), name, items }));
+                entries.extend(folder.books.into_iter().map(Entry::Book));
+            }
+        }
+        drop(library);
+        self.entries = entries;
+        self.loaded = true;
+        let want = self.remembered.get(&self.place).cloned();
+        let at = want.and_then(|w| self.entries.iter().position(|e| self.entry_key(e).as_ref() == Some(&w)));
+        self.list = ListView { selected: at.unwrap_or(0), top: 0 };
+    }
+
+    fn go(&mut self, to: Place) -> AppAction {
+        self.remember();
+        self.place = to;
+        self.load();
+        AppAction::Redraw
+    }
+
+    /// One level up; `None` at the top level (Back is then the layout's).
+    fn up(&mut self) -> AppAction {
+        match &self.place {
+            Place::Recent => self.go(top()),
+            Place::Folder(rel) if rel.as_os_str().is_empty() => AppAction::None,
+            Place::Folder(rel) => {
+                let parent = rel.parent().map(Path::to_path_buf).unwrap_or_default();
+                self.go(Place::Folder(parent))
+            }
+        }
     }
 
     fn open(&mut self, book: Option<PathBuf>) -> AppAction {
@@ -119,9 +282,36 @@ impl BooksApp {
         }
     }
 
+    fn menu_key(&mut self, at: usize, key: Key) -> AppAction {
+        match key {
+            Key::Up | Key::Down => {
+                self.menu = Some(if key == Key::Up { at.saturating_sub(1) } else { (at + 1).min(MENU_ROWS - 1) });
+                AppAction::RedrawQuiet
+            }
+            Key::Select if at == 0 => {
+                self.by_title = !self.by_title;
+                self.remember();
+                self.load();
+                AppAction::Redraw
+            }
+            Key::Select => {
+                self.menu = None;
+                self.open(None)
+            }
+            Key::Back | Key::Menu => {
+                self.menu = None;
+                AppAction::Redraw
+            }
+            // Left/Right: the layout switches tabs, and losing focus closes the menu.
+            _ => AppAction::None,
+        }
+    }
+
     fn key(&mut self, key: Key) -> AppAction {
-        // The list may have changed since the last render (a rescan).
-        let len = self.library.borrow().books().len() + 1;
+        if let Some(at) = self.menu {
+            return self.menu_key(at, key);
+        }
+        let len = self.entries.len().max(1);
         let before = self.list.selected.min(len - 1);
         self.list.selected = before;
         match key {
@@ -129,12 +319,26 @@ impl BooksApp {
             Key::Down => self.list.move_by(1, len),
             Key::LeftNext | Key::RightNext => self.list.page(1, len, self.page),
             Key::LeftPrev | Key::RightPrev => self.list.page(-1, len, self.page),
-            Key::Menu => return self.open(None),
-            Key::Select => {
-                let book = self.library.borrow().books().get(before).map(|b| b.path.clone());
-                return self.open(book);
+            Key::Back => return self.up(),
+            Key::Menu => {
+                self.menu = Some(0);
+                return AppAction::Redraw;
             }
-            // Back, Left, Right and the rest are the layout's.
+            Key::Select => {
+                return match self.entries.get(before) {
+                    Some(Entry::Recent(_)) => self.go(Place::Recent),
+                    Some(Entry::Folder { rel, .. }) => {
+                        let to = Place::Folder(rel.clone());
+                        self.go(to)
+                    }
+                    Some(Entry::Book(b)) => {
+                        let path = b.path.clone();
+                        self.open(Some(path))
+                    }
+                    None => AppAction::None,
+                }
+            }
+            // Left, Right and the rest are the layout's.
             _ => return AppAction::None,
         }
         if self.list.selected == before { AppAction::None } else { AppAction::RedrawQuiet }
@@ -151,13 +355,26 @@ impl App for BooksApp {
     }
 
     fn render(&mut self, cx: &mut RenderCx, area: Rect) {
-        self.library.borrow_mut().refresh(cx.fonts);
+        if !self.loaded {
+            self.library.borrow_mut().refresh();
+            self.load();
+        }
         let dark = cx.settings.text_darkness;
-        let body = draw_header(cx.canvas, cx.fonts, area, &self.header(), HINT, dark);
+        let top = self.place == top();
+        let parts = self.path_parts();
+        let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+        let title = fit_path(&parts, |t| cx.fonts.measure(&HEADER_TITLE, t) <= area.w - 2 * MARGIN);
+        let body = draw_header(cx.canvas, cx.fonts, area, &title, if top { HINT } else { "" }, dark);
         let body = draw_message(cx.canvas, cx.fonts, body, self.message, dark);
         self.page = ListView::visible(body);
         let rows = self.rows();
-        self.list.draw(cx.canvas, cx.fonts, body, &rows, self.focused, dark);
+        self.list.draw(cx.canvas, cx.fonts, body, &rows, self.focused && self.menu.is_none(), dark);
+        if let Some(at) = self.menu {
+            let h = MENU_ROWS as i32 * ROW_H + 32;
+            let card = Rect { x: body.x + 12, y: body.y + body.h - h - 12, w: body.w - 24, h };
+            let inner = draw_card(cx.canvas, card);
+            ListView { selected: at, top: 0 }.draw(cx.canvas, cx.fonts, inner, &self.menu_rows(), true, dark);
+        }
     }
 
     fn on_gesture(&mut self, g: Gesture) -> AppAction {
@@ -175,13 +392,57 @@ impl App for BooksApp {
         true
     }
 
-    /// Focus entering looks for new books at the next render; leaving drops the message.
+    /// Focus entering scans the books again (for Recent) and reads the folder again;
+    /// leaving closes the menu and drops the message.
     fn set_focused(&mut self, focused: bool) {
         self.focused = focused;
         if focused {
-            self.library.borrow_mut().expire();
+            self.remember();
+            let mut library = self.library.borrow_mut();
+            library.expire();
+            library.refresh();
+            drop(library);
+            self.load();
         } else {
+            self.menu = None;
             self.message = None;
         }
+    }
+
+    fn books_place(&self) -> Option<BooksPlace> {
+        let (recent, folder) = match &self.place {
+            Place::Recent => (true, String::new()),
+            Place::Folder(rel) => (false, rel.to_string_lossy().into_owned()),
+        };
+        let selected = match self.entries.get(self.list.selected) {
+            Some(e) => self.entry_key(e),
+            None => self.remembered.get(&self.place).cloned(),
+        };
+        let selected = selected.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        Some(BooksPlace { recent, folder, selected, by_title: self.by_title })
+    }
+
+    /// A folder that is gone, or not inside the documents folder, gives the top level.
+    fn restore_books_place(&mut self, p: &BooksPlace) {
+        self.by_title = p.by_title;
+        let folder = PathBuf::from(&p.folder);
+        let inside = folder.components().all(|c| matches!(c, Component::Normal(_)));
+        let exists = inside && self.library.borrow().root().join(&folder).is_dir();
+        self.place = match (p.recent, exists) {
+            (true, _) => Place::Recent,
+            (false, true) => Place::Folder(folder),
+            (false, false) => top(),
+        };
+        if let Place::Folder(f) = &self.place {
+            // Each folder above remembers the one below it, so Back comes out on it.
+            for (child, parent) in f.ancestors().zip(f.ancestors().skip(1)) {
+                self.remembered.insert(Place::Folder(parent.to_path_buf()), child.to_path_buf());
+            }
+        }
+        if !p.selected.is_empty() {
+            self.remembered.insert(self.place.clone(), PathBuf::from(&p.selected));
+        }
+        self.entries.clear();
+        self.loaded = false;
     }
 }

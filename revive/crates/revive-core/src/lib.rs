@@ -7,6 +7,7 @@ pub mod layout;
 pub mod manifest;
 pub mod paths;
 pub mod settings;
+pub mod ui_state;
 pub mod weather;
 
 pub use app::{App, AppAction, Gesture, GestureTracker, Power, RenderCx};

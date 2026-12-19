@@ -4,9 +4,11 @@ use ink_ui::{draw_card, Canvas, Fonts, TextStyle, Weight, RefreshPolicy, MARGIN,
 use k4_platform::{DeviceStatus, Display, GrayFrame, Rect, Refresh, System, UpdateMode};
 use revive_core::layout::CONTENT;
 use revive_core::weather::Weather;
+use revive_core::ui_state::UiState;
 use revive_core::{save_settings, App, AppAction, AppManifest, Gesture, Handoff, HomeLayout, LocalTime, Paths, Placement, Power, RenderCx, Settings, TodayTabsLayout};
 use std::io;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 
 use crate::agenda::SharedAgenda;
@@ -19,14 +21,14 @@ use crate::today::TodayApp;
 /// Home tabs in order: Home, Books, Calendar, Tasks, Settings. The `koreader` manifest
 /// opens the books in the documents folder (Books tab, Home card); other plugins with `placement = more` are listed under Settings →
 /// Apps. The Calendar and Tasks tabs and the Home card share `agenda`.
-pub fn build_apps(manifests: &[AppManifest], agenda: SharedAgenda, settings: &Settings, paths: &Paths, system: System) -> Vec<Box<dyn App>> {
+pub fn build_apps(manifests: &[AppManifest], agenda: SharedAgenda, settings: &Settings, paths: &Paths, system: System, fonts: &Rc<Fonts>) -> Vec<Box<dyn App>> {
     let koreader = manifests.iter().find(|m| m.id == KOREADER_ID).cloned();
     for m in manifests.iter().filter(|m| m.id != KOREADER_ID && m.placement == Placement::Tab) {
         eprintln!("home: plugin '{}' has placement = tab, which is not supported yet; not shown", m.id);
     }
     let plugins: Vec<AppManifest> =
         manifests.iter().filter(|m| m.id != KOREADER_ID && m.placement == Placement::More).cloned().collect();
-    let library = Library::new(paths.documents_dir(), koreader).shared();
+    let library = Library::new(paths.documents_dir(), koreader, fonts.clone()).shared();
     vec![
         Box::new(TodayApp::new(agenda.clone(), library.clone())),
         Box::new(BooksApp::new(library)),
@@ -40,7 +42,8 @@ pub struct Shell {
     apps: Vec<Box<dyn App>>,
     layout: TodayTabsLayout,
     selected: usize,
-    pub fonts: Fonts,
+    /// Shared with the books library, which shows titles these fonts can draw.
+    pub fonts: Rc<Fonts>,
     /// Changed only through `set_settings`, which tells every app and saves them.
     settings: Settings,
     settings_path: PathBuf,
@@ -68,8 +71,9 @@ impl Shell {
         paths: &Paths,
         system: System,
     ) -> Self {
+        let fonts = Rc::new(fonts);
         let mut shell = Shell {
-            apps: build_apps(manifests, agenda, &settings, paths, system.clone()),
+            apps: build_apps(manifests, agenda, &settings, paths, system.clone(), &fonts),
             layout: TodayTabsLayout::new(),
             selected: 0,
             fonts,
@@ -139,6 +143,25 @@ impl Shell {
 
     pub fn selected(&self) -> usize {
         self.selected
+    }
+
+    /// Where the owner is (tab, focus, Books place), saved before a hand-off.
+    pub fn ui_state(&self, now_unix: i64) -> UiState {
+        let books = self.apps.iter().find_map(|a| a.books_place()).unwrap_or_default();
+        UiState { saved_unix: now_unix, tab: self.selected, focused: self.layout.focused(), books }
+    }
+
+    /// Goes back to a place saved by `ui_state` (a tab that does not exist: no change).
+    pub fn restore(&mut self, s: &UiState) {
+        for app in &mut self.apps {
+            app.restore_books_place(&s.books);
+        }
+        if let Some(app) = self.apps.get_mut(s.tab) {
+            self.selected = s.tab;
+            if s.focused {
+                self.layout.focus(app.as_mut());
+            }
+        }
     }
 
     /// Keyboard focus is inside the selected app (not on the tab bar).

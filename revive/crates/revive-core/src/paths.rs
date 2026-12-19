@@ -29,6 +29,8 @@ impl Paths {
     pub fn enabled_flag(&self) -> PathBuf { self.var.join("ENABLED") }
     pub fn pid_file(&self) -> PathBuf { self.run.join("session.pid") }
     pub fn handoff(&self) -> PathBuf { self.run.join("next.json") }
+    /// Where home was (tab, Books folder) before its last hand-off.
+    pub fn ui_state(&self) -> PathBuf { self.run.join("ui-state.json") }
     pub fn apps_dir(&self) -> PathBuf { self.us.join("apps") }
     pub fn log_file(&self) -> PathBuf { self.us.join("logs").join("session.log") }
     pub fn tz_file(&self) -> PathBuf { self.us.join("TZ") }
@@ -63,6 +65,7 @@ mod tests {
         let p = Paths::from_root(Some(Path::new("/tmp/x")));
         assert_eq!(p.settings(), PathBuf::from("/tmp/x/var/settings.toml"));
         assert_eq!(p.handoff(), PathBuf::from("/tmp/x/run/next.json"));
+        assert_eq!(p.ui_state(), PathBuf::from("/tmp/x/run/ui-state.json"));
         assert_eq!(p.dont_start_framework(), PathBuf::from("/tmp/x/DONT_START_FRAMEWORK"));
         assert_eq!(p.documents_dir(), PathBuf::from("/tmp/x/documents"));
         assert_eq!(Paths::from_root(None).documents_dir(), PathBuf::from("/mnt/us/documents"));

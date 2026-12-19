@@ -53,6 +53,14 @@ impl TodayTabsLayout {
     pub fn new() -> Self { Self::default() }
     pub fn focused(&self) -> bool { self.focused }
 
+    /// Moves focus into `app` if it takes focus (coming back to a saved place).
+    pub fn focus(&mut self, app: &mut dyn App) {
+        if app.takes_focus() {
+            self.focused = true;
+            app.set_focused(true);
+        }
+    }
+
     fn unfocus(&mut self, app: &mut dyn App) -> AppAction {
         self.focused = false;
         app.set_focused(false);

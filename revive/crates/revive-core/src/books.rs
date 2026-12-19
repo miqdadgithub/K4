@@ -1,5 +1,6 @@
 //! The books in the documents folder, with KOReader's reading progress from its sidecar
 //! files (`<book without extension>.sdr/metadata.<ext>.lua`, written by its dump.lua).
+use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -36,34 +37,88 @@ impl Book {
     }
 }
 
-/// Every book under `root`, folders inside it too (hidden entries, `.sdr` folders and names
-/// that are not UTF-8 are skipped): opened books first, most recently read first, then the
-/// rest by title. `title_ok` says whether KOReader's title can be shown; if not, the file
-/// name is. Unreadable folders and sidecars are skipped.
+/// Where the Books tab is in the library, kept across a hand-off.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BooksPlace {
+    /// The Recent list is shown (else `folder`).
+    pub recent: bool,
+    /// The folder shown, relative to the documents folder (empty: the top level).
+    pub folder: String,
+    /// The selected entry, relative to the documents folder (empty: the first row).
+    pub selected: String,
+    /// Books sorted by title (else most recently read first).
+    pub by_title: bool,
+}
+
+/// One folder's listing: its folders by name, each with how many entries it holds, and
+/// its own books sorted like `scan_books`.
+#[derive(Debug, Default)]
+pub struct Folder {
+    pub folders: Vec<(String, usize)>,
+    pub books: Vec<Book>,
+}
+
+/// Lists `dir` (see `entries` for what is left out). `title_ok` as for `scan_books`.
+pub fn read_folder(dir: &Path, title_ok: impl Fn(&str) -> bool) -> Folder {
+    let (names, files) = entries(dir);
+    let mut folders: Vec<(String, usize)> = names
+        .into_iter()
+        .map(|n| {
+            let (f, b) = entries(&dir.join(&n));
+            (n, f.len() + b.len())
+        })
+        .collect();
+    folders.sort_by_cached_key(|(n, _)| (n.to_lowercase(), n.clone()));
+    let mut books: Vec<Book> = files.iter().map(|n| book(dir, n, &title_ok)).collect();
+    sort_books(&mut books, false);
+    Folder { folders, books }
+}
+
+/// Every book under `root`, folders inside it too: opened books first, most recently read
+/// first, then the rest by title. `title_ok` says whether a title can be shown: if
+/// KOReader's cannot, the file name is; if neither can, `Untitled (epub)`. Unreadable
+/// folders and sidecars are skipped.
 pub fn scan_books(root: &Path, title_ok: impl Fn(&str) -> bool) -> Vec<Book> {
     let mut books = Vec::new();
     let mut dirs = vec![root.to_path_buf()];
     while let Some(dir) = dirs.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else { continue };
-        for entry in entries.flatten() {
-            let (name, Ok(kind)) = (entry.file_name(), entry.file_type()) else { continue };
-            let Some(name) = name.to_str().filter(|n| !n.starts_with('.')) else { continue };
-            if kind.is_dir() && !name.ends_with(".sdr") {
-                dirs.push(entry.path());
-            } else if kind.is_file() {
-                books.extend(book(&dir, name, &title_ok));
-            }
-        }
+        let (folders, files) = entries(&dir);
+        dirs.extend(folders.iter().map(|n| dir.join(n)));
+        books.extend(files.iter().map(|n| book(&dir, n, &title_ok)));
     }
-    books.sort_by_cached_key(|b| (b.last_opened.is_none(), Reverse(b.last_opened), b.title.to_lowercase(), b.path.clone()));
+    sort_books(&mut books, false);
     books
 }
 
-fn book(dir: &Path, name: &str, title_ok: &impl Fn(&str) -> bool) -> Option<Book> {
-    let (stem, ext) = name.rsplit_once('.')?;
-    if !BOOK_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()) {
-        return None;
+/// Opened books first, most recently read first, then by title; `by_title`: by title only.
+pub fn sort_books(books: &mut [Book], by_title: bool) {
+    books.sort_by_cached_key(|b| {
+        let opened = if by_title { None } else { b.last_opened };
+        (opened.is_none(), Reverse(opened), b.title.to_lowercase(), b.path.clone())
+    });
+}
+
+/// The folder and book names in `dir`. Left out: hidden entries, `.sdr` folders, Amazon's
+/// `dictionaries`, other files (KUAL's `.azw2` too), symlinks and names that are not UTF-8.
+fn entries(dir: &Path) -> (Vec<String>, Vec<String>) {
+    let (mut folders, mut books) = (Vec::new(), Vec::new());
+    let Ok(read) = fs::read_dir(dir) else { return (folders, books) };
+    for entry in read.flatten() {
+        let (name, Ok(kind)) = (entry.file_name(), entry.file_type()) else { continue };
+        let Some(name) = name.to_str().filter(|n| !n.starts_with('.')) else { continue };
+        if kind.is_dir() && !name.ends_with(".sdr") && !name.eq_ignore_ascii_case("dictionaries") {
+            folders.push(name.to_string());
+        } else if kind.is_file() && name.rsplit_once('.').is_some_and(|(_, ext)| BOOK_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str())) {
+            books.push(name.to_string());
+        }
     }
+    (folders, books)
+}
+
+/// The book `name` (a book file name from `entries`) in `dir`.
+fn book(dir: &Path, name: &str, title_ok: &impl Fn(&str) -> bool) -> Book {
+    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
     let sidecar = dir.join(format!("{stem}.sdr")).join(format!("metadata.{ext}.lua"));
     let (mut percent, mut title, mut last_opened) = (None, None, None);
     if let Ok(bytes) = fs::read(&sidecar) {
@@ -72,8 +127,11 @@ fn book(dir: &Path, name: &str, title_ok: &impl Fn(&str) -> bool) -> Option<Book
         title = doc_title(&text).filter(|t| title_ok(t));
         last_opened = fs::metadata(&sidecar).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs());
     }
-    let title = title.unwrap_or_else(|| stem.replace('_', " ").trim().to_string());
-    Some(Book { path: dir.join(name), title, ext: ext.into(), percent, last_opened })
+    let file_title = stem.replace('_', " ").trim().to_string();
+    let title = title
+        .or_else(|| Some(file_title).filter(|t| !t.is_empty() && title_ok(t)))
+        .unwrap_or_else(|| format!("Untitled ({})", ext.to_ascii_lowercase()));
+    Book { path: dir.join(name), title, ext: ext.into(), percent, last_opened }
 }
 
 /// The value of `    ["key"] = value,` at the top level of a sidecar (indented 4 spaces).

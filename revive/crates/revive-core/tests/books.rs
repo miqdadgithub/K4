@@ -1,4 +1,4 @@
-use revive_core::books::{scan_books, Book};
+use revive_core::books::{read_folder, scan_books, sort_books, Book};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -159,4 +159,55 @@ fn five_hundred_files_scan_quickly() {
     let took = start.elapsed();
     assert_eq!(books.len(), 500);
     assert!(took < Duration::from_millis(200), "took {took:?}");
+}
+
+#[test]
+fn a_folder_lists_its_folders_with_counts_then_its_own_books() {
+    let t = Tree::new("folder");
+    t.file("Want to Read/Dune.epub");
+    t.file("Want to Read/Sci-Fi/Foundation.epub");
+    t.file("Want to Read/Sci-Fi/Hyperion.epub");
+    t.file("arabic/Al_Muqaddimah.epub");
+    t.file("Read/.hidden.epub");
+    t.file("Loose.pdf");
+    t.file("Loose.sdr/metadata.pdf.lua");
+    t.file("dictionaries/Oxford.mobi");
+    t.file("Dictionaries2/x.epub");
+    t.file(".git/a.epub");
+    t.file("KUAL-KDK.azw2");
+    let top = read_folder(&t.0, all);
+    assert_eq!(top.folders, [("arabic".to_string(), 1), ("Dictionaries2".to_string(), 1), ("Read".to_string(), 0), ("Want to Read".to_string(), 2)]);
+    assert_eq!(titles(&top.books), ["Loose"], "only this folder's own books");
+    let inside = read_folder(&t.0.join("Want to Read"), all);
+    assert_eq!(inside.folders, [("Sci-Fi".to_string(), 2)]);
+    assert_eq!(titles(&inside.books), ["Dune"]);
+    let empty = read_folder(&t.0.join("Read"), all);
+    assert!(empty.folders.is_empty() && empty.books.is_empty());
+    assert!(read_folder(&t.0.join("missing"), all).books.is_empty());
+    assert_eq!(scan_books(&t.0, all).len(), 6, "dictionaries and azw2 are never books");
+}
+
+#[test]
+fn folder_books_sort_by_recent_or_by_title() {
+    let t = Tree::new("sort");
+    for (name, age) in [("b old.pdf", 1000), ("c new.pdf", 10)] {
+        t.file(name);
+        t.sidecar(name, &meta("0.5", ""), age);
+    }
+    t.file("a fresh.epub");
+    let mut books = read_folder(&t.0, all).books;
+    assert_eq!(titles(&books), ["c new", "b old", "a fresh"]);
+    sort_books(&mut books, true);
+    assert_eq!(titles(&books), ["a fresh", "b old", "c new"]);
+    sort_books(&mut books, false);
+    assert_eq!(titles(&books), ["c new", "b old", "a fresh"]);
+}
+
+#[test]
+fn a_name_the_font_cannot_draw_and_no_title_is_untitled() {
+    let t = Tree::new("untitled");
+    t.file("كتاب.epub");
+    t.file("Latin.EPUB");
+    let books = read_folder(&t.0, |s: &str| s.is_ascii()).books;
+    assert_eq!(titles(&books), ["Latin", "Untitled (epub)"]);
 }

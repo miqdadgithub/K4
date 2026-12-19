@@ -2,9 +2,11 @@ use k4_platform::{
     http_get, read_status, restore_driver_defaults_at, set_skip_buffers_equal, set_update_mode, Display, EinkFb, GrayFrame, InputReader, Rect,
     Refresh, System, UpdateMode, SKIP_BUFFERS_EQUAL_PATH, UPDATE_OVERRIDE_PATH,
 };
+use revive_core::ui_state::{load_ui_state, save_ui_state};
 use revive_core::{load_settings, local_now, scan_apps, write_handoff, AppAction, GestureTracker, Paths};
 use revive_home::agenda::Agenda;
 use revive_home::shell::{Presenter, Shell, Update};
+use revive_home::today::now_unix;
 use revive_home::weather_task::WeatherTask;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -70,6 +72,10 @@ fn run() -> std::io::Result<()> {
     let agenda = Agenda::load(&paths).shared();
     timing.mark("Agenda::load", t);
     let mut shell = Shell::new(fonts, settings, &manifests, local_now(), status, agenda, &paths, System::real());
+    // Back from KOReader (or a restart): the same tab, Books folder and book as before.
+    if let Some(s) = load_ui_state(&paths.ui_state(), now_unix()) {
+        shell.restore(&s);
+    }
     let mut weather = WeatherTask::start(paths.weather_cache(), &mut shell, |url: &str| http_get(url, WGET_TIMEOUT_S));
 
     let mut fb = EinkFb::open("/dev/fb0")?;
@@ -116,6 +122,9 @@ fn run() -> std::io::Result<()> {
                     eprintln!("home: cannot draw hand-off message: {e}");
                 }
                 let _ = std::fs::create_dir_all(&paths.run);
+                if let Err(e) = save_ui_state(&paths.ui_state(), &shell.ui_state(now_unix())) {
+                    eprintln!("home: cannot write {}: {e}", paths.ui_state().display());
+                }
                 match write_handoff(&paths.handoff(), h) {
                     Ok(()) => return Ok(()),
                     Err(e) => eprintln!("home: cannot write {}: {e}", paths.handoff().display()),

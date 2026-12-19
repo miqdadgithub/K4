@@ -82,7 +82,8 @@ pub struct TodayApp {
     message: Option<String>,
 }
 
-pub(crate) fn now_unix() -> i64 {
+/// Seconds since 1970 (0 if the clock is before it).
+pub fn now_unix() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
@@ -317,7 +318,7 @@ impl App for TodayApp {
 
         let head = TextStyle { weight: Weight::Bold, size: 18.0, grey: 0 };
         let mut card_y = y + 26;
-        self.library.borrow_mut().refresh(f);
+        self.library.borrow_mut().refresh();
         if let Some(book) = self.continue_book() {
             let card = Rect { x, y: card_y, w, h: BOOK_CARD_H };
             let inner = draw_card(cx.canvas, card);

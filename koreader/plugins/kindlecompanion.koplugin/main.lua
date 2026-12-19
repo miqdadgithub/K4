@@ -43,7 +43,7 @@ local revive_book = os.getenv("REVIVE_LAUNCHED") == "1"
 
 function Companion:init()
     self.ui.menu:registerToMainMenu(self)
-    self:bolderTextByDefault()
+    self:darkerTextByDefault()
     if not self.ui.document then
         revive_book = false
     elseif revive_book then
@@ -54,16 +54,24 @@ function Companion:init()
     end
 end
 
--- Text one step bolder (Font Weight +1: the Medium weight) for books without a weight of
--- their own, unless a default was already chosen.
-function Companion:bolderTextByDefault()
-    if G_reader_settings:readSetting("copt_font_base_weight") ~= nil then return end
-    G_reader_settings:saveSetting("copt_font_base_weight", 1)
-    -- The open book loaded its defaults before plugins start; a weight saved with the book
-    -- still wins when its settings are read next.
+-- Darker book text by default, unless a default was already chosen: Font Weight +1 (the
+-- Medium weight) for EPUB-like books, Contrast 1.5 for PDFs and DjVu (stock: 0 and 1.0).
+local darker_defaults = {
+    { key = "copt_font_base_weight", option = "font_base_weight", stock = 0, darker = 1 },
+    { key = "kopt_contrast", option = "contrast", stock = 1, darker = 1.5 },
+}
+
+function Companion:darkerTextByDefault()
     local configurable = self.ui.document and self.ui.document.configurable
-    if configurable and configurable.font_base_weight == 0 then
-        configurable.font_base_weight = 1
+    for _, d in ipairs(darker_defaults) do
+        if G_reader_settings:readSetting(d.key) == nil then
+            G_reader_settings:saveSetting(d.key, d.darker)
+            -- The open book loaded its defaults before plugins start; a value saved with
+            -- the book still wins when its settings are read next.
+            if configurable and configurable[d.option] == d.stock then
+                configurable[d.option] = d.darker
+            end
+        end
     end
 end
 

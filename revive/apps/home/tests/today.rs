@@ -54,7 +54,7 @@ fn sample(a: &SharedAgenda) {
     add_task(a, "Someday", None);
 }
 /// No books: the documents folder does not exist.
-fn no_books() -> SharedLibrary { Library::new(PathBuf::from("/nonexistent/revive-documents"), None).shared() }
+fn no_books() -> SharedLibrary { Library::new(PathBuf::from("/nonexistent/revive-documents"), None, Rc::new(Fonts::embedded())).shared() }
 fn today_app(a: &SharedAgenda) -> TodayApp {
     let mut app = TodayApp::new(a.clone(), no_books());
     app.set_now(&FRIDAY);
@@ -433,7 +433,7 @@ fn read_book(root: &TempRoot, rel: &str, percent: f32, age_s: u64) -> PathBuf {
     book
 }
 fn reading_app(root: &TempRoot, a: &SharedAgenda, with_koreader: bool) -> TodayApp {
-    let library = Library::new(root.paths().documents_dir(), with_koreader.then(koreader)).shared();
+    let library = Library::new(root.paths().documents_dir(), with_koreader.then(koreader), Rc::new(Fonts::embedded())).shared();
     let mut app = TodayApp::new(a.clone(), library);
     app.set_now(&FRIDAY);
     app

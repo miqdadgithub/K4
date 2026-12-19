@@ -1,5 +1,6 @@
 #!/bin/bash
-# Build Revive v2 for the Kindle 4 (armv7 musl) and install it under /mnt/us/revive/bin.
+# Build Revive v2 for the Kindle 4 (armv7 musl) and install it under /mnt/us/revive/bin;
+# without --bin, also update the Kindle Companion KOReader plugin when KOReader is there.
 # Usage: tools/deploy.sh <kindle-ip> [--bin NAME]     (NAME: home | revive-session)
 set -eu
 
@@ -36,3 +37,15 @@ for b in $BINS; do
   $SSH "chmod +x $DEST/$b.new && mv $DEST/$b.new $DEST/$b"
   echo "deployed $b"
 done
+
+# The plugin returns to Revive when a book opened from Revive is closed. Same temp-then-mv.
+PLUGIN_SRC="$HERE/../koreader/plugins/kindlecompanion.koplugin"
+PLUGIN=/mnt/us/koreader/plugins/kindlecompanion.koplugin
+if [ "$BINS" = "home revive-session" ] && $SSH "[ -d /mnt/us/koreader/plugins ]"; then
+  $SSH "mkdir -p $PLUGIN"
+  for f in main.lua _meta.lua; do
+    $SSH "cat > $PLUGIN/$f.new" < "$PLUGIN_SRC/$f"
+    $SSH "mv $PLUGIN/$f.new $PLUGIN/$f"
+  done
+  echo "deployed kindlecompanion.koplugin"
+fi

@@ -21,6 +21,9 @@ pub enum Icon {
     Snow,
     Fog,
     Thunder,
+    Folder,
+    /// Recently read.
+    Clock,
 }
 
 /// Square drawing area with a unit scale (1 unit = size / 28 px).
@@ -213,6 +216,15 @@ pub fn draw_icon(c: &mut Canvas, icon: Icon, r: Rect, grey: u8) {
             g.line(15.5, 19.0, 11.5, 23.5, 2.4);
             g.line(11.5, 23.5, 16.5, 23.5, 2.4);
             g.line(16.5, 23.5, 12.5, 27.0, 2.4);
+        }
+        Icon::Folder => {
+            g.fill(2.0, 5.0, 11.0, 5.0);
+            g.outline(2.0, 8.0, 24.0, 16.0, 2.5, 2.0);
+        }
+        Icon::Clock => {
+            g.outline(3.0, 3.0, 22.0, 22.0, 2.5, 11.0);
+            g.line(14.0, 14.5, 14.0, 8.0, 2.4);
+            g.line(14.0, 14.5, 18.5, 17.0, 2.4);
         }
     }
     g.c.mark_dirty(r);
