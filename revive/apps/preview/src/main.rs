@@ -156,7 +156,8 @@ fn today_shell_with(f: Fonts, fill: fn(&SharedAgenda) -> Result<(), String>) -> 
     let root = SampleRoot::new();
     let agenda = root.agenda();
     fill(&agenda)?;
-    let mut shell = Shell::new(f, Settings::default(), &[], NOW, status, agenda);
+    let settings = Settings { user_name: "Alex".into(), ..Settings::default() };
+    let mut shell = Shell::new(f, settings, &[], NOW, status, agenda);
     shell.render();
     Ok(shell)
 }
@@ -183,7 +184,7 @@ fn render(screen: &str) -> Result<Canvas, String> {
             draw_top_bar(&mut c, &f, &m, DARKNESS);
         }
         "tabbar" => {
-            let tabs: Vec<TabItem> = [("Home", Icon::Home), ("Read", Icon::Read), ("Calendar", Icon::Calendar), ("Tasks", Icon::Tasks), ("More", Icon::More)]
+            let tabs: Vec<TabItem> = [("Home", Icon::Home), ("Books", Icon::Books), ("Calendar", Icon::Calendar), ("Tasks", Icon::Tasks), ("Settings", Icon::Settings)]
                 .into_iter()
                 .map(|(label, icon)| TabItem { label: label.into(), icon })
                 .collect();

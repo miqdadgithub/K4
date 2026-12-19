@@ -65,11 +65,40 @@ fn render(app: &mut TodayApp) -> Canvas {
     app.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: FRIDAY, status: &st }, CONTENT);
     c
 }
+fn render_named(app: &mut TodayApp, name: &str) -> Canvas {
+    let f = Fonts::embedded();
+    let mut c = Canvas::new(600, 800);
+    let s = Settings { user_name: name.into(), ..Settings::default() };
+    let st = status();
+    app.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: FRIDAY, status: &st }, CONTENT);
+    c
+}
 fn done(a: &SharedAgenda, summary: &str) -> bool {
     a.borrow().tasks.tasks().iter().find(|t| t.summary == summary).unwrap().done
 }
 
 // ---------------------------------------------------------------- brief tests
+
+#[test]
+fn greeting_shows_the_name_and_long_names_stay_inside() {
+    let root = TempRoot::new("name");
+    let a = agenda(&root);
+    // The greeting line's band (baseline 189 under the clock and the date).
+    let ink = |c: &Canvas| (168..198u32).flat_map(|y| (0..600u32).map(move |x| (x, y))).filter(|&(x, y)| c.frame.get(x, y) < 128).count();
+    let plain = render_named(&mut today_app(&a), "");
+    let named = render_named(&mut today_app(&a), "Alex");
+    assert!(ink(&named) > ink(&plain) + 50, "the name is drawn");
+    assert_eq!(ink(&render_named(&mut today_app(&a), "   ")), ink(&plain), "a blank name is no name");
+    let long = render_named(&mut today_app(&a), &"Alex ".repeat(30));
+    for y in 160..200 {
+        for x in 600 - 22..600 {
+            assert_eq!(long.frame.get(x, y), 255, "pixel {x},{y} past the margin");
+        }
+    }
+    // The weather dash still ends the line.
+    let right = (168..198u32).flat_map(|y| (0..600u32).map(move |x| (x, y))).filter(|&(x, y)| long.frame.get(x, y) < 128).map(|(x, _)| x).max();
+    assert!(right.unwrap() > 540, "line runs to the right margin: {right:?}");
+}
 
 #[test]
 fn today_lists_events_then_tasks() {

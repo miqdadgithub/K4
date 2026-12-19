@@ -16,9 +16,10 @@ pub const NO_WEATHER: &str = "—";
 fn tab_icon(app_id: &str) -> Icon {
     match app_id {
         "home" => Icon::Home,
-        "read" => Icon::Read,
+        "books" => Icon::Books,
         "calendar" => Icon::Calendar,
         "tasks" => Icon::Tasks,
+        "settings" => Icon::Settings,
         _ => Icon::More,
     }
 }
@@ -36,9 +37,9 @@ pub trait HomeLayout {
 /// gesture goes to the app first. Back and Up return focus to the tab bar, and Left/Right
 /// switch tabs, only when the app answers them with `AppAction::None` (an app with an open
 /// editor or its own Left/Right meaning keeps them). On a tab whose app does
-/// not take focus, Select is passed to the app as `Tap(Select)` (Read launches KOReader).
-/// `Hold(Select)` is always passed to the current app, focused or not, so More's
-/// "Hold Select to return to the Amazon UI" works straight from the tab bar.
+/// not take focus, Select is passed to the app as `Tap(Select)` (Books opens KOReader).
+/// `Hold(Select)` is always passed to the current app, focused or not; apps with
+/// hold-to-confirm actions must ignore it while unfocused.
 /// An app answering `AppAction::SwitchTab(n)` loses focus and tab `n` is shown, counted
 /// as a tab switch (the layout answers `Redraw`). A focused app that no longer
 /// `takes_focus()` after a gesture (nothing left to select) loses focus.
@@ -192,6 +193,12 @@ mod tests {
         vec![mk("home", false, none), mk("read", false, launch), mk("calendar", false, none), mk("tasks", false, none), mk("more", true, redraw_but_nav)]
     }
 
+    #[test] fn tab_icons() {
+        assert_eq!(tab_icon("books"), Icon::Books);
+        assert_eq!(tab_icon("settings"), Icon::Settings);
+        assert_eq!(tab_icon("calendar"), Icon::Calendar);
+        assert_eq!(tab_icon("plugin"), Icon::More);
+    }
     #[test] fn tabs_wrap_and_home_resets() {
         let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new(); let mut sel = 0;
         l.on_gesture(Gesture::Tap(Key::Left), &mut apps, &mut sel); assert_eq!(sel, 4);

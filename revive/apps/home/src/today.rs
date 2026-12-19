@@ -11,7 +11,7 @@ use ink_ui::{draw_card, Canvas, Fonts, ListRow, RowStyle, TextStyle, Weight, MAR
 use k4_platform::{Key, Rect};
 use revive_cal::Date;
 use revive_core::layout::NO_WEATHER;
-use revive_core::{format_date, format_time, greeting, App, AppAction, Gesture, LocalTime, RenderCx};
+use revive_core::{format_date, format_time, greeting_line, App, AppAction, Gesture, LocalTime, RenderCx};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::agenda::{Agenda, SharedAgenda};
@@ -252,8 +252,11 @@ impl App for TodayApp {
         y += 42;
         f.draw_fit(cx.canvas, &date, x, y, w, &format_date(&cx.now), dark);
         y += 30;
-        let line = format!("{} · {NO_WEATHER}", greeting(cx.now.hour));
-        f.draw_fit(cx.canvas, &muted, x, y, w, &line, dark);
+        // A long name is cut, the weather after it stays.
+        let weather = format!(" · {NO_WEATHER}");
+        let ww = f.measure(&muted, &weather).min(w);
+        let gw = f.draw_fit(cx.canvas, &muted, x, y, w - ww, &greeting_line(cx.now.hour, &cx.settings.user_name), dark);
+        f.draw_fit(cx.canvas, &muted, x + gw, y, w - gw, &weather, dark);
 
         let rows = self.rows();
         self.settle(&rows);

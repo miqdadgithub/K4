@@ -6,10 +6,11 @@ use k4_platform::Rect;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
     Home,
-    Read,
+    Books,
     Calendar,
     Tasks,
     More,
+    Settings,
     Wifi,
     WifiOff,
     Battery,
@@ -113,7 +114,7 @@ pub fn draw_icon(c: &mut Canvas, icon: Icon, r: Rect, grey: u8) {
             g.line(4.0, 25.0, 24.0, 25.0, 2.6);
             g.fill(11.0, 16.0, 6.0, 9.0);
         }
-        Icon::Read => {
+        Icon::Books => {
             g.outline(2.0, 5.0, 24.0, 19.0, 2.5, 2.0);
             g.fill(13.0, 5.0, 2.2, 19.0);
             g.fill(5.0, 10.0, 6.0, 2.0);
@@ -141,6 +142,14 @@ pub fn draw_icon(c: &mut Canvas, icon: Icon, r: Rect, grey: u8) {
             g.disc(5.0, 14.0, 2.8);
             g.disc(14.0, 14.0, 2.8);
             g.disc(23.0, 14.0, 2.8);
+        }
+        Icon::Settings => {
+            // A gear: eight teeth around a ring.
+            for i in 0..8 {
+                let (sin, cos) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                g.line(14.0 + 9.0 * cos, 14.0 + 9.0 * sin, 14.0 + 11.8 * cos, 14.0 + 11.8 * sin, 4.4);
+            }
+            g.outline(4.5, 4.5, 19.0, 19.0, 3.8, 9.5);
         }
         Icon::Wifi => g.wifi_arcs(),
         Icon::WifiOff => {

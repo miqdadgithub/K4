@@ -8,28 +8,25 @@ use std::io;
 use std::time::Duration;
 
 use crate::agenda::SharedAgenda;
-use crate::more::MoreApp;
+use crate::books::{BooksApp, KOREADER_ID};
 use crate::calendar::CalendarApp;
-use crate::read::{ReadApp, KOREADER_ID};
+use crate::placeholder::PlaceholderApp;
 use crate::tasks::TasksApp;
 use crate::today::TodayApp;
 
-/// Home tabs in order: Home, Read, Calendar, Tasks, More. The `koreader` manifest backs
-/// the Read tab; other plugins with `placement = more` are listed under More. The Calendar
-/// and Tasks tabs and the Home card share `agenda`.
+/// Home tabs in order: Home, Books, Calendar, Tasks, Settings. The `koreader` manifest
+/// backs the Books tab. The Calendar and Tasks tabs and the Home card share `agenda`.
 pub fn build_apps(manifests: &[AppManifest], agenda: SharedAgenda) -> Vec<Box<dyn App>> {
     let koreader = manifests.iter().find(|m| m.id == KOREADER_ID).cloned();
     for m in manifests.iter().filter(|m| m.id != KOREADER_ID && m.placement == Placement::Tab) {
         eprintln!("home: plugin '{}' has placement = tab, which is not supported yet; not shown", m.id);
     }
-    let more: Vec<AppManifest> =
-        manifests.iter().filter(|m| m.id != KOREADER_ID && m.placement == Placement::More).cloned().collect();
     vec![
         Box::new(TodayApp::new(agenda.clone())),
-        Box::new(ReadApp::new(koreader)),
+        Box::new(BooksApp::new(koreader)),
         Box::new(CalendarApp::new(agenda.clone())),
         Box::new(TasksApp::new(agenda)),
-        Box::new(MoreApp::new(more)),
+        Box::new(PlaceholderApp::new("settings", "Settings")),
     ]
 }
 

@@ -13,7 +13,7 @@ fn model(title: &str) -> TopBarModel {
 }
 
 fn tabs5() -> Vec<TabItem> {
-    [("Home", Icon::Home), ("Read", Icon::Read), ("Calendar", Icon::Calendar), ("Tasks", Icon::Tasks), ("More", Icon::More)]
+    [("Home", Icon::Home), ("Books", Icon::Books), ("Calendar", Icon::Calendar), ("Tasks", Icon::Tasks), ("Settings", Icon::Settings)]
         .into_iter()
         .map(|(l, icon)| TabItem { label: l.into(), icon })
         .collect()
@@ -74,7 +74,7 @@ fn battery_fill_grows_with_percentage() {
 
 #[test]
 fn icons_draw_something_and_stay_in_bounds() {
-    let all = [Icon::Home, Icon::Read, Icon::Calendar, Icon::Tasks, Icon::More, Icon::Wifi, Icon::WifiOff, Icon::Battery, Icon::Charging, Icon::Cloud];
+    let all = [Icon::Home, Icon::Books, Icon::Settings, Icon::Calendar, Icon::Tasks, Icon::More, Icon::Wifi, Icon::WifiOff, Icon::Battery, Icon::Charging, Icon::Cloud];
     for icon in all {
         let mut c = Canvas::new(100, 100);
         ink_ui::draw_icon(&mut c, icon, Rect { x: 30, y: 30, w: 28, h: 28 }, 0);

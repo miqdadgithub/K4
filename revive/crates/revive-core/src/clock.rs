@@ -76,6 +76,14 @@ pub fn greeting(hour: u32) -> &'static str {
     }
 }
 
+/// `Good evening, Alex` with a name (trimmed), else just `Good evening`.
+pub fn greeting_line(hour: u32, name: &str) -> String {
+    match name.trim() {
+        "" => greeting(hour).to_string(),
+        name => format!("{}, {name}", greeting(hour)),
+    }
+}
+
 /// `Sunday, 6 December`. Out-of-range fields are wrapped/clamped rather than panicking.
 pub fn format_date(t: &LocalTime) -> String {
     let wd = WEEKDAYS[(t.weekday % 7) as usize];
@@ -99,6 +107,12 @@ mod tests {
     use super::*;
     #[test] fn greetings() { assert_eq!(greeting(5), "Good morning"); assert_eq!(greeting(12), "Good afternoon"); assert_eq!(greeting(17), "Good evening"); assert_eq!(greeting(22), "Good night"); assert_eq!(greeting(3), "Good night"); }
     #[test] fn greeting_boundaries() { assert_eq!(greeting(4), "Good night"); assert_eq!(greeting(11), "Good morning"); assert_eq!(greeting(16), "Good afternoon"); assert_eq!(greeting(21), "Good evening"); assert_eq!(greeting(99), "Good night"); }
+    #[test] fn greeting_with_name() {
+        assert_eq!(greeting_line(18, "Alex"), "Good evening, Alex");
+        assert_eq!(greeting_line(18, "  Alex \t"), "Good evening, Alex");
+        assert_eq!(greeting_line(9, ""), "Good morning");
+        assert_eq!(greeting_line(9, "   "), "Good morning");
+    }
     #[test] fn date_and_time_format() { let t = LocalTime{year:2026,month:12,day:6,weekday:0,hour:14,minute:32}; assert_eq!(format_date(&t), "Sunday, 6 December"); assert_eq!(format_time(&t,true), "14:32"); assert_eq!(format_time(&t,false), "2:32 PM"); }
     #[test] fn twelve_hour_edges() {
         let t = |hour, minute| LocalTime{year:2026,month:1,day:1,weekday:4,hour,minute};

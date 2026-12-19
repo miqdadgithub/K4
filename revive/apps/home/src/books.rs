@@ -1,4 +1,5 @@
-//! The Read tab: hands over to KOReader (installed as a plugin with id `koreader`).
+//! The Books tab. Until the library lands it only opens KOReader (installed as a plugin
+//! with id `koreader`) with Select.
 use ink_ui::{draw_card, TextStyle, Weight, MARGIN};
 use k4_platform::{Key, Rect};
 use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, RenderCx};
@@ -8,16 +9,18 @@ use crate::placeholder::{draw_muted, draw_page_title};
 pub const KOREADER_ID: &str = "koreader";
 pub const NOT_INSTALLED: &str = "KOReader is not installed";
 pub const INSTALL_HINT: &str = "Install KOReader to /mnt/us/koreader";
-pub const OPEN_HINT: &str = "Press Select to open your books";
+pub const OPEN_KOREADER: &str = "Open KOReader";
+pub const OPEN_HINT: &str = "Press Select";
+pub const LIBRARY_SOON: &str = "Your library is coming soon";
 
-pub struct ReadApp {
+pub struct BooksApp {
     koreader: Option<AppManifest>,
     message: Option<&'static str>,
 }
 
-impl ReadApp {
+impl BooksApp {
     pub fn new(koreader: Option<AppManifest>) -> Self {
-        ReadApp { koreader, message: None }
+        BooksApp { koreader, message: None }
     }
 
     /// The message shown after the last Select (tests and logging).
@@ -26,22 +29,23 @@ impl ReadApp {
     }
 }
 
-impl App for ReadApp {
+impl App for BooksApp {
     fn id(&self) -> &str {
-        "read"
+        "books"
     }
 
     fn title(&self) -> &str {
-        "Read"
+        "Books"
     }
 
     fn render(&mut self, cx: &mut RenderCx, area: Rect) {
-        let y = draw_page_title(cx, area, "Read");
-        let card = Rect { x: area.x + MARGIN, y: y + 26, w: area.w - 2 * MARGIN, h: 92 };
+        let y = draw_page_title(cx, area, "Books");
+        draw_muted(cx, area.x + MARGIN, y + 36, area.w - 2 * MARGIN, LIBRARY_SOON);
+        let card = Rect { x: area.x + MARGIN, y: y + 62, w: area.w - 2 * MARGIN, h: 92 };
         let inner = draw_card(cx.canvas, card);
         let head = TextStyle { weight: Weight::Bold, size: 22.0, grey: 0 };
         let (title, hint) = match &self.koreader {
-            Some(m) => (m.name.as_str(), OPEN_HINT),
+            Some(_) => (OPEN_KOREADER, OPEN_HINT),
             None => (NOT_INSTALLED, INSTALL_HINT),
         };
         cx.fonts.draw_fit(cx.canvas, &head, inner.x, inner.y + 17, inner.w, title, cx.settings.text_darkness);

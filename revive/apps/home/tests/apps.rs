@@ -2,8 +2,7 @@ use ink_ui::{Canvas, Fonts};
 use k4_platform::{DeviceStatus, Display, GrayFrame, Key, Rect, Refresh, UpdateMode, WifiState};
 use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, LocalTime, Paths, Placement, RenderCx, Settings};
 use revive_home::agenda::{Agenda, SharedAgenda};
-use revive_home::more::MoreApp;
-use revive_home::read::ReadApp;
+use revive_home::books::BooksApp;
 use revive_home::shell::{diff_rect, Presenter, Shell, CLEAR_SETTLE, TAB_BAR_STRIP};
 use revive_home::today::TodayApp;
 use std::path::PathBuf;
@@ -29,30 +28,8 @@ fn agenda() -> SharedAgenda {
 fn status() -> DeviceStatus { DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected } }
 
 #[test]
-fn hold_select_in_more_returns_to_stock() {
-    let mut more = MoreApp::new(vec![]);
-    more.set_focused(true);
-    assert!(matches!(more.on_gesture(Gesture::Hold(Key::Select)), AppAction::Handoff(Handoff::ReturnToStock)));
-}
-
-#[test]
-fn more_lists_plugins_then_return_item() {
-    let mut more = MoreApp::new(vec![manifest("notes", Placement::More)]);
-    assert_eq!(more.items(), vec!["notes app".to_string(), "Return to Amazon UI".to_string()]);
-    more.set_focused(true);
-    // On the plugin: tap launches it, hold does not return to stock.
-    assert_eq!(more.on_gesture(Gesture::Hold(Key::Select)), AppAction::None);
-    assert!(matches!(more.on_gesture(Gesture::Tap(Key::Select)), AppAction::Handoff(Handoff::LaunchExternal { .. })));
-    assert_eq!(more.on_gesture(Gesture::Tap(Key::Up)), AppAction::None); // already at top
-    assert_eq!(more.on_gesture(Gesture::Tap(Key::Down)), AppAction::Redraw);
-    assert_eq!(more.on_gesture(Gesture::Tap(Key::Down)), AppAction::None); // already at bottom
-    assert_eq!(more.on_gesture(Gesture::Tap(Key::Select)), AppAction::None); // tap only shows the hint
-    assert_eq!(more.on_gesture(Gesture::Hold(Key::Select)), AppAction::Handoff(Handoff::ReturnToStock));
-}
-
-#[test]
-fn read_tab_without_koreader_shows_message() {
-    let mut read = ReadApp::new(None);
+fn books_tab_without_koreader_shows_message() {
+    let mut read = BooksApp::new(None);
     assert_eq!(read.last_message(), None);
     assert!(matches!(read.on_gesture(Gesture::Tap(Key::Select)), AppAction::Redraw));
     assert_eq!(read.last_message(), Some("KOReader is not installed"));
@@ -65,8 +42,9 @@ fn read_tab_without_koreader_shows_message() {
 }
 
 #[test]
-fn read_tab_with_koreader_launches_it() {
-    let mut read = ReadApp::new(Some(manifest("koreader", Placement::Tab)));
+fn books_tab_opens_koreader_with_select() {
+    let mut read = BooksApp::new(Some(manifest("koreader", Placement::Tab)));
+    assert_eq!((read.id(), read.title(), read.takes_focus()), ("books", "Books", false));
     assert_eq!(
         read.on_gesture(Gesture::Tap(Key::Select)),
         AppAction::Handoff(Handoff::LaunchExternal { program: "/mnt/us/koreader/run.sh".into(), args: vec!["-x".into()], handles_power: true })
@@ -85,10 +63,10 @@ fn today_renders_with_unset_clock() {
 }
 
 #[test]
-fn shell_has_five_tabs_in_order_and_reads_koreader_manifest() {
+fn shell_has_five_tabs_in_order() {
     let mans = vec![manifest("koreader", Placement::More), manifest("notes", Placement::More)];
     let shell = Shell::new(Fonts::embedded(), Settings::default(), &mans, SUNDAY, status(), agenda());
-    assert_eq!(shell.tab_titles(), vec!["Home", "Read", "Calendar", "Tasks", "More"]);
+    assert_eq!(shell.tab_titles(), vec!["Home", "Books", "Calendar", "Tasks", "Settings"]);
 }
 
 #[test]
@@ -150,22 +128,6 @@ fn quiet_updates_are_partial_and_do_not_count() {
     assert_eq!(p.present_quiet(&mut d, &f).unwrap(), None);
     f.set(100, 100, 0);
     assert_eq!(p.present(&mut d, &f, false).unwrap(), Some(Refresh::Partial));
-}
-
-#[test]
-fn hold_select_from_tab_bar_on_more_returns_to_stock() {
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status(), agenda());
-    shell.on_gesture(Gesture::Tap(Key::Left));
-    assert_eq!(shell.selected(), 4);
-    assert_eq!(shell.on_gesture(Gesture::Hold(Key::Select)), AppAction::Handoff(Handoff::ReturnToStock));
-}
-
-#[test]
-fn hold_select_from_tab_bar_with_plugins_does_not_launch_or_return() {
-    let mans = vec![manifest("notes", Placement::More)];
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &mans, SUNDAY, status(), agenda());
-    shell.on_gesture(Gesture::Tap(Key::Left));
-    assert_eq!(shell.on_gesture(Gesture::Hold(Key::Select)), AppAction::None);
 }
 
 #[test]

@@ -27,6 +27,20 @@ impl HomeLayoutKind {
     }
 }
 
+/// Where the weather comes from: the internet's guess (`auto`) or a typed city (`manual`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocationMode {
+    Auto,
+    Manual,
+}
+
+/// Temperature unit: `c` or `f`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TempUnit {
+    C,
+    F,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub idle_sleep_mins: u32,
@@ -40,6 +54,13 @@ pub struct Settings {
     pub weather_lon: Option<f64>,
     pub home_layout: HomeLayoutKind,
     pub clock_24h: bool,
+    /// Shown in the greeting; empty means no name.
+    pub user_name: String,
+    pub location_mode: LocationMode,
+    /// The typed city (manual) or the last one found (auto); empty if none.
+    pub location_name: String,
+    pub temp_unit: TempUnit,
+    pub wifi_on_wake: bool,
 }
 
 impl Default for Settings {
@@ -56,6 +77,11 @@ impl Default for Settings {
             weather_lon: None,
             home_layout: HomeLayoutKind::Today,
             clock_24h: true,
+            user_name: String::new(),
+            location_mode: LocationMode::Auto,
+            location_name: String::new(),
+            temp_unit: TempUnit::C,
+            wifi_on_wake: true,
         }
     }
 }
@@ -93,6 +119,26 @@ fn get_float(doc: &DocumentMut, key: &str) -> Option<f64> {
     }
 }
 
+/// The string at `key`; `None` if missing or not a string.
+fn get_str(doc: &DocumentMut, key: &str) -> Option<String> {
+    let item = doc.get(key)?;
+    let s = item.as_str().map(str::to_string);
+    if s.is_none() {
+        warn(&format!("{key} has wrong type, using default"));
+    }
+    s
+}
+
+fn get_bool(doc: &DocumentMut, key: &str, default: bool) -> bool {
+    match doc.get(key) {
+        None => default,
+        Some(item) => item.as_bool().unwrap_or_else(|| {
+            warn(&format!("{key} has wrong type, using default"));
+            default
+        }),
+    }
+}
+
 pub fn load_settings(path: &Path) -> Settings {
     let d = Settings::default();
     let text = match fs::read_to_string(path) {
@@ -121,13 +167,6 @@ pub fn load_settings(path: &Path) -> Settings {
             }
         },
     };
-    let clock_24h = match doc.get("clock_24h") {
-        None => d.clock_24h,
-        Some(item) => item.as_bool().unwrap_or_else(|| {
-            warn("clock_24h has wrong type, using default");
-            d.clock_24h
-        }),
-    };
     Settings {
         idle_sleep_mins: get_int(&doc, "idle_sleep_mins", u32::MAX as i64, d.idle_sleep_mins as i64) as u32,
         wake_interval_mins: get_int(&doc, "wake_interval_mins", u32::MAX as i64, d.wake_interval_mins as i64) as u32,
@@ -139,7 +178,19 @@ pub fn load_settings(path: &Path) -> Settings {
         weather_lat: get_float(&doc, "weather_lat"),
         weather_lon: get_float(&doc, "weather_lon"),
         home_layout,
-        clock_24h,
+        clock_24h: get_bool(&doc, "clock_24h", d.clock_24h),
+        user_name: get_str(&doc, "user_name").unwrap_or_default(),
+        // Unknown words mean the default.
+        location_mode: match get_str(&doc, "location_mode").as_deref() {
+            Some("manual") => LocationMode::Manual,
+            _ => LocationMode::Auto,
+        },
+        location_name: get_str(&doc, "location_name").unwrap_or_default(),
+        temp_unit: match get_str(&doc, "temp_unit").as_deref() {
+            Some("f") => TempUnit::F,
+            _ => TempUnit::C,
+        },
+        wifi_on_wake: get_bool(&doc, "wifi_on_wake", d.wifi_on_wake),
     }
 }
 
@@ -173,6 +224,11 @@ pub fn save_settings(path: &Path, s: &Settings) -> io::Result<()> {
     set_opt_float(&mut doc, "weather_lon", s.weather_lon);
     doc["home_layout"] = value(s.home_layout.as_str());
     doc["clock_24h"] = value(s.clock_24h);
+    doc["user_name"] = value(s.user_name.as_str());
+    doc["location_mode"] = value(if s.location_mode == LocationMode::Manual { "manual" } else { "auto" });
+    doc["location_name"] = value(s.location_name.as_str());
+    doc["temp_unit"] = value(if s.temp_unit == TempUnit::F { "f" } else { "c" });
+    doc["wifi_on_wake"] = value(s.wifi_on_wake);
     if let Some(dir) = path.parent() {
         if !dir.as_os_str().is_empty() {
             fs::create_dir_all(dir)?;
@@ -289,6 +345,54 @@ mod tests {
         save_settings(&f, &s).unwrap();
         let text = fs::read_to_string(&f).unwrap();
         assert!(!text.contains("weather_lat"));
+        assert_eq!(load_settings(&f), s);
+        fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn new_keys_default() {
+        let s = load_settings(Path::new("/nonexistent/settings.toml"));
+        assert_eq!(s.user_name, "");
+        assert_eq!(s.location_mode, LocationMode::Auto);
+        assert_eq!(s.location_name, "");
+        assert_eq!(s.temp_unit, TempUnit::C);
+        assert!(s.wifi_on_wake);
+    }
+
+    #[test]
+    fn new_keys_read() {
+        let s = load_from_str(
+            "user_name = \"Alex\"\nlocation_mode = \"manual\"\nlocation_name = \"Torino\"\ntemp_unit = \"f\"\nwifi_on_wake = false\n",
+        );
+        assert_eq!((s.user_name.as_str(), s.location_name.as_str()), ("Alex", "Torino"));
+        assert_eq!((s.location_mode, s.temp_unit, s.wifi_on_wake), (LocationMode::Manual, TempUnit::F, false));
+    }
+
+    #[test]
+    fn new_keys_wrong_types_fall_back() {
+        let s = load_from_str(
+            "user_name = 5\nlocation_mode = \"weird\"\nlocation_name = [1]\ntemp_unit = true\nwifi_on_wake = \"yes\"\ntext_darkness = 4\n",
+        );
+        assert_eq!((s.user_name.as_str(), s.location_name.as_str()), ("", ""));
+        assert_eq!((s.location_mode, s.temp_unit, s.wifi_on_wake), (LocationMode::Auto, TempUnit::C, true));
+        assert_eq!(s.text_darkness, 4);
+    }
+
+    #[test]
+    fn new_keys_roundtrip() {
+        let d = tmpdir();
+        let f = d.join("settings.toml");
+        let s = Settings {
+            user_name: "Alex \"M\" ß".into(),
+            location_mode: LocationMode::Manual,
+            location_name: "Torino".into(),
+            temp_unit: TempUnit::F,
+            wifi_on_wake: false,
+            ..Settings::default()
+        };
+        save_settings(&f, &s).unwrap();
+        let text = fs::read_to_string(&f).unwrap();
+        assert!(text.contains("location_mode = \"manual\"") && text.contains("temp_unit = \"f\""), "{text}");
         assert_eq!(load_settings(&f), s);
         fs::remove_dir_all(&d).ok();
     }
