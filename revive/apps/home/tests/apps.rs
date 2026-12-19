@@ -40,7 +40,7 @@ fn books_tab_without_koreader_shows_message() {
     let mut c = Canvas::new(600, 800);
     let s = Settings::default();
     let st = status();
-    read.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: SUNDAY, status: &st }, Rect { x: 0, y: 44, w: 600, h: 670 });
+    read.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: SUNDAY, status: &st, weather: None }, Rect { x: 0, y: 44, w: 600, h: 670 });
     assert!(c.frame.pixels.iter().any(|&p| p < 128), "message was drawn");
 }
 
@@ -61,7 +61,7 @@ fn today_renders_with_unset_clock() {
     let mut c = Canvas::new(600, 800);
     let s = Settings::default();
     let st = DeviceStatus { battery_pct: 0, charging: false, wifi: WifiState::Off };
-    t.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: EPOCH, status: &st }, Rect { x: 0, y: 44, w: 600, h: 670 });
+    t.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: EPOCH, status: &st, weather: None }, Rect { x: 0, y: 44, w: 600, h: 670 });
     assert!(c.frame.pixels.iter().any(|&p| p < 128));
 }
 

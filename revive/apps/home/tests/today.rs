@@ -62,7 +62,7 @@ fn render(app: &mut TodayApp) -> Canvas {
     let mut c = Canvas::new(600, 800);
     let s = Settings::default();
     let st = status();
-    app.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: FRIDAY, status: &st }, CONTENT);
+    app.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: FRIDAY, status: &st, weather: None }, CONTENT);
     c
 }
 fn render_named(app: &mut TodayApp, name: &str) -> Canvas {
@@ -70,7 +70,7 @@ fn render_named(app: &mut TodayApp, name: &str) -> Canvas {
     let mut c = Canvas::new(600, 800);
     let s = Settings { user_name: name.into(), ..Settings::default() };
     let st = status();
-    app.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: FRIDAY, status: &st }, CONTENT);
+    app.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: FRIDAY, status: &st, weather: None }, CONTENT);
     c
 }
 fn done(a: &SharedAgenda, summary: &str) -> bool {
@@ -224,7 +224,7 @@ fn repeating_events_and_12_hour_clock() {
     let mut c = Canvas::new(600, 800);
     let s = Settings { clock_24h: false, ..Settings::default() };
     let st = status();
-    app.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: FRIDAY, status: &st }, CONTENT);
+    app.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: FRIDAY, status: &st, weather: None }, CONTENT);
     let detail = app.card_rows()[1].detail.clone().unwrap();
     assert!(detail.contains("PM") || detail.contains("pm"), "{detail}");
     assert!(!app.takes_focus(), "events alone cannot take the cursor");

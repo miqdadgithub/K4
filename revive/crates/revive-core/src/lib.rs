@@ -6,6 +6,7 @@ pub mod layout;
 pub mod manifest;
 pub mod paths;
 pub mod settings;
+pub mod weather;
 
 pub use app::{App, AppAction, Gesture, GestureTracker, Power, RenderCx};
 pub use clock::{format_date, format_time, greeting, greeting_line, local_now, LocalTime};

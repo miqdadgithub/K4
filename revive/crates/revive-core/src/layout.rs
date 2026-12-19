@@ -1,6 +1,7 @@
 //! Home layouts: how the shell arranges apps and routes gestures between them.
 use crate::app::{App, AppAction, Gesture, RenderCx};
 use crate::clock::format_time;
+use crate::weather::{degrees, describe};
 use ink_ui::{draw_tab_bar, draw_top_bar, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W, TAB_BAR_H, TOP_BAR_H};
 use k4_platform::{Key, Rect};
 
@@ -10,7 +11,7 @@ pub const CONTENT: Rect = Rect { x: 0, y: TOP_BAR_H, w: SCREEN_W, h: SCREEN_H - 
 /// Product name shown at the left of the top bar.
 pub const PRODUCT_NAME: &str = "REVIVE";
 
-/// Shown in the weather slot until weather arrives (Plan 3).
+/// Shown for the weather until there is any.
 pub const NO_WEATHER: &str = "—";
 
 fn tab_icon(app_id: &str) -> Icon {
@@ -73,7 +74,10 @@ impl HomeLayout for TodayTabsLayout {
         let bar = TopBarModel {
             title: PRODUCT_NAME.into(),
             time: format_time(&cx.now, cx.settings.clock_24h),
-            weather: Some(NO_WEATHER.into()),
+            weather: Some(match cx.weather {
+                Some(w) => (describe(w.code).1, degrees(w.temp_c, cx.settings.temp_unit)),
+                None => (Icon::Cloud, NO_WEATHER.into()),
+            }),
             wifi: cx.status.wifi,
             battery_pct: cx.status.battery_pct,
             charging: cx.status.charging,
@@ -301,14 +305,14 @@ mod tests {
         for k in [Key::Left, Key::Right, Key::Home, Key::Down, Key::Select] { l.on_gesture(Gesture::Tap(k), &mut apps, &mut sel); }
         let f = Fonts::embedded(); let mut c = Canvas::new(600, 800); let s = Settings::default();
         let st = DeviceStatus { battery_pct: 50, charging: false, wifi: WifiState::Off };
-        let mut cx = RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: LocalTime { year: 1970, month: 1, day: 1, weekday: 4, hour: 0, minute: 0 }, status: &st };
+        let mut cx = RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: LocalTime { year: 1970, month: 1, day: 1, weekday: 4, hour: 0, minute: 0 }, status: &st, weather: None };
         l.render(&mut cx, &mut apps, 7);
     }
     #[test] fn render_draws_bars_and_selected_tab() {
         let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new();
         let f = Fonts::embedded(); let mut c = Canvas::new(600, 800); let s = Settings::default();
         let st = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
-        let mut cx = RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: LocalTime { year: 2026, month: 12, day: 6, weekday: 0, hour: 14, minute: 32 }, status: &st };
+        let mut cx = RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: LocalTime { year: 2026, month: 12, day: 6, weekday: 0, hour: 14, minute: 32 }, status: &st, weather: None };
         l.render(&mut cx, &mut apps, 2);
         assert_eq!(c.frame.get(300, 43), 0); // top bar rule
         assert_eq!(c.frame.get(300, 44), 128); // app content starts right under the bar

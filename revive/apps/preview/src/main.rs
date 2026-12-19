@@ -4,6 +4,7 @@ use ink_ui::{draw_tab_bar, Keyboard, KEYBOARD_H, draw_header, ListRow, ListView,
 use k4_platform::{DeviceStatus, System, WifiState};
 use k4_platform::Key;
 use revive_cal::{Date, Event, Freq, Rule, Task, Time};
+use revive_core::weather::Weather;
 use revive_core::{AppManifest, Gesture, LocalTime, Paths, Placement, Settings};
 use revive_home::agenda::{Agenda, SharedAgenda};
 use revive_home::shell::Shell;
@@ -154,7 +155,8 @@ fn sample_crowded(agenda: &SharedAgenda) -> Result<(), String> {
     Ok(())
 }
 
-/// The home shell on the Home tab, rendered, after `fill` wrote the sample data.
+/// The home shell on the Home tab with "Alex", Cloudy 12° (H 14° L 6°, just fetched),
+/// rendered, after `fill` wrote the sample data.
 fn today_shell_with(f: Fonts, fill: fn(&SharedAgenda) -> Result<(), String>) -> Result<Shell, String> {
     let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
     let root = SampleRoot::new();
@@ -162,6 +164,8 @@ fn today_shell_with(f: Fonts, fill: fn(&SharedAgenda) -> Result<(), String>) -> 
     fill(&agenda)?;
     let settings = Settings { user_name: "Alex".into(), ..Settings::default() };
     let mut shell = Shell::new(f, settings, &[], NOW, status, agenda, &root.paths(), System::unavailable());
+    let fetched_unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    shell.weather = Some(Weather { temp_c: 12.0, code: 3, high_c: 14.0, low_c: 6.0, fetched_unix, place: "Torino".into(), located_unix: 0 });
     shell.render();
     Ok(shell)
 }
@@ -221,7 +225,7 @@ fn render(screen: &str) -> Result<Canvas, String> {
             let m = TopBarModel {
                 title: "REVIVE".into(),
                 time: "14:32".into(),
-                weather: Some("4°".into()),
+                weather: Some((Icon::Cloud, "4°".into())),
                 wifi: WifiState::Connected,
                 battery_pct: 72,
                 charging: false,

@@ -12,3 +12,4 @@ mod settings_rows;
 pub mod shell;
 pub mod tasks;
 pub mod today;
+pub mod weather_task;

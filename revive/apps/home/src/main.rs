@@ -1,10 +1,11 @@
 use k4_platform::{
-    read_status, restore_driver_defaults_at, set_skip_buffers_equal, set_update_mode, Display, EinkFb, GrayFrame, InputReader, Rect,
+    http_get, read_status, restore_driver_defaults_at, set_skip_buffers_equal, set_update_mode, Display, EinkFb, GrayFrame, InputReader, Rect,
     Refresh, System, UpdateMode, SKIP_BUFFERS_EQUAL_PATH, UPDATE_OVERRIDE_PATH,
 };
 use revive_core::{load_settings, local_now, scan_apps, write_handoff, AppAction, GestureTracker, Paths};
 use revive_home::agenda::Agenda;
 use revive_home::shell::{Presenter, Shell, Update};
+use revive_home::weather_task::WeatherTask;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -35,6 +36,8 @@ impl Drop for RestoreDriver {
 }
 
 const STATUS_EVERY: Duration = Duration::from_secs(60);
+/// wget's network timeout for the weather, in seconds.
+const WGET_TIMEOUT_S: u32 = 15;
 /// How long the "Restarting…" screen waits for init to stop home before giving up.
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(60);
 
@@ -67,6 +70,7 @@ fn run() -> std::io::Result<()> {
     let agenda = Agenda::load(&paths).shared();
     timing.mark("Agenda::load", t);
     let mut shell = Shell::new(fonts, settings, &manifests, local_now(), status, agenda, &paths, System::real());
+    let mut weather = WeatherTask::start(paths.weather_cache(), &mut shell, |url: &str| http_get(url, WGET_TIMEOUT_S));
 
     let mut fb = EinkFb::open("/dev/fb0")?;
     let mut input = InputReader::open(&["/dev/input/event0", "/dev/input/event1"])?;
@@ -153,6 +157,9 @@ fn run() -> std::io::Result<()> {
                 shell.status = s;
                 update = update.max(Update::Quiet);
             }
+        }
+        if weather.tick(&mut shell) {
+            update = update.max(Update::Quiet);
         }
         if update != Update::None {
             let t = Instant::now();

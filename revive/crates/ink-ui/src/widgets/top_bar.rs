@@ -6,7 +6,8 @@ use k4_platform::{Rect, WifiState};
 pub struct TopBarModel {
     pub title: String,
     pub time: String,
-    pub weather: Option<String>,
+    /// The weather's icon and temperature (`12°`).
+    pub weather: Option<(Icon, String)>,
     pub wifi: WifiState,
     pub battery_pct: u8,
     pub charging: bool,
@@ -34,7 +35,7 @@ fn cluster_left(f: &Fonts, m: &TopBarModel) -> i32 {
     if m.charging {
         w += BOLT_W + GAP;
     }
-    if let Some(t) = &m.weather {
+    if let Some((_, t)) = &m.weather {
         w += CLOUD + 4 + f.measure(&status_style(), t) + GAP;
     }
     SCREEN_W - MARGIN - w
@@ -55,8 +56,8 @@ pub fn draw_top_bar(c: &mut Canvas, f: &Fonts, m: &TopBarModel, darkness: u8) ->
 
     let st = status_style();
     let mut x = cluster_left(f, m);
-    if let Some(t) = &m.weather {
-        draw_icon(c, Icon::Cloud, Rect { x, y: 10, w: CLOUD, h: CLOUD }, 0);
+    if let Some((icon, t)) = &m.weather {
+        draw_icon(c, *icon, Rect { x, y: 10, w: CLOUD, h: CLOUD }, 0);
         x += CLOUD + 4;
         x += f.draw(c, &st, x, BASELINE, t, darkness) + GAP;
     }

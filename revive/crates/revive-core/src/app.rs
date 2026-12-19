@@ -2,6 +2,7 @@
 use crate::clock::LocalTime;
 use crate::handoff::Handoff;
 use crate::settings::Settings;
+use crate::weather::Weather;
 use ink_ui::{Canvas, Fonts};
 use k4_platform::{DeviceStatus, Key, KeyAction, KeyEvent, Rect};
 
@@ -91,6 +92,8 @@ pub struct RenderCx<'a> {
     pub settings: &'a Settings,
     pub now: LocalTime,
     pub status: &'a DeviceStatus,
+    /// The latest weather (perhaps old, from the cache); `None` until there is any.
+    pub weather: Option<&'a Weather>,
 }
 
 pub trait App {

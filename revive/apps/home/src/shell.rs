@@ -3,6 +3,7 @@
 use ink_ui::{draw_card, Canvas, Fonts, TextStyle, Weight, RefreshPolicy, MARGIN, SCREEN_H, SCREEN_W, TAB_BAR_H};
 use k4_platform::{DeviceStatus, Display, GrayFrame, Rect, Refresh, System, UpdateMode};
 use revive_core::layout::CONTENT;
+use revive_core::weather::Weather;
 use revive_core::{save_settings, App, AppAction, AppManifest, Gesture, Handoff, HomeLayout, LocalTime, Paths, Placement, Power, RenderCx, Settings, TodayTabsLayout};
 use std::io;
 use std::path::PathBuf;
@@ -44,6 +45,8 @@ pub struct Shell {
     settings_path: PathBuf,
     pub now: LocalTime,
     pub status: DeviceStatus,
+    /// Shown in the top bar and on Home; set by `WeatherTask`.
+    pub weather: Option<Weather>,
     pub canvas: Canvas,
     /// Restart and turn off (the Settings tab shares it for Wi-Fi).
     system: System,
@@ -73,6 +76,7 @@ impl Shell {
             settings_path: paths.settings(),
             now,
             status,
+            weather: None,
             canvas: Canvas::new(SCREEN_W as u32, SCREEN_H as u32),
             system,
             names: manifests.iter().map(|m| (m.exec.to_string_lossy().into_owned(), m.id.clone(), m.name.clone())).collect(),
@@ -114,6 +118,17 @@ impl Shell {
         }
     }
 
+    /// Shows `text` in the app `id` if its tab is the one shown; true if it was.
+    pub fn tell_shown(&mut self, id: &str, text: &str) -> bool {
+        match self.apps.get_mut(self.selected) {
+            Some(app) if app.id() == id => {
+                app.show_message(text.into());
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub fn selected(&self) -> usize {
         self.selected
     }
@@ -135,6 +150,7 @@ impl Shell {
             settings: &self.settings,
             now: self.now,
             status: &self.status,
+            weather: self.weather.as_ref(),
         };
         self.layout.render(&mut cx, &mut self.apps, self.selected);
     }

@@ -81,7 +81,7 @@ fn render(a: &mut SettingsApp, s: &Settings) -> Canvas {
     let f = Fonts::embedded();
     let mut c = Canvas::new(600, 800);
     let st = status();
-    a.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: s, now: SUNDAY, status: &st }, CONTENT);
+    a.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: s, now: SUNDAY, status: &st, weather: None }, CONTENT);
     c
 }
 fn detail(a: &mut SettingsApp, label: &str) -> Option<String> {

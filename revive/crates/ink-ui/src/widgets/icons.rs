@@ -16,6 +16,11 @@ pub enum Icon {
     Battery,
     Charging,
     Cloud,
+    Sun,
+    Rain,
+    Snow,
+    Fog,
+    Thunder,
 }
 
 /// Square drawing area with a unit scale (1 unit = size / 28 px).
@@ -91,6 +96,13 @@ impl Ctx<'_> {
                 }
             }
         }
+    }
+    /// The cloud raised to the top half, for rain, snow and thunder below it.
+    fn high_cloud(&mut self) {
+        self.disc(8.5, 12.5, 5.0);
+        self.disc(14.5, 8.5, 6.5);
+        self.disc(20.0, 12.5, 5.0);
+        self.fill(8.5, 12.5, 11.5, 5.0);
     }
     fn wifi_arcs(&mut self) {
         self.arc_up(14.0, 24.0, 17.0, 3.0, 45.0);
@@ -171,6 +183,36 @@ pub fn draw_icon(c: &mut Canvas, icon: Icon, r: Rect, grey: u8) {
             g.disc(15.5, 12.0, 7.0);
             g.disc(21.5, 17.5, 5.0);
             g.fill(9.0, 17.0, 12.5, 5.5);
+        }
+        Icon::Sun => {
+            g.disc(14.0, 14.0, 5.5);
+            for i in 0..8 {
+                let (sin, cos) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                g.line(14.0 + 8.5 * cos, 14.0 + 8.5 * sin, 14.0 + 12.0 * cos, 14.0 + 12.0 * sin, 2.4);
+            }
+        }
+        Icon::Rain => {
+            g.high_cloud();
+            for x in [9.0, 14.5, 20.0] {
+                g.line(x, 21.0, x - 2.0, 26.0, 2.2);
+            }
+        }
+        Icon::Snow => {
+            g.high_cloud();
+            for (x, y) in [(8.5, 22.5), (14.5, 25.0), (20.5, 22.5)] {
+                g.disc(x, y, 1.9);
+            }
+        }
+        Icon::Fog => {
+            g.high_cloud();
+            g.fill(3.0, 20.5, 22.0, 2.4);
+            g.fill(7.0, 25.0, 16.0, 2.4);
+        }
+        Icon::Thunder => {
+            g.high_cloud();
+            g.line(15.5, 19.0, 11.5, 23.5, 2.4);
+            g.line(11.5, 23.5, 16.5, 23.5, 2.4);
+            g.line(16.5, 23.5, 12.5, 27.0, 2.4);
         }
     }
     g.c.mark_dirty(r);

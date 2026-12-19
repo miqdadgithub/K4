@@ -61,7 +61,7 @@ fn render_at(app: &mut CalendarApp, now: LocalTime) -> Canvas {
     let mut c = Canvas::new(600, 800);
     let s = Settings::default();
     let st = status();
-    app.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: &s, now, status: &st }, CONTENT);
+    app.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: &s, now, status: &st, weather: None }, CONTENT);
     c
 }
 

@@ -68,7 +68,7 @@ pub struct TodayApp {
     message: Option<String>,
 }
 
-fn now_unix() -> i64 {
+pub(crate) fn now_unix() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
@@ -253,7 +253,10 @@ impl App for TodayApp {
         f.draw_fit(cx.canvas, &date, x, y, w, &format_date(&cx.now), dark);
         y += 30;
         // A long name is cut, the weather after it stays.
-        let weather = format!(" · {NO_WEATHER}");
+        let weather = match cx.weather {
+            Some(w) => format!(" · {}", w.line(cx.settings.temp_unit, now_unix())),
+            None => format!(" · {NO_WEATHER}"),
+        };
         let ww = f.measure(&muted, &weather).min(w);
         let gw = f.draw_fit(cx.canvas, &muted, x, y, w - ww, &greeting_line(cx.now.hour, &cx.settings.user_name), dark);
         f.draw_fit(cx.canvas, &muted, x + gw, y, w - gw, &weather, dark);

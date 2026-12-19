@@ -35,6 +35,7 @@ impl Paths {
     pub fn data_dir(&self) -> PathBuf { self.us.join("data") }
     pub fn calendar_file(&self) -> PathBuf { self.data_dir().join("calendar.ics") }
     pub fn tasks_file(&self) -> PathBuf { self.data_dir().join("tasks.ics") }
+    pub fn weather_cache(&self) -> PathBuf { self.data_dir().join("weather.json") }
 
     /// `/mnt/us/DONT_START_FRAMEWORK`, or `$REVIVE_ROOT/DONT_START_FRAMEWORK` when overridden.
     pub fn dont_start_framework(&self) -> PathBuf {
@@ -77,5 +78,6 @@ mod tests {
         assert_eq!(p.data_dir(), PathBuf::from("/tmp/x/us/data"));
         assert_eq!(p.calendar_file(), PathBuf::from("/tmp/x/us/data/calendar.ics"));
         assert_eq!(p.tasks_file(), PathBuf::from("/tmp/x/us/data/tasks.ics"));
+        assert_eq!(p.weather_cache(), PathBuf::from("/tmp/x/us/data/weather.json"));
     }
 }

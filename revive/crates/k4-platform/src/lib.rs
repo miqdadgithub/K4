@@ -2,6 +2,7 @@
 pub mod einkfb;
 pub mod frame;
 pub mod geom;
+pub mod http;
 pub mod input;
 pub mod keys;
 pub mod lipc;
@@ -15,6 +16,7 @@ pub use einkfb::{
 };
 pub use frame::GrayFrame;
 pub use geom::Rect;
+pub use http::{http_get, http_get_with};
 pub use input::{key_bit_set, parse_input_event, InputReader, KeyAction, KeyEvent};
 pub use keys::{key_from_code, Key};
 pub use lipc::{lipc_get_int, lipc_get_str, lipc_set_int, parse_lipc_int};
