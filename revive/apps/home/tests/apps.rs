@@ -2,7 +2,7 @@ use ink_ui::{Canvas, Fonts};
 use k4_platform::{DeviceStatus, Display, GrayFrame, Key, Rect, Refresh, System, UpdateMode, WifiState};
 use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, LocalTime, Paths, Placement, RenderCx, Settings};
 use revive_home::agenda::{Agenda, SharedAgenda};
-use revive_home::books::BooksApp;
+use revive_home::books::Library;
 use revive_home::shell::{diff_rect, Presenter, Shell, CLEAR_SETTLE, TAB_BAR_STRIP};
 use revive_home::today::TodayApp;
 use std::path::PathBuf;
@@ -31,32 +31,8 @@ fn paths() -> Paths {
 fn status() -> DeviceStatus { DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected } }
 
 #[test]
-fn books_tab_without_koreader_shows_message() {
-    let mut read = BooksApp::new(None);
-    assert_eq!(read.last_message(), None);
-    assert!(matches!(read.on_gesture(Gesture::Tap(Key::Select)), AppAction::Redraw));
-    assert_eq!(read.last_message(), Some("KOReader is not installed"));
-    let f = Fonts::embedded();
-    let mut c = Canvas::new(600, 800);
-    let s = Settings::default();
-    let st = status();
-    read.render(&mut RenderCx { canvas: &mut c, fonts: &f, settings: &s, now: SUNDAY, status: &st, weather: None }, Rect { x: 0, y: 44, w: 600, h: 670 });
-    assert!(c.frame.pixels.iter().any(|&p| p < 128), "message was drawn");
-}
-
-#[test]
-fn books_tab_opens_koreader_with_select() {
-    let mut read = BooksApp::new(Some(manifest("koreader", Placement::Tab)));
-    assert_eq!((read.id(), read.title(), read.takes_focus()), ("books", "Books", false));
-    assert_eq!(
-        read.on_gesture(Gesture::Tap(Key::Select)),
-        AppAction::Handoff(Handoff::LaunchExternal { program: "/mnt/us/koreader/run.sh".into(), args: vec!["-x".into()], handles_power: true })
-    );
-}
-
-#[test]
 fn today_renders_with_unset_clock() {
-    let mut t = TodayApp::new(agenda());
+    let mut t = TodayApp::new(agenda(), Library::new(PathBuf::from("/nonexistent/revive-documents"), None).shared());
     let f = Fonts::embedded();
     let mut c = Canvas::new(600, 800);
     let s = Settings::default();

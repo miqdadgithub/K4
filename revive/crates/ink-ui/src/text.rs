@@ -98,6 +98,11 @@ impl Fonts {
         w
     }
 
+    /// True if the embedded fonts can draw `c` (they are cut to Latin).
+    pub fn has_glyph(&self, c: char) -> bool {
+        self.regular.has_glyph(c)
+    }
+
     /// Advance width in pixels.
     pub fn measure(&self, style: &TextStyle, text: &str) -> i32 {
         self.width_f(style, text).round() as i32
@@ -254,6 +259,14 @@ mod tests {
     fn measure_grows_with_text() {
         let f = Fonts::embedded();
         assert!(f.measure(&reg(), "REVIVE") > f.measure(&reg(), "REV"));
+    }
+
+    #[test]
+    fn has_glyph_knows_the_latin_subset() {
+        let f = Fonts::embedded();
+        assert!("Les Misérables · Œuvre – ½".chars().all(|c| f.has_glyph(c)));
+        assert!(!f.has_glyph('ب'), "no Arabic in the subset");
+        assert!(!f.has_glyph('書'));
     }
 
     #[test]

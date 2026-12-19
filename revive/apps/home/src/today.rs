@@ -4,16 +4,22 @@
 //! then the tasks due today (open and done). At most `MAX_ROWS` rows fit; with more, the
 //! last one reads `+N more` and opens the Calendar tab (which shows today).
 //!
-//! Focused, the cursor moves over the task rows and `+N more` only (events are skipped):
-//! Up/Down answer `RedrawQuiet`, Select ticks or unticks a task (`Redraw`, saved at once);
-//! Up past the first such row, Back, Left and Right answer `None` for the layout.
+//! Above it, a CONTINUE READING card shows the most recently read unfinished book (see
+//! `Library::current`); Select opens it in KOReader.
+//!
+//! Focused, the cursor moves over that book, the task rows and `+N more` only (events are
+//! skipped), starting on the book: Up/Down answer `RedrawQuiet`, Select opens the book or
+//! ticks or unticks a task (`Redraw`, saved at once); Up past the topmost of them, Back,
+//! Left and Right answer `None` for the layout.
 use ink_ui::{draw_card, Canvas, Fonts, ListRow, RowStyle, TextStyle, Weight, MARGIN};
 use k4_platform::{Key, Rect};
 use revive_cal::Date;
+use revive_core::books::Book;
 use revive_core::{format_date, format_time, greeting_line, App, AppAction, Gesture, LocalTime, RenderCx};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::agenda::{Agenda, SharedAgenda};
+use crate::books::{SharedLibrary, NOT_INSTALLED};
 use crate::calendar::REPEATS_MARK;
 use crate::event_choices::time_label;
 use crate::event_editor::ALL_DAY;
@@ -32,6 +38,8 @@ pub const CARD_ROW_H: i32 = 44;
 pub const MAX_ROWS: usize = 5;
 /// The Calendar tab, opened by `+N more`.
 pub const CALENDAR_TAB: usize = 2;
+pub const CONTINUE_READING: &str = "CONTINUE READING";
+pub const CONTINUE_HINT: &str = "Select to continue";
 
 /// Space for the "TODAY" heading above the first row.
 const HEAD_H: i32 = 22;
@@ -42,6 +50,10 @@ const CARD_PAD_V: i32 = 32;
 const BOX: i32 = 20;
 const BOX_GAP: i32 = 12;
 const DETAIL_GAP: i32 = 8;
+/// The CONTINUE READING card: the heading and one row.
+const BOOK_CARD_H: i32 = CARD_PAD_V + HEAD_H + CARD_ROW_H;
+/// Between the CONTINUE READING and TODAY cards.
+const CARD_GAP: i32 = 16;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Row {
@@ -59,11 +71,14 @@ impl Row {
 
 pub struct TodayApp {
     agenda: SharedAgenda,
+    library: SharedLibrary,
     today: Date,
     clock_24h: bool,
     focused: bool,
     /// Index into the card's rows.
     cursor: usize,
+    /// The cursor is on the CONTINUE READING book instead.
+    on_book: bool,
     message: Option<String>,
 }
 
@@ -72,13 +87,15 @@ pub(crate) fn now_unix() -> i64 {
 }
 
 impl TodayApp {
-    pub fn new(agenda: SharedAgenda) -> Self {
+    pub fn new(agenda: SharedAgenda, library: SharedLibrary) -> Self {
         TodayApp {
             agenda,
+            library,
             today: Date { year: 1970, month: 1, day: 1 },
             clock_24h: true,
             focused: false,
             cursor: 0,
+            on_book: false,
             message: None,
         }
     }
@@ -88,8 +105,16 @@ impl TodayApp {
         self.rows().into_iter().map(|(_, r)| r).collect()
     }
 
-    /// The row under the cursor, if it can hold one.
+    /// The book the CONTINUE READING card shows (known after the first render).
+    pub fn continue_book(&self) -> Option<Book> {
+        self.library.borrow().current().cloned()
+    }
+
+    /// The card row under the cursor, if it can hold one (`None` on the book).
     pub fn cursor(&self) -> Option<usize> {
+        if self.on_book {
+            return None;
+        }
         self.rows().get(self.cursor).is_some_and(|(r, _)| r.selectable()).then_some(self.cursor)
     }
 
@@ -173,15 +198,47 @@ impl TodayApp {
         AppAction::Redraw
     }
 
+    fn open_book(&mut self, book: &Book) -> AppAction {
+        let handoff = self.library.borrow().open(Some(&book.path));
+        match handoff {
+            Some(h) => AppAction::Handoff(h),
+            None => {
+                self.message = Some(NOT_INSTALLED.into());
+                AppAction::Redraw
+            }
+        }
+    }
+
     fn key(&mut self, key: Key) -> AppAction {
-        // The rows may have changed since the last render (a new day, a file copied in).
+        // The rows and the book may have changed since the last render (a new day, a file
+        // copied in, a rescan).
         let rows = self.rows();
         self.settle(&rows);
-        match key {
-            Key::Up | Key::Down => {
-                if self.step(key == Key::Up, &rows) { AppAction::RedrawQuiet } else { AppAction::None }
+        let book = self.continue_book();
+        // With no task to stand on, only the book can hold the cursor.
+        self.on_book = book.is_some() && (self.on_book || !rows[self.cursor].0.selectable());
+        match (key, &book) {
+            (Key::Select, Some(b)) if self.on_book => self.open_book(b),
+            (Key::Down, _) if self.on_book => match rows.iter().position(|(r, _)| r.selectable()) {
+                Some(j) => {
+                    self.on_book = false;
+                    self.cursor = j;
+                    AppAction::RedrawQuiet
+                }
+                None => AppAction::None,
+            },
+            _ if self.on_book => AppAction::None,
+            (Key::Up | Key::Down, _) => {
+                if self.step(key == Key::Up, &rows) {
+                    AppAction::RedrawQuiet
+                } else if key == Key::Up && book.is_some() {
+                    self.on_book = true;
+                    AppAction::RedrawQuiet
+                } else {
+                    AppAction::None
+                }
             }
-            Key::Select => match rows[self.cursor].0.clone() {
+            (Key::Select, _) => match rows[self.cursor].0.clone() {
                 Row::Task { uid, done } => self.toggle(&uid, done),
                 Row::More => AppAction::SwitchTab(CALENDAR_TAB),
                 Row::Event | Row::Empty => AppAction::None,
@@ -258,9 +315,24 @@ impl App for TodayApp {
             f.draw_fit(cx.canvas, &muted, x, y, w, &weather.line(cx.settings.temp_unit, now_unix()), dark);
         }
 
+        let head = TextStyle { weight: Weight::Bold, size: 18.0, grey: 0 };
+        let mut card_y = y + 26;
+        self.library.borrow_mut().refresh(f);
+        if let Some(book) = self.continue_book() {
+            let card = Rect { x, y: card_y, w, h: BOOK_CARD_H };
+            let inner = draw_card(cx.canvas, card);
+            let hint = TextStyle { weight: Weight::Regular, size: 16.0, grey: MUTED };
+            let hint_w = f.measure(&hint, CONTINUE_HINT).min(inner.w / 2);
+            f.draw_fit(cx.canvas, &hint, inner.x + inner.w - hint_w, inner.y + 14, hint_w, CONTINUE_HINT, dark);
+            f.draw_fit(cx.canvas, &head, inner.x, inner.y + 14, inner.w - hint_w - DETAIL_GAP, CONTINUE_READING, dark);
+            let row = ListRow { text: book.title.clone(), detail: Some(book.progress()), ..Default::default() };
+            let r = Rect { x: card.x + 6, y: inner.y + HEAD_H, w: card.w - 12, h: CARD_ROW_H };
+            draw_row(cx.canvas, f, r, &row, self.focused && self.on_book, true, dark);
+            card_y += BOOK_CARD_H + CARD_GAP;
+        }
+
         let rows = self.rows();
         self.settle(&rows);
-        let card_y = y + 26;
         let room = area.y + area.h - card_y;
         let empty = rows[0].0 == Row::Empty;
         let wanted = if empty { EMPTY_CARD_H } else { CARD_PAD_V + HEAD_H + rows.len() as i32 * CARD_ROW_H };
@@ -269,7 +341,6 @@ impl App for TodayApp {
             return;
         }
         let inner = draw_card(cx.canvas, card);
-        let head = TextStyle { weight: Weight::Bold, size: 18.0, grey: 0 };
         f.draw_fit(cx.canvas, &head, inner.x, inner.y + 14, inner.w, "TODAY", dark);
         if empty {
             f.draw_fit(cx.canvas, &muted, inner.x, inner.y + 14 + 32, inner.w, NOTHING_PLANNED, dark);
@@ -304,16 +375,17 @@ impl App for TodayApp {
         }
     }
 
-    /// Only when a task or `+N more` is listed.
+    /// Only when a book to continue, a task or `+N more` is listed.
     fn takes_focus(&self) -> bool {
-        self.rows().iter().any(|(r, _)| r.selectable())
+        self.continue_book().is_some() || self.rows().iter().any(|(r, _)| r.selectable())
     }
 
     fn set_now(&mut self, now: &LocalTime) {
         self.today = Agenda::today(now);
     }
 
-    /// Focus entering starts on the first task (or `+N more`); leaving drops the message.
+    /// Focus entering starts on the book, else the first task (or `+N more`); leaving
+    /// drops the message.
     fn set_focused(&mut self, focused: bool) {
         self.focused = focused;
         if focused {
@@ -321,6 +393,7 @@ impl App for TodayApp {
             self.cursor = 0;
             let rows = self.rows();
             self.settle(&rows);
+            self.on_book = self.continue_book().is_some();
         } else {
             self.message = None;
         }

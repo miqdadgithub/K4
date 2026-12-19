@@ -1,5 +1,5 @@
 //! Host-only tool: renders a screen to a PNG so layouts can be checked without a Kindle.
-//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced> --out <file.png>
+//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books> --out <file.png>
 use ink_ui::{draw_tab_bar, Keyboard, KEYBOARD_H, draw_header, ListRow, ListView, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
 use k4_platform::{DeviceStatus, System, WifiState};
 use k4_platform::Key;
@@ -155,24 +155,87 @@ fn sample_crowded(agenda: &SharedAgenda) -> Result<(), String> {
     Ok(())
 }
 
+/// KOReader as installed on the Kindle.
+fn koreader() -> AppManifest {
+    AppManifest {
+        id: "koreader".into(),
+        name: "KOReader".into(),
+        exec: PathBuf::from("/mnt/us/koreader/koreader.sh"),
+        args: Vec::new(),
+        icon: None,
+        placement: Placement::Tab,
+        handles_power: true,
+    }
+}
+
+/// Eight books under `documents`, four read in KOReader (one finished, one with an Arabic
+/// title the fonts cannot draw), and a note that is not a book.
+fn sample_books(paths: &Paths) -> Result<(), String> {
+    let docs = paths.documents_dir();
+    let err = |e: std::io::Error| format!("cannot write sample books in {}: {e}", docs.display());
+    let write = |rel: &str, body: &str| -> Result<PathBuf, String> {
+        let p = docs.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap_or(&docs)).map_err(err)?;
+        std::fs::write(&p, body).map_err(err)?;
+        Ok(p)
+    };
+    let read = [
+        ("Books/The_Stranger", "pdf", Some(("The Stranger", "Albert Camus")), "0.42", 600),
+        ("Books/Communist Manifesto", "pdf", None, "1", 86_400),
+        ("Arabic/Al_Muqaddimah", "epub", Some(("المقدمة", "ابن خلدون")), "0.18", 3 * 86_400),
+        ("Books/Confessions", "pdf", None, "0.07", 9 * 86_400),
+    ];
+    for (stem, ext, props, percent, age_s) in read {
+        write(&format!("{stem}.{ext}"), "")?;
+        let props = props.map_or(String::new(), |(t, a)| format!("        [\"authors\"] = \"{a}\",\n        [\"title\"] = \"{t}\",\n"));
+        let meta = write(
+            &format!("{stem}.sdr/metadata.{ext}.lua"),
+            &format!("return {{\n    [\"doc_props\"] = {{\n{props}    }},\n    [\"percent_finished\"] = {percent},\n}}\n"),
+        )?;
+        let when = std::time::SystemTime::now() - std::time::Duration::from_secs(age_s);
+        std::fs::File::options().write(true).open(&meta).and_then(|f| f.set_modified(when)).map_err(err)?;
+    }
+    for rel in ["Books/Meditations.epub", "Books/Pride_and_Prejudice.epub", "Books/Moby Dick.mobi", "Comics/Tintin in Tibet.cbz", "You are Jailbroken.txt"] {
+        write(rel, "")?;
+    }
+    Ok(())
+}
+
+/// The Books tab with the sample books, the list focused, after `keys`.
+fn books_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
+    let root = SampleRoot::new();
+    sample_books(&root.paths())?;
+    let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
+    let mut shell = Shell::new(f, Settings::default(), &[koreader()], NOW, status, root.agenda(), &root.paths(), System::unavailable());
+    shell.render();
+    for &k in [Key::Right, Key::Down].iter().chain(keys) {
+        shell.on_gesture(Gesture::Tap(k));
+        shell.render();
+    }
+    Ok(shell.canvas)
+}
+
 /// The home shell on the Home tab with "Alex", Cloudy 12° (H 14° L 6°, just fetched),
-/// rendered, after `fill` wrote the sample data.
-fn today_shell_with(f: Fonts, fill: fn(&SharedAgenda) -> Result<(), String>) -> Result<Shell, String> {
+/// rendered, after `fill` wrote the sample data (and the sample books, with `books`).
+fn today_shell_with(f: Fonts, fill: fn(&SharedAgenda) -> Result<(), String>, books: bool) -> Result<Shell, String> {
     let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
     let root = SampleRoot::new();
     let agenda = root.agenda();
     fill(&agenda)?;
+    if books {
+        sample_books(&root.paths())?;
+    }
     let settings = Settings { user_name: "Alex".into(), ..Settings::default() };
-    let mut shell = Shell::new(f, settings, &[], NOW, status, agenda, &root.paths(), System::unavailable());
+    let mut shell = Shell::new(f, settings, &[koreader()], NOW, status, agenda, &root.paths(), System::unavailable());
     let fetched_unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     shell.weather = Some(Weather { temp_c: 12.0, code: 3, high_c: 14.0, low_c: 6.0, fetched_unix, place: "Torino".into(), located_unix: 0 });
     shell.render();
     Ok(shell)
 }
 
-/// The home shell on the Home tab, with or without the sample data.
+/// The home shell on the Home tab, with or without the sample data and books.
 fn today_shell(f: Fonts, with_data: bool) -> Result<Canvas, String> {
-    let shell = today_shell_with(f, if with_data { sample_today } else { |_| Ok(()) })?;
+    let shell = today_shell_with(f, if with_data { sample_today } else { |_| Ok(()) }, with_data)?;
     Ok(shell.canvas)
 }
 
@@ -239,13 +302,13 @@ fn render(screen: &str) -> Result<Canvas, String> {
                 .collect();
             draw_tab_bar(&mut c, &f, &tabs, 0, DARKNESS);
         }
-        // The real home shell, at a fixed moment, with sample events and tasks.
+        // The real home shell, at a fixed moment, with sample events, tasks and books.
         "today" => return today_shell(f, true),
         // The same with no data: "Nothing planned today".
         "today-empty" => return today_shell(f, false),
         // The sample card focused, the cursor on "Milk".
         "today-focused" => {
-            let mut shell = today_shell_with(f, sample_today)?;
+            let mut shell = today_shell_with(f, sample_today, false)?;
             for k in [Key::Down, Key::Down] {
                 shell.on_gesture(Gesture::Tap(k));
             }
@@ -254,7 +317,7 @@ fn render(screen: &str) -> Result<Canvas, String> {
         }
         // Eight things today with long titles: four rows and "+4 more", focused on it.
         "today-crowded" => {
-            let mut shell = today_shell_with(f, sample_crowded)?;
+            let mut shell = today_shell_with(f, sample_crowded, false)?;
             for k in [Key::Down, Key::Down, Key::Down] {
                 shell.on_gesture(Gesture::Tap(k));
             }
@@ -293,9 +356,11 @@ fn render(screen: &str) -> Result<Canvas, String> {
         "settings" => return settings_shell(f, &[Key::Down; 5]),
         // Settings → Advanced, the cursor on the Amazon interface.
         "settings-advanced" => return settings_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Select]),
+        // The Books tab with the sample books, the cursor on the third row.
+        "books" => return books_shell(f, &[Key::Down, Key::Down]),
         other => {
             return Err(format!(
-                "unknown screen '{other}' (expected topbar, tabbar, today, today-empty, today-focused, today-crowded, keyboard, list, tasks, task-edit, calendar, event-edit, settings or settings-advanced)"
+                "unknown screen '{other}' (expected topbar, tabbar, today, today-empty, today-focused, today-crowded, keyboard, list, tasks, task-edit, calendar, event-edit, settings, settings-advanced or books)"
             ))
         }
     }
@@ -318,7 +383,7 @@ fn main() -> ExitCode {
         i += 2;
     }
     let (Some(screen), Some(out)) = (screen, out) else {
-        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced> --out <file.png>");
+        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books> --out <file.png>");
         return ExitCode::from(2);
     };
     match render(&screen) {

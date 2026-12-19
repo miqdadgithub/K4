@@ -10,14 +10,14 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::agenda::SharedAgenda;
-use crate::books::{BooksApp, KOREADER_ID};
+use crate::books::{BooksApp, Library, KOREADER_ID};
 use crate::calendar::CalendarApp;
 use crate::settings_app::SettingsApp;
 use crate::tasks::TasksApp;
 use crate::today::TodayApp;
 
 /// Home tabs in order: Home, Books, Calendar, Tasks, Settings. The `koreader` manifest
-/// backs the Books tab; other plugins with `placement = more` are listed under Settings →
+/// opens the books in the documents folder (Books tab, Home card); other plugins with `placement = more` are listed under Settings →
 /// Apps. The Calendar and Tasks tabs and the Home card share `agenda`.
 pub fn build_apps(manifests: &[AppManifest], agenda: SharedAgenda, settings: &Settings, paths: &Paths, system: System) -> Vec<Box<dyn App>> {
     let koreader = manifests.iter().find(|m| m.id == KOREADER_ID).cloned();
@@ -26,9 +26,10 @@ pub fn build_apps(manifests: &[AppManifest], agenda: SharedAgenda, settings: &Se
     }
     let plugins: Vec<AppManifest> =
         manifests.iter().filter(|m| m.id != KOREADER_ID && m.placement == Placement::More).cloned().collect();
+    let library = Library::new(paths.documents_dir(), koreader).shared();
     vec![
-        Box::new(TodayApp::new(agenda.clone())),
-        Box::new(BooksApp::new(koreader)),
+        Box::new(TodayApp::new(agenda.clone(), library.clone())),
+        Box::new(BooksApp::new(library)),
         Box::new(CalendarApp::new(agenda.clone())),
         Box::new(TasksApp::new(agenda)),
         Box::new(SettingsApp::new(settings.clone(), plugins, paths.clone(), system)),

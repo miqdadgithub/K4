@@ -39,12 +39,18 @@ impl Paths {
 
     /// `/mnt/us/DONT_START_FRAMEWORK`, or `$REVIVE_ROOT/DONT_START_FRAMEWORK` when overridden.
     pub fn dont_start_framework(&self) -> PathBuf {
+        self.user_storage().join("DONT_START_FRAMEWORK")
+    }
+
+    /// The books: `/mnt/us/documents`, or `$REVIVE_ROOT/documents` when overridden.
+    pub fn documents_dir(&self) -> PathBuf {
+        self.user_storage().join("documents")
+    }
+
+    fn user_storage(&self) -> PathBuf {
         // On device `us` is /mnt/us/revive; its parent is /mnt/us. Under REVIVE_ROOT, `us` is
         // $REVIVE_ROOT/us, so its parent is $REVIVE_ROOT. Both are `us/..`.
-        match self.us.parent() {
-            Some(p) => p.join("DONT_START_FRAMEWORK"),
-            None => PathBuf::from("/mnt/us/DONT_START_FRAMEWORK"),
-        }
+        self.us.parent().map_or_else(|| PathBuf::from("/mnt/us"), Path::to_path_buf)
     }
 }
 
@@ -58,6 +64,8 @@ mod tests {
         assert_eq!(p.settings(), PathBuf::from("/tmp/x/var/settings.toml"));
         assert_eq!(p.handoff(), PathBuf::from("/tmp/x/run/next.json"));
         assert_eq!(p.dont_start_framework(), PathBuf::from("/tmp/x/DONT_START_FRAMEWORK"));
+        assert_eq!(p.documents_dir(), PathBuf::from("/tmp/x/documents"));
+        assert_eq!(Paths::from_root(None).documents_dir(), PathBuf::from("/mnt/us/documents"));
     }
 
     #[test]

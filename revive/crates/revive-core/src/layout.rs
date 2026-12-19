@@ -38,7 +38,7 @@ pub trait HomeLayout {
 /// gesture goes to the app first. Back and Up return focus to the tab bar, and Left/Right
 /// switch tabs, only when the app answers them with `AppAction::None` (an app with an open
 /// editor or its own Left/Right meaning keeps them). On a tab whose app does
-/// not take focus, Select is passed to the app as `Tap(Select)` (Books opens KOReader).
+/// not take focus, Select is passed to the app as `Tap(Select)`.
 /// `Hold(Select)` is always passed to the current app, focused or not; apps with
 /// hold-to-confirm actions must ignore it while unfocused.
 /// An app answering `AppAction::SwitchTab(n)` loses focus and tab `n` is shown, counted

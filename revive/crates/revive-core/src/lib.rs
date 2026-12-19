@@ -1,4 +1,5 @@
 pub mod app;
+pub mod books;
 pub mod clock;
 pub mod fsutil;
 pub mod handoff;

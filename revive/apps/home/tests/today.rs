@@ -2,15 +2,17 @@ use ink_ui::{Canvas, Fonts, SCREEN_H, TAB_BAR_H};
 use k4_platform::{DeviceStatus, Key, System, WifiState};
 use revive_cal::{Date, Event, Freq, Rule, Task, Time};
 use revive_core::layout::CONTENT;
-use revive_core::{App, AppAction, Gesture, LocalTime, Paths, RenderCx, Settings};
+use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, LocalTime, Paths, Placement, RenderCx, Settings};
 use revive_home::agenda::{Agenda, SharedAgenda};
+use revive_home::books::{Library, SharedLibrary, NOT_INSTALLED};
 use revive_home::shell::Shell;
 use revive_home::today::TodayApp;
 use std::cell::RefCell;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, SystemTime};
 
 /// A fresh `REVIVE_ROOT`-style directory per test, removed on drop.
 struct TempRoot(PathBuf);
@@ -51,8 +53,10 @@ fn sample(a: &SharedAgenda) {
     add_task(a, "Later", Some(d(2026, 12, 20)));
     add_task(a, "Someday", None);
 }
+/// No books: the documents folder does not exist.
+fn no_books() -> SharedLibrary { Library::new(PathBuf::from("/nonexistent/revive-documents"), None).shared() }
 fn today_app(a: &SharedAgenda) -> TodayApp {
-    let mut app = TodayApp::new(a.clone());
+    let mut app = TodayApp::new(a.clone(), no_books());
     app.set_now(&FRIDAY);
     app
 }
@@ -400,4 +404,107 @@ fn ticking_the_last_task_from_the_shell_leaves_the_card() {
     assert_eq!(shell.on_gesture(tap(Key::Down)), AppAction::None);
     shell.on_gesture(tap(Key::Right));
     assert_eq!(shell.selected(), 1);
+}
+
+// ---------------------------------------------------------------- continue reading
+
+fn koreader() -> AppManifest {
+    AppManifest {
+        id: "koreader".into(),
+        name: "KOReader".into(),
+        exec: PathBuf::from("/mnt/us/koreader/koreader.sh"),
+        args: vec![],
+        icon: None,
+        placement: Placement::Tab,
+        handles_power: true,
+    }
+}
+/// A book under `root/documents` with a KOReader sidecar at `percent`, read `age_s` ago.
+fn read_book(root: &TempRoot, rel: &str, percent: f32, age_s: u64) -> PathBuf {
+    let docs = root.paths().documents_dir();
+    let book = docs.join(rel);
+    fs::create_dir_all(book.parent().unwrap()).unwrap();
+    fs::write(&book, b"x").unwrap();
+    let (stem, ext) = rel.rsplit_once('.').unwrap();
+    let meta = docs.join(format!("{stem}.sdr/metadata.{ext}.lua"));
+    fs::create_dir_all(meta.parent().unwrap()).unwrap();
+    fs::write(&meta, format!("return {{\n    [\"percent_finished\"] = {percent},\n}}\n")).unwrap();
+    fs::File::options().write(true).open(&meta).unwrap().set_modified(SystemTime::now() - Duration::from_secs(age_s)).unwrap();
+    book
+}
+fn reading_app(root: &TempRoot, a: &SharedAgenda, with_koreader: bool) -> TodayApp {
+    let library = Library::new(root.paths().documents_dir(), with_koreader.then(koreader)).shared();
+    let mut app = TodayApp::new(a.clone(), library);
+    app.set_now(&FRIDAY);
+    app
+}
+fn opens(path: &Path) -> AppAction {
+    AppAction::Handoff(Handoff::LaunchExternal {
+        program: "/mnt/us/koreader/koreader.sh".into(),
+        args: vec![path.to_string_lossy().into_owned()],
+        handles_power: true,
+    })
+}
+
+#[test]
+fn continue_reading_opens_the_latest_unfinished_book() {
+    let root = TempRoot::new("continue");
+    let a = agenda(&root);
+    read_book(&root, "Older.epub", 0.3, 500);
+    let latest = read_book(&root, "Books/Latest.pdf", 0.42, 50);
+    read_book(&root, "Finished.epub", 1.0, 5);
+    let mut app = reading_app(&root, &a, true);
+    assert!(!app.takes_focus(), "nothing known before the first render");
+    render(&mut app);
+    assert_eq!(app.continue_book().map(|b| b.title), Some("Latest".to_string()));
+    assert!(app.takes_focus(), "the card alone takes the cursor");
+    app.set_focused(true);
+    assert_eq!(app.cursor(), None, "on the book, not a task row");
+    assert_eq!(app.on_gesture(tap(Key::Select)), opens(&latest));
+}
+
+#[test]
+fn the_cursor_moves_between_the_book_and_the_tasks() {
+    let root = TempRoot::new("continue-tasks");
+    let a = agenda(&root);
+    sample(&a);
+    let book = read_book(&root, "Book.epub", 0.5, 50);
+    let mut app = reading_app(&root, &a, true);
+    render(&mut app);
+    app.set_focused(true);
+    assert_eq!(app.cursor(), None, "focus starts on the book at the top");
+    assert_eq!(app.on_gesture(tap(Key::Down)), AppAction::RedrawQuiet);
+    assert_eq!(app.cursor(), Some(2), "then the first task");
+    assert_eq!(app.on_gesture(tap(Key::Select)), AppAction::Redraw);
+    assert!(done(&a, "Taxes"), "ticking still works");
+    assert_eq!(app.on_gesture(tap(Key::Up)), AppAction::RedrawQuiet);
+    assert_eq!(app.cursor(), None);
+    assert_eq!(app.on_gesture(tap(Key::Up)), AppAction::None, "Up from the book leaves for the tab bar");
+    assert_eq!(app.on_gesture(tap(Key::Select)), opens(&book));
+}
+
+#[test]
+fn the_card_pushes_today_down_and_never_leaves_content() {
+    let root = TempRoot::new("continue-draw");
+    let a = agenda(&root);
+    sample(&a);
+    let plain = render(&mut today_app(&a));
+    read_book(&root, "Book.epub", 0.5, 50);
+    let mut app = reading_app(&root, &a, true);
+    let with_book = render(&mut app);
+    let bottom = |c: &Canvas| (0..800u32).rev().find(|&y| (0..600u32).any(|x| c.frame.get(x, y) < 128)).unwrap();
+    assert!(bottom(&with_book) > bottom(&plain));
+    assert!(bottom(&with_book) < (SCREEN_H - TAB_BAR_H) as u32);
+}
+
+#[test]
+fn without_koreader_the_book_says_so() {
+    let root = TempRoot::new("continue-missing");
+    let a = agenda(&root);
+    read_book(&root, "Book.epub", 0.5, 50);
+    let mut app = reading_app(&root, &a, false);
+    render(&mut app);
+    app.set_focused(true);
+    assert_eq!(app.on_gesture(tap(Key::Select)), AppAction::Redraw);
+    assert_eq!(app.message(), Some(NOT_INSTALLED));
 }
