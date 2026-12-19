@@ -1,5 +1,5 @@
 use ink_ui::{Canvas, Fonts};
-use k4_platform::{DeviceStatus, Display, GrayFrame, Key, Rect, Refresh, WifiState};
+use k4_platform::{DeviceStatus, Display, GrayFrame, Key, Rect, Refresh, System, WifiState};
 use revive_cal::{Date, Task};
 use revive_core::layout::CONTENT;
 use revive_core::{App, AppAction, Gesture, LocalTime, Paths, RenderCx, Settings};
@@ -71,7 +71,7 @@ fn add_task_through_the_ui() {
     let root = TempRoot::new("add");
     let paths = root.paths();
     let agenda = agenda(&root);
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), agenda.clone());
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), agenda.clone(), &root.paths(), System::unavailable());
     for k in [Key::Right, Key::Right, Key::Right] {
         shell.on_gesture(tap(k));
     }
@@ -169,7 +169,7 @@ fn cursor_is_clamped_when_the_list_shrinks_outside() {
 fn editor_survives_leaving_the_tab() {
     let root = TempRoot::new("home");
     let agenda = agenda(&root);
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), agenda.clone());
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), agenda.clone(), &root.paths(), System::unavailable());
     shell.render();
     for k in [Key::Right, Key::Right, Key::Right, Key::Down, Key::Select, Key::Select] {
         shell.on_gesture(tap(k));
@@ -204,7 +204,7 @@ fn typing_and_list_moves_never_flash() {
     for s in ["a", "b", "c"] {
         add(&agenda, s, None);
     }
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), agenda.clone());
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), agenda.clone(), &root.paths(), System::unavailable());
     let mut presenter = Presenter::new(8);
     let mut d = FakeDisplay(Vec::new());
     shell.render();

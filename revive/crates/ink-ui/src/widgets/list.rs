@@ -113,8 +113,10 @@ impl ListView {
             let mut right = r.x + r.w - PAD;
             if let Some(d) = &row.detail {
                 let ds = detail_style(ink);
-                let w = f.measure(&ds, d);
-                f.draw(c, &ds, right - w, r.y + 35, d, darkness);
+                // Cut with `…` where it would squeeze the text under 2/5 of the row.
+                let (room, tw) = (right - x, f.measure(&text_style(ink), &row.text));
+                let w = f.measure(&ds, d).min(room - tw.min(room * 2 / 5) - DETAIL_GAP).max(0);
+                f.draw_fit(c, &ds, right - w, r.y + 35, w, d, darkness);
                 right -= w + DETAIL_GAP;
             }
             f.draw_fit(c, &text_style(ink), x, r.y + 37, right - x, &row.text, darkness);
@@ -209,6 +211,32 @@ mod tests {
             }
         }
         assert!(text_ink && detail_ink);
+    }
+
+    #[test]
+    fn long_detail_is_cut_and_leaves_room_for_the_text() {
+        let (mut c, f) = setup();
+        let mut r = row("Your name");
+        r.detail = Some("Alex ".repeat(30));
+        ListView::default().draw(&mut c, &f, AREA, &[r], false, 8);
+        let ink = |x0: i32, x1: i32| (AREA.y..AREA.y + ROW_H - 2).any(|y| (x0..x1).any(|x| c.frame.get(x as u32, y as u32) < 200));
+        assert!(ink(PAD, PAD + 60), "the label is still drawn");
+        assert!(!ink(0, PAD) && !ink(AREA.w - PAD, AREA.w), "nothing in the side padding");
+        // A short label leaves a long value more than half the row.
+        let (mut c, f) = setup();
+        let mut r = row("About");
+        r.detail = Some("Revive 0.1.0 · 72 % · 312.4 GB free".into());
+        ListView::default().draw(&mut c, &f, AREA, &[r.clone()], false, 8);
+        let mut whole = Canvas::new(600, 800);
+        let ds = TextStyle { weight: Weight::Regular, size: DETAIL_SIZE, grey: 0 };
+        let w = f.measure(&ds, r.detail.as_deref().unwrap());
+        assert!(w > AREA.w / 2);
+        f.draw(&mut whole, &ds, AREA.w - PAD - w, AREA.y + 35, r.detail.as_deref().unwrap(), 8);
+        for x in AREA.w - PAD - w..AREA.w - PAD {
+            for y in AREA.y..AREA.y + ROW_H - 2 {
+                assert_eq!(c.frame.get(x as u32, y as u32), whole.frame.get(x as u32, y as u32), "value not cut at {x},{y}");
+            }
+        }
     }
 
     #[test]

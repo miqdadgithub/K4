@@ -60,6 +60,13 @@ impl GestureTracker {
     }
 }
 
+/// What the Restart and Turn off actions ask for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Power {
+    Restart,
+    Off,
+}
+
 #[derive(Debug, PartialEq)]
 pub enum AppAction {
     None,
@@ -71,6 +78,11 @@ pub enum AppAction {
     Handoff(Handoff),
     /// Show tab `n` (the layout leaves the app's content and switches, like Left/Right).
     SwitchTab(usize),
+    /// The settings changed (already saved): the shell draws everything with them from now
+    /// on, as a counted redraw.
+    SettingsChanged(Settings),
+    /// The shell draws a full-screen message, then restarts or turns off the Kindle.
+    Power(Power),
 }
 
 pub struct RenderCx<'a> {

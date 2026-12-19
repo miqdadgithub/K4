@@ -1,13 +1,13 @@
 use std::io;
 use std::process::Command;
 
-const GET: &str = "/usr/bin/lipc-get-prop";
-const SET: &str = "/usr/bin/lipc-set-prop";
+pub(crate) const GET: &str = "/usr/bin/lipc-get-prop";
+pub(crate) const SET: &str = "/usr/bin/lipc-set-prop";
 
-fn run(cmd: &str, args: &[&str]) -> io::Result<String> {
+pub(crate) fn run(cmd: &str, args: &[&str]) -> io::Result<String> {
     let out = Command::new(cmd).args(args).output()?;
     if !out.status.success() {
-        return Err(io::Error::new(io::ErrorKind::Other, format!("{cmd} exited with {}", out.status)));
+        return Err(io::Error::other(format!("{cmd} exited with {}", out.status)));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }

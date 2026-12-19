@@ -7,6 +7,8 @@ pub mod editor;
 pub mod event_choices;
 pub mod event_editor;
 pub mod placeholder;
+pub mod settings_app;
+mod settings_rows;
 pub mod shell;
 pub mod tasks;
 pub mod today;

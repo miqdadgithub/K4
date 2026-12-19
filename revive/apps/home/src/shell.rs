@@ -1,32 +1,35 @@
 //! The home screen as a whole: the five tabs, the layout, and getting frames onto the
 //! e-ink panel with as little refreshing as possible.
-use ink_ui::{draw_card, Canvas, Fonts, TextStyle, Weight, RefreshPolicy, SCREEN_H, SCREEN_W, TAB_BAR_H};
-use k4_platform::{DeviceStatus, Display, GrayFrame, Rect, Refresh, UpdateMode};
+use ink_ui::{draw_card, Canvas, Fonts, TextStyle, Weight, RefreshPolicy, MARGIN, SCREEN_H, SCREEN_W, TAB_BAR_H};
+use k4_platform::{DeviceStatus, Display, GrayFrame, Rect, Refresh, System, UpdateMode};
 use revive_core::layout::CONTENT;
-use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, HomeLayout, LocalTime, Placement, RenderCx, Settings, TodayTabsLayout};
+use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, HomeLayout, LocalTime, Paths, Placement, Power, RenderCx, Settings, TodayTabsLayout};
 use std::io;
 use std::time::Duration;
 
 use crate::agenda::SharedAgenda;
 use crate::books::{BooksApp, KOREADER_ID};
 use crate::calendar::CalendarApp;
-use crate::placeholder::PlaceholderApp;
+use crate::settings_app::SettingsApp;
 use crate::tasks::TasksApp;
 use crate::today::TodayApp;
 
 /// Home tabs in order: Home, Books, Calendar, Tasks, Settings. The `koreader` manifest
-/// backs the Books tab. The Calendar and Tasks tabs and the Home card share `agenda`.
-pub fn build_apps(manifests: &[AppManifest], agenda: SharedAgenda) -> Vec<Box<dyn App>> {
+/// backs the Books tab; other plugins with `placement = more` are listed under Settings →
+/// Apps. The Calendar and Tasks tabs and the Home card share `agenda`.
+pub fn build_apps(manifests: &[AppManifest], agenda: SharedAgenda, settings: &Settings, paths: &Paths, system: System) -> Vec<Box<dyn App>> {
     let koreader = manifests.iter().find(|m| m.id == KOREADER_ID).cloned();
     for m in manifests.iter().filter(|m| m.id != KOREADER_ID && m.placement == Placement::Tab) {
         eprintln!("home: plugin '{}' has placement = tab, which is not supported yet; not shown", m.id);
     }
+    let plugins: Vec<AppManifest> =
+        manifests.iter().filter(|m| m.id != KOREADER_ID && m.placement == Placement::More).cloned().collect();
     vec![
         Box::new(TodayApp::new(agenda.clone())),
         Box::new(BooksApp::new(koreader)),
         Box::new(CalendarApp::new(agenda.clone())),
         Box::new(TasksApp::new(agenda)),
-        Box::new(PlaceholderApp::new("settings", "Settings")),
+        Box::new(SettingsApp::new(settings.clone(), plugins, paths.clone(), system)),
     ]
 }
 
@@ -39,14 +42,27 @@ pub struct Shell {
     pub now: LocalTime,
     pub status: DeviceStatus,
     pub canvas: Canvas,
+    /// Restart and turn off (the Settings tab shares it for Wi-Fi).
+    system: System,
     /// (exec path, id, display name) of every app, to name a launch in the hand-off message.
     names: Vec<(String, String, String)>,
 }
 
 impl Shell {
-    pub fn new(fonts: Fonts, settings: Settings, manifests: &[AppManifest], now: LocalTime, status: DeviceStatus, agenda: SharedAgenda) -> Self {
+    /// `paths` and `system` are what the Settings tab saves to and switches.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        fonts: Fonts,
+        settings: Settings,
+        manifests: &[AppManifest],
+        now: LocalTime,
+        status: DeviceStatus,
+        agenda: SharedAgenda,
+        paths: &Paths,
+        system: System,
+    ) -> Self {
         let mut shell = Shell {
-            apps: build_apps(manifests, agenda),
+            apps: build_apps(manifests, agenda, &settings, paths, system.clone()),
             layout: TodayTabsLayout::new(),
             selected: 0,
             fonts,
@@ -54,6 +70,7 @@ impl Shell {
             now,
             status,
             canvas: Canvas::new(SCREEN_W as u32, SCREEN_H as u32),
+            system,
             names: manifests.iter().map(|m| (m.exec.to_string_lossy().into_owned(), m.id.clone(), m.name.clone())).collect(),
         };
         shell.set_now(now);
@@ -127,8 +144,40 @@ impl Shell {
         Ok(())
     }
 
+    /// Clears the whole screen and draws `text` in the middle.
+    pub fn draw_screen_message(&mut self, text: &str) {
+        let screen = Rect { x: 0, y: 0, w: SCREEN_W, h: SCREEN_H };
+        self.canvas.fill_rect(screen, 255);
+        let style = TextStyle { weight: Weight::Bold, size: 32.0, grey: 0 };
+        let max_w = SCREEN_W - 2 * MARGIN;
+        let w = self.fonts.measure(&style, text).min(max_w);
+        self.fonts.draw_fit(&mut self.canvas, &style, (SCREEN_W - w) / 2, SCREEN_H / 2 + 11, max_w, text, self.settings.text_darkness);
+        self.canvas.mark_dirty(screen);
+    }
+
+    /// Shows `Restarting…` or `Turning off…` over the whole screen as a clean full refresh,
+    /// then asks the system to restart or turn off. Errors (screen or command) come back.
+    pub fn power<D: Display>(&mut self, presenter: &mut Presenter, d: &mut D, p: Power) -> io::Result<()> {
+        self.draw_screen_message(match p {
+            Power::Restart => "Restarting\u{2026}",
+            Power::Off => "Turning off\u{2026}",
+        });
+        presenter.present(d, &self.canvas.frame, true)?;
+        match p {
+            Power::Restart => self.system.restart(),
+            Power::Off => self.system.power_off(),
+        }
+    }
+
     pub fn on_gesture(&mut self, g: Gesture) -> AppAction {
-        self.layout.on_gesture(g, &mut self.apps, &mut self.selected)
+        match self.layout.on_gesture(g, &mut self.apps, &mut self.selected) {
+            // Saved by the Settings tab; everything is drawn with them from now on.
+            AppAction::SettingsChanged(s) => {
+                self.settings = s;
+                AppAction::Redraw
+            }
+            a => a,
+        }
     }
 }
 
@@ -148,9 +197,9 @@ impl Update {
     /// The update an app's answer asks for.
     pub fn from_action(a: &AppAction) -> Update {
         match a {
-            AppAction::Redraw | AppAction::SwitchTab(_) => Update::Counted,
+            AppAction::Redraw | AppAction::SwitchTab(_) | AppAction::SettingsChanged(_) => Update::Counted,
             AppAction::RedrawQuiet => Update::Quiet,
-            AppAction::None | AppAction::Handoff(_) => Update::None,
+            AppAction::None | AppAction::Handoff(_) | AppAction::Power(_) => Update::None,
         }
     }
 }
@@ -208,6 +257,11 @@ impl Presenter {
     /// file cannot be written); `wait` sleeps (injectable so tests do not).
     pub fn with_modes(full_every: u32, set_mode: Box<dyn FnMut(UpdateMode)>, wait: Box<dyn FnMut(Duration)>) -> Self {
         Presenter { last: None, policy: RefreshPolicy::new(full_every), set_mode, wait }
+    }
+
+    /// A new "Full refresh every" from Settings; the count so far is kept.
+    pub fn set_full_every(&mut self, full_every: u32) {
+        self.policy.set_full_every(full_every);
     }
 
     /// A clearing GC flash of `rect`, then back to GrayNoFlash.

@@ -1,5 +1,5 @@
 use ink_ui::{Canvas, Fonts};
-use k4_platform::{DeviceStatus, Display, GrayFrame, Key, Rect, Refresh, UpdateMode, WifiState};
+use k4_platform::{DeviceStatus, Display, GrayFrame, Key, Rect, Refresh, System, UpdateMode, WifiState};
 use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, LocalTime, Paths, Placement, RenderCx, Settings};
 use revive_home::agenda::{Agenda, SharedAgenda};
 use revive_home::books::BooksApp;
@@ -22,8 +22,11 @@ const SUNDAY: LocalTime = LocalTime { year: 2026, month: 12, day: 6, weekday: 0,
 const EPOCH: LocalTime = LocalTime { year: 1970, month: 1, day: 1, weekday: 4, hour: 0, minute: 0 };
 /// An empty agenda: its files live in a temporary directory that these tests never write.
 fn agenda() -> SharedAgenda {
-    let root = std::env::temp_dir().join(format!("revive-home-apps-{}", std::process::id()));
-    Agenda::load(&Paths::from_root(Some(&root))).shared()
+    Agenda::load(&paths()).shared()
+}
+/// Paths under the same temporary directory; the shell tests never change settings.
+fn paths() -> Paths {
+    Paths::from_root(Some(&std::env::temp_dir().join(format!("revive-home-apps-{}", std::process::id()))))
 }
 fn status() -> DeviceStatus { DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected } }
 
@@ -65,13 +68,13 @@ fn today_renders_with_unset_clock() {
 #[test]
 fn shell_has_five_tabs_in_order() {
     let mans = vec![manifest("koreader", Placement::More), manifest("notes", Placement::More)];
-    let shell = Shell::new(Fonts::embedded(), Settings::default(), &mans, SUNDAY, status(), agenda());
+    let shell = Shell::new(Fonts::embedded(), Settings::default(), &mans, SUNDAY, status(), agenda(), &paths(), System::unavailable());
     assert_eq!(shell.tab_titles(), vec!["Home", "Books", "Calendar", "Tasks", "Settings"]);
 }
 
 #[test]
 fn shell_renders_today_and_clock_change_is_small() {
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status(), agenda());
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status(), agenda(), &paths(), System::unavailable());
     shell.render();
     let before = shell.canvas.frame.clone();
     assert_eq!(before.get(300, 43), 0);
@@ -84,7 +87,7 @@ fn shell_renders_today_and_clock_change_is_small() {
 
 #[test]
 fn shell_tab_switch_reports_change() {
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status(), agenda());
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status(), agenda(), &paths(), System::unavailable());
     assert_eq!(shell.on_gesture(Gesture::Tap(Key::Right)), AppAction::Redraw);
     assert_eq!(shell.selected(), 1);
 }
@@ -132,7 +135,7 @@ fn quiet_updates_are_partial_and_do_not_count() {
 
 #[test]
 fn tab_switches_are_partial_with_every_eighth_full() {
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status(), agenda());
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status(), agenda(), &paths(), System::unavailable());
     let mut d = FakeDisplay(Vec::new());
     let mut p = Presenter::new(8);
     shell.render();
@@ -149,7 +152,7 @@ fn tab_switches_are_partial_with_every_eighth_full() {
 
 #[test]
 fn tab_switch_flashes_only_the_tab_bar_and_eighth_is_full_screen() {
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status(), agenda());
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status(), agenda(), &paths(), System::unavailable());
     let mut d = FakeDisplay(Vec::new());
     let mut p = Presenter::new(8);
     shell.render();
@@ -196,7 +199,7 @@ fn clearing_refreshes_flash_gc_then_return_to_gray_no_flash() {
         Box::new(move |m| modes.borrow_mut().push(Ev::Mode(m))),
         Box::new(move |t| waits.borrow_mut().push(Ev::Wait(t))),
     );
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status(), agenda());
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status(), agenda(), &paths(), System::unavailable());
     let full = Rect { x: 0, y: 0, w: 600, h: 800 };
     shell.render();
     p.present(&mut d, &shell.canvas.frame, true).unwrap();
@@ -250,7 +253,7 @@ fn exit_restores_override_0_and_skip_1() {
 #[test]
 fn handoff_draws_a_message_as_partial_update() {
     let mans = vec![manifest("koreader", Placement::Tab)];
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &mans, SUNDAY, status(), agenda());
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &mans, SUNDAY, status(), agenda(), &paths(), System::unavailable());
     let mut d = FakeDisplay(Vec::new());
     let mut p = Presenter::new(8);
     shell.render();

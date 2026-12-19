@@ -12,7 +12,7 @@ pub const DELETE: &str = "Delete";
 pub const NEW_TASK: &str = "New task";
 pub const EDIT_TASK: &str = "Edit task";
 const FORM_HINT: &str = "Back: discard";
-const KEYBOARD_HINT: &str = "Menu: done · Back: cancel";
+pub const KEYBOARD_HINT: &str = "Menu: done · Back: cancel";
 
 /// Height of the message strip under a header.
 pub const MESSAGE_H: i32 = 36;

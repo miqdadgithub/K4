@@ -1,5 +1,5 @@
 use ink_ui::{Canvas, Fonts, ListRow};
-use k4_platform::{DeviceStatus, Key, WifiState};
+use k4_platform::{DeviceStatus, Key, System, WifiState};
 use revive_cal::{Date, Event, Freq, Rule, Task, Time};
 use revive_core::layout::CONTENT;
 use revive_core::{App, AppAction, Gesture, LocalTime, Paths, RenderCx, Settings};
@@ -478,7 +478,7 @@ fn calendar_tab_in_the_shell() {
     let root = TempRoot::new("shell");
     let agenda = agenda(&root);
     let now = at(d(2026, 12, 14), 8);
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], now, status(), agenda.clone());
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], now, status(), agenda.clone(), &root.paths(), System::unavailable());
     shell.on_gesture(tap(Key::Right));
     shell.on_gesture(tap(Key::Right));
     assert_eq!(shell.tab_titles()[shell.selected()], "Calendar");

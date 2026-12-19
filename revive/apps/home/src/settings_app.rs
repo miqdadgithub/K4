@@ -1,0 +1,388 @@
+//! The Settings tab: name, location, temperature unit, Wi-Fi, clock, text darkness, full
+//! refresh cadence, plugin apps, Restart and Turn off, and an Advanced page with the
+//! Amazon interface and switching Revive off.
+//!
+//! Every change is saved at once and answered with `AppAction::SettingsChanged`: the shell
+//! takes the new values and draws everything with them (this app edits its own copy).
+//! Choice rows take Left/Right, also at their ends, so they never switch tabs by accident;
+//! Select edits text with the on-screen keyboard. Restart, Turn off, the Amazon interface
+//! and Disable Revive act only on a held Select while the list is focused (a tap only says
+//! to hold). Cursor moves answer `RedrawQuiet`, changes `Redraw`.
+use ink_ui::{draw_header, ListRow, ListView, RowStyle, TextStyle, Weight, MARGIN};
+use k4_platform::{DeviceStatus, Key, Rect, System};
+use revive_core::{save_settings, App, AppAction, AppManifest, Gesture, Handoff, LocationMode, Paths, Power, RenderCx, Settings, TempUnit};
+
+use crate::editor::{draw_message, TextInput, KEYBOARD_HINT};
+use crate::settings_rows::Row;
+pub use crate::settings_rows::SAMPLE;
+use crate::today::MUTED;
+
+pub const DISABLED: &str = "Revive is off from the next restart";
+const REFRESH_CHOICES: [u32; 4] = [4, 8, 12, 16];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Page {
+    Main,
+    Apps,
+    Advanced,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Typing {
+    Name,
+    City,
+}
+
+pub struct SettingsApp {
+    settings: Settings,
+    plugins: Vec<AppManifest>,
+    paths: Paths,
+    system: System,
+    page: Page,
+    list: ListView,
+    /// The main list's position while a sub-page is open.
+    main_list: ListView,
+    focused: bool,
+    input: TextInput,
+    typing: Typing,
+    /// `None` until read (again after focus changes); `Some(None)` if it could not be read.
+    wifi: Option<Option<bool>>,
+    message: Option<String>,
+}
+
+impl SettingsApp {
+    /// `plugins` are listed under Apps; `paths` say where settings are saved, which
+    /// `ENABLED` flag Disable Revive removes and which storage About measures.
+    pub fn new(settings: Settings, plugins: Vec<AppManifest>, paths: Paths, system: System) -> Self {
+        SettingsApp {
+            settings,
+            plugins,
+            paths,
+            system,
+            page: Page::Main,
+            list: ListView::default(),
+            main_list: ListView::default(),
+            focused: false,
+            input: TextInput::default(),
+            typing: Typing::Name,
+            wifi: None,
+            message: None,
+        }
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_deref()
+    }
+
+    /// The keyboard is open.
+    pub fn editing(&self) -> bool {
+        self.input.is_open()
+    }
+
+    /// The labels of the page's rows, in order.
+    pub fn labels(&self) -> Vec<String> {
+        self.kinds().into_iter().map(|r| self.label(r)).collect()
+    }
+
+    /// The label of the row under the cursor.
+    pub fn selected_label(&self) -> String {
+        self.label(self.current())
+    }
+
+    /// The page's rows as drawn (reads the Wi-Fi state if it is not known yet).
+    pub fn rows(&mut self, status: &DeviceStatus) -> Vec<ListRow> {
+        let wifi = self.wifi();
+        let kinds = self.kinds();
+        kinds
+            .iter()
+            .enumerate()
+            .map(|(i, &row)| {
+                // A row and the note under it share one rule, drawn under the note.
+                let note_follows = kinds.get(i + 1).is_some_and(|r| !r.selectable());
+                ListRow {
+                    text: self.label(row),
+                    detail: row.value(&self.settings, &self.plugins, wifi, status, &self.paths),
+                    muted: !row.selectable() && row != Row::Sample,
+                    style: if note_follows || row == Row::NoApps { RowStyle::Note } else { RowStyle::Item },
+                    ..Default::default()
+                }
+            })
+            .collect()
+    }
+
+    fn kinds(&self) -> Vec<Row> {
+        use Row::*;
+        match self.page {
+            Page::Main => {
+                vec![Name, Location, Place, Temperature, Wifi, Clock, Darkness, Sample, Refresh, Apps, Restart, TurnOff, Advanced, About]
+            }
+            Page::Apps if self.plugins.is_empty() => vec![NoApps],
+            Page::Apps => (0..self.plugins.len()).map(App).collect(),
+            Page::Advanced => vec![Amazon, AmazonNote, Disable, DisableNote],
+        }
+    }
+
+    fn current(&self) -> Row {
+        let rows = self.kinds();
+        rows[self.list.selected.min(rows.len() - 1)]
+    }
+
+    fn label(&self, row: Row) -> String {
+        row.label(&self.settings, &self.plugins)
+    }
+
+    fn hint(&self) -> &'static str {
+        if self.focused { self.current().hint() } else { "" }
+    }
+
+    fn wifi(&mut self) -> Option<bool> {
+        *self.wifi.get_or_insert_with(|| self.system.wifi_enabled().ok())
+    }
+
+    /// Keeps the cursor on a selectable row: where it is, else below, else above.
+    fn settle(&mut self, rows: &[Row]) {
+        let i = self.list.selected.min(rows.len() - 1);
+        self.list.selected = (i..rows.len()).chain((0..i).rev()).find(|&j| rows[j].selectable()).unwrap_or(i);
+    }
+
+    fn step(&mut self, down: bool, rows: &[Row]) -> AppAction {
+        let i = self.list.selected;
+        let next = if down { (i + 1..rows.len()).find(|&j| rows[j].selectable()) } else { (0..i).rev().find(|&j| rows[j].selectable()) };
+        match next {
+            Some(j) => {
+                self.list.selected = j;
+                AppAction::RedrawQuiet
+            }
+            None => AppAction::None,
+        }
+    }
+
+    /// Applies `f`; a real change is saved at once and handed to the shell.
+    fn update(&mut self, f: impl FnOnce(&mut Settings)) -> AppAction {
+        let mut s = self.settings.clone();
+        f(&mut s);
+        if s == self.settings {
+            return AppAction::RedrawQuiet;
+        }
+        if let Err(e) = save_settings(&self.paths.settings(), &s) {
+            self.message = Some(format!("Could not save: {e}"));
+        }
+        self.settings = s.clone();
+        AppAction::SettingsChanged(s)
+    }
+
+    fn toggle_wifi(&mut self) -> AppAction {
+        let on = !self.wifi().unwrap_or(false);
+        match self.system.set_wifi(on) {
+            Ok(()) => self.wifi = Some(Some(on)),
+            Err(e) => {
+                self.wifi = None;
+                self.message = Some(format!("Could not switch Wi-Fi: {e}"));
+            }
+        }
+        AppAction::Redraw
+    }
+
+    /// Left (`up` false) or Right on a row.
+    fn change(&mut self, row: Row, up: bool) -> AppAction {
+        let cur = self.settings.full_refresh_every;
+        match row {
+            Row::Location => self.update(|s| {
+                s.location_mode = if s.location_mode == LocationMode::Auto { LocationMode::Manual } else { LocationMode::Auto }
+            }),
+            Row::Temperature => self.update(|s| s.temp_unit = if s.temp_unit == TempUnit::C { TempUnit::F } else { TempUnit::C }),
+            Row::Wifi => self.toggle_wifi(),
+            Row::Clock => self.update(|s| s.clock_24h = !s.clock_24h),
+            Row::Darkness => self.update(|s| s.text_darkness = if up { (s.text_darkness + 1).min(10) } else { s.text_darkness.saturating_sub(1) }),
+            Row::Refresh => {
+                let next = if up { REFRESH_CHOICES.iter().find(|&&c| c > cur) } else { REFRESH_CHOICES.iter().rev().find(|&&c| c < cur) };
+                match next {
+                    Some(&n) => self.update(|s| s.full_refresh_every = n),
+                    None => AppAction::RedrawQuiet,
+                }
+            }
+            Row::Apps if up => self.open(Page::Apps),
+            Row::Advanced if up => self.open(Page::Advanced),
+            _ => AppAction::None,
+        }
+    }
+
+    fn open(&mut self, page: Page) -> AppAction {
+        self.main_list = self.list;
+        self.list = ListView::default();
+        self.page = page;
+        AppAction::Redraw
+    }
+
+    fn close_page(&mut self) -> AppAction {
+        self.page = Page::Main;
+        self.list = self.main_list;
+        AppAction::Redraw
+    }
+
+    fn start_typing(&mut self, typing: Typing) -> AppAction {
+        self.typing = typing;
+        self.input.open(match typing {
+            Typing::Name => &self.settings.user_name,
+            Typing::City => &self.settings.location_name,
+        });
+        AppAction::Redraw
+    }
+
+    fn type_key(&mut self, key: Key) -> AppAction {
+        let mut text = String::new();
+        if !self.input.on_key(key, &mut text) {
+            return AppAction::RedrawQuiet;
+        }
+        // Back cancels; Done (Menu, or the Done key) stored the text.
+        if key == Key::Back {
+            return AppAction::Redraw;
+        }
+        let text = text.trim().to_string();
+        let action = match self.typing {
+            Typing::Name => self.update(|s| s.user_name = text),
+            Typing::City => self.update(|s| {
+                if text != s.location_name {
+                    // A new place: its coordinates are looked up again (Task 4).
+                    s.weather_lat = None;
+                    s.weather_lon = None;
+                }
+                s.location_mode = if text.is_empty() { LocationMode::Auto } else { LocationMode::Manual };
+                s.location_name = text;
+            }),
+        };
+        // The keyboard closed: a big change even if the value did not.
+        if action == AppAction::RedrawQuiet { AppAction::Redraw } else { action }
+    }
+
+    fn select(&mut self, row: Row) -> AppAction {
+        let hold = match row {
+            Row::Name => return self.start_typing(Typing::Name),
+            Row::Location => return self.start_typing(Typing::City),
+            Row::Wifi | Row::Temperature | Row::Clock | Row::Apps | Row::Advanced => return self.change(row, true),
+            Row::App(i) => {
+                return match self.plugins.get(i) {
+                    Some(p) => AppAction::Handoff(Handoff::LaunchExternal {
+                        program: p.exec.to_string_lossy().into_owned(),
+                        args: p.args.clone(),
+                        handles_power: p.handles_power,
+                    }),
+                    None => AppAction::None,
+                }
+            }
+            _ => match row.hold_hint() {
+                Some(h) => h,
+                None => return AppAction::None,
+            },
+        };
+        self.message = Some(hold.into());
+        AppAction::Redraw
+    }
+
+    fn hold(&mut self, row: Row) -> AppAction {
+        match row {
+            Row::Restart => AppAction::Power(Power::Restart),
+            Row::TurnOff => AppAction::Power(Power::Off),
+            Row::Amazon => AppAction::Handoff(Handoff::ReturnToStock),
+            Row::Disable => {
+                self.message = Some(match std::fs::remove_file(self.paths.enabled_flag()) {
+                    Ok(()) => DISABLED.into(),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => DISABLED.into(),
+                    Err(e) => format!("Could not switch Revive off: {e}"),
+                });
+                AppAction::Redraw
+            }
+            _ => AppAction::None,
+        }
+    }
+
+    fn key(&mut self, key: Key) -> AppAction {
+        let rows = self.kinds();
+        self.settle(&rows);
+        let row = rows[self.list.selected];
+        match key {
+            Key::Up | Key::Down => self.step(key == Key::Down, &rows),
+            Key::Back | Key::Left if self.page != Page::Main => self.close_page(),
+            Key::Left | Key::Right => self.change(row, key == Key::Right),
+            Key::Select => self.select(row),
+            _ => AppAction::None,
+        }
+    }
+}
+
+impl App for SettingsApp {
+    fn id(&self) -> &str {
+        "settings"
+    }
+
+    fn title(&self) -> &str {
+        "Settings"
+    }
+
+    fn render(&mut self, cx: &mut RenderCx, area: Rect) {
+        let dark = cx.settings.text_darkness;
+        if self.input.is_open() {
+            let (title, note) = match self.typing {
+                Typing::Name => ("Your name", "Shown in the greeting on Home"),
+                Typing::City => ("City", "The weather is shown for this place"),
+            };
+            let body = draw_header(cx.canvas, cx.fonts, area, title, KEYBOARD_HINT, dark);
+            let style = TextStyle { weight: Weight::Regular, size: 19.0, grey: MUTED };
+            cx.fonts.draw_fit(cx.canvas, &style, body.x + MARGIN, body.y + 36, body.w - 2 * MARGIN, note, dark);
+            self.input.draw(cx.canvas, cx.fonts, area, dark);
+            return;
+        }
+        let title = match self.page {
+            Page::Main => "Settings",
+            Page::Apps => "Apps",
+            Page::Advanced => "Advanced",
+        };
+        let body = draw_header(cx.canvas, cx.fonts, area, title, self.hint(), dark);
+        let body = draw_message(cx.canvas, cx.fonts, body, self.message.as_deref(), dark);
+        let kinds = self.kinds();
+        self.settle(&kinds);
+        let shown = self.rows(cx.status);
+        // A page with nothing to choose ("No apps installed") shows no cursor.
+        let cursor = self.focused && kinds[self.list.selected].selectable();
+        self.list.draw(cx.canvas, cx.fonts, body, &shown, cursor, dark);
+    }
+
+    fn on_gesture(&mut self, g: Gesture) -> AppAction {
+        // Nothing acts from the tab bar: a hold there must never restart or switch anything.
+        if !self.focused {
+            return AppAction::None;
+        }
+        let had_message = self.message.take().is_some();
+        let action = match g {
+            Gesture::Tap(key) if self.input.is_open() => self.type_key(key),
+            Gesture::Tap(key) => self.key(key),
+            Gesture::Hold(Key::Select) if !self.input.is_open() => self.hold(self.current()),
+            _ => AppAction::None,
+        };
+        // Keys the layout acts on keep `None`; its own redraw clears the message.
+        let layout_key = matches!(g, Gesture::Tap(Key::Back | Key::Up | Key::Left | Key::Right));
+        match action {
+            AppAction::None if had_message && !layout_key => AppAction::Redraw,
+            a => a,
+        }
+    }
+
+    fn takes_focus(&self) -> bool {
+        true
+    }
+
+    /// Focus changes read the Wi-Fi state again (it may have been switched elsewhere);
+    /// leaving drops a passing message. An open page or keyboard stays for the return.
+    fn set_focused(&mut self, focused: bool) {
+        self.focused = focused;
+        self.wifi = None;
+        if !focused {
+            self.message = None;
+        }
+    }
+}
+

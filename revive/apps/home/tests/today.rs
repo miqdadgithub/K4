@@ -1,5 +1,5 @@
 use ink_ui::{Canvas, Fonts, SCREEN_H, TAB_BAR_H};
-use k4_platform::{DeviceStatus, Key, WifiState};
+use k4_platform::{DeviceStatus, Key, System, WifiState};
 use revive_cal::{Date, Event, Freq, Rule, Task, Time};
 use revive_core::layout::CONTENT;
 use revive_core::{App, AppAction, Gesture, LocalTime, Paths, RenderCx, Settings};
@@ -163,7 +163,7 @@ fn more_row_switches_to_calendar() {
     for i in 0..6 {
         add_event(&a, &format!("Event {i}"), d(2026, 12, 11), Some((t(8 + i, 0), t(9 + i, 0))), None);
     }
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), a.clone());
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), a.clone(), &root.paths(), System::unavailable());
     shell.render();
     // Only the "+2 more" row can take the cursor.
     shell.on_gesture(tap(Key::Down));
@@ -188,7 +188,7 @@ fn empty_card_unchanged() {
 #[test]
 fn card_never_leaves_content() {
     let empty_root = TempRoot::new("empty-render");
-    let mut empty = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), agenda(&empty_root));
+    let mut empty = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), agenda(&empty_root), &empty_root.paths(), System::unavailable());
     empty.render();
     let root = TempRoot::new("crowded");
     let a = agenda(&root);
@@ -196,7 +196,7 @@ fn card_never_leaves_content() {
         add_event(&a, &"x".repeat(120 - i), d(2026, 12, 11), None, None);
         add_task(&a, &format!("Task {i} {}", "y".repeat(110)), Some(d(2026, 12, 11)));
     }
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), a.clone());
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), a.clone(), &root.paths(), System::unavailable());
     shell.on_gesture(tap(Key::Down));
     shell.render();
     let (w, top) = (600usize, (SCREEN_H - TAB_BAR_H) as usize);
@@ -369,7 +369,7 @@ fn down_from_home_tab_focuses_the_card() {
     let root = TempRoot::new("shell");
     let a = agenda(&root);
     sample(&a);
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), a.clone());
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), a.clone(), &root.paths(), System::unavailable());
     shell.render();
     assert_eq!(shell.on_gesture(tap(Key::Down)), AppAction::Redraw);
     assert_eq!(shell.on_gesture(tap(Key::Down)), AppAction::RedrawQuiet);
@@ -389,7 +389,7 @@ fn ticking_the_last_task_from_the_shell_leaves_the_card() {
     let a = agenda(&root);
     add_event(&a, "Standup", d(2026, 12, 11), Some((t(9, 0), t(9, 15))), None);
     add_task(&a, "Taxes", Some(d(2026, 12, 1)));
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), a.clone());
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), a.clone(), &root.paths(), System::unavailable());
     shell.render();
     shell.on_gesture(tap(Key::Down));
     assert!(shell.focused());

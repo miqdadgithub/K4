@@ -1,6 +1,6 @@
 use k4_platform::{
     read_status, restore_driver_defaults_at, set_skip_buffers_equal, set_update_mode, Display, EinkFb, GrayFrame, InputReader, Rect,
-    Refresh, UpdateMode, SKIP_BUFFERS_EQUAL_PATH, UPDATE_OVERRIDE_PATH,
+    Refresh, System, UpdateMode, SKIP_BUFFERS_EQUAL_PATH, UPDATE_OVERRIDE_PATH,
 };
 use revive_core::{load_settings, local_now, scan_apps, write_handoff, AppAction, GestureTracker, Paths};
 use revive_home::agenda::Agenda;
@@ -64,7 +64,7 @@ fn run() -> std::io::Result<()> {
     let t = Instant::now();
     let agenda = Agenda::load(&paths).shared();
     timing.mark("Agenda::load", t);
-    let mut shell = Shell::new(fonts, settings, &manifests, local_now(), status, agenda);
+    let mut shell = Shell::new(fonts, settings, &manifests, local_now(), status, agenda, &paths, System::real());
 
     let mut fb = EinkFb::open("/dev/fb0")?;
     let mut input = InputReader::open(&["/dev/input/event0", "/dev/input/event1"])?;
@@ -115,11 +115,27 @@ fn run() -> std::io::Result<()> {
                     Err(e) => eprintln!("home: cannot write {}: {e}", paths.handoff().display()),
                 }
             }
+            if let AppAction::Power(p) = &action {
+                match shell.power(&mut presenter, &mut fb, *p) {
+                    // Shutting down: the message stays until init stops this process.
+                    Ok(()) => {
+                        while !STOP.load(Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_millis(200));
+                        }
+                        return Ok(());
+                    }
+                    Err(e) => {
+                        eprintln!("home: cannot {p:?}: {e}");
+                        update = update.max(Update::Counted);
+                    }
+                }
+            }
             update = update.max(Update::from_action(&action));
             if shell.selected() != before && update >= Update::Counted {
                 update = Update::TabSwitch;
             }
         }
+        presenter.set_full_every(shell.settings.full_refresh_every);
         if last_status.elapsed() >= STATUS_EVERY {
             last_status = Instant::now();
             let s = read_status();

@@ -1,0 +1,167 @@
+//! The Settings tab's rows: what each one is called, shows and hints at.
+use k4_platform::DeviceStatus;
+use revive_core::{AppManifest, LocationMode, Paths, Settings, TempUnit};
+use std::path::Path;
+
+/// The line under "Text darkness", drawn like all text at the chosen darkness.
+pub const SAMPLE: &str = "The quick brown fox · 14:32";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Row {
+    Name,
+    Location,
+    /// The place and its coordinates, under Location.
+    Place,
+    Temperature,
+    Wifi,
+    Clock,
+    Darkness,
+    Sample,
+    Refresh,
+    Apps,
+    Restart,
+    TurnOff,
+    Advanced,
+    About,
+    App(usize),
+    NoApps,
+    Amazon,
+    AmazonNote,
+    Disable,
+    DisableNote,
+}
+
+impl Row {
+    pub(crate) fn selectable(self) -> bool {
+        !matches!(self, Row::Place | Row::Sample | Row::NoApps | Row::AmazonNote | Row::DisableNote)
+    }
+
+    /// The text at the left; the place line and plugin names come from `s` and `plugins`.
+    pub(crate) fn label(self, s: &Settings, plugins: &[AppManifest]) -> String {
+        let text = match self {
+            Row::Name => "Your name",
+            Row::Location => "Location",
+            Row::Place => return place(s),
+            Row::Temperature => "Temperature",
+            Row::Wifi => "Wi-Fi",
+            Row::Clock => "Clock",
+            Row::Darkness => "Text darkness",
+            Row::Sample => SAMPLE,
+            Row::Refresh => "Full refresh every",
+            Row::Apps => "Apps",
+            Row::Restart => "Restart Kindle",
+            Row::TurnOff => "Turn off",
+            Row::Advanced => "Advanced",
+            Row::About => "About",
+            Row::App(i) => return plugins.get(i).map(|p| p.name.clone()).unwrap_or_default(),
+            Row::NoApps => "No apps installed",
+            Row::Amazon => "Start the Amazon interface (until restart)",
+            Row::AmazonNote => "Revive comes back at the next restart",
+            Row::Disable => "Disable Revive",
+            Row::DisableNote => "Every restart then starts the Amazon interface",
+        };
+        text.to_string()
+    }
+
+    /// The value at the right (`‹ … ›` for choices); `wifi` is `None` when not known.
+    pub(crate) fn value(self, s: &Settings, plugins: &[AppManifest], wifi: Option<bool>, status: &DeviceStatus, paths: &Paths) -> Option<String> {
+        let choice = |v: &str| Some(format!("‹ {v} ›"));
+        match self {
+            Row::Name if s.user_name.trim().is_empty() => Some("Not set".into()),
+            Row::Name => Some(s.user_name.trim().to_string()),
+            Row::Location => choice(if s.location_mode == LocationMode::Manual { "Manual" } else { "Automatic" }),
+            Row::Temperature => choice(if s.temp_unit == TempUnit::F { "°F" } else { "°C" }),
+            Row::Wifi => match wifi {
+                Some(on) => choice(if on { "On" } else { "Off" }),
+                None => Some("Unknown".into()),
+            },
+            Row::Clock => choice(if s.clock_24h { "24-hour" } else { "12-hour" }),
+            Row::Darkness => choice(&s.text_darkness.to_string()),
+            Row::Refresh => choice(&format!("{} updates", s.full_refresh_every)),
+            Row::Apps => Some(format!("{} ›", plugins.len())),
+            Row::Advanced => Some("›".into()),
+            Row::About => Some(format!("Revive {VERSION} · {} % · {}", status.battery_pct, free_space(paths))),
+            _ => None,
+        }
+    }
+
+    /// The header hint while the cursor is on the row.
+    pub(crate) fn hint(self) -> &'static str {
+        match self {
+            Row::Name => "Select: edit",
+            Row::Location => "Left/Right: mode · Select: city",
+            Row::Temperature | Row::Wifi | Row::Clock | Row::Darkness | Row::Refresh => "Left/Right: change",
+            Row::Apps | Row::Advanced | Row::App(_) => "Select: open",
+            Row::Restart | Row::TurnOff | Row::Amazon | Row::Disable => "Hold Select",
+            _ => "",
+        }
+    }
+
+    /// What a tap says on rows that act only on a held Select.
+    pub(crate) fn hold_hint(self) -> Option<&'static str> {
+        match self {
+            Row::Restart => Some("Hold Select to restart the Kindle"),
+            Row::TurnOff => Some("Hold Select to turn the Kindle off"),
+            Row::Amazon => Some("Hold Select to start the Amazon interface"),
+            Row::Disable => Some("Hold Select to switch Revive off"),
+            _ => None,
+        }
+    }
+}
+
+/// `Torino · 45.07, 7.69`, or what to do when no place is known.
+fn place(s: &Settings) -> String {
+    match (s.location_name.trim(), s.location_mode) {
+        ("", LocationMode::Auto) => "Not found yet".into(),
+        ("", LocationMode::Manual) => "Select to type a city".into(),
+        (name, _) => match (s.weather_lat, s.weather_lon) {
+            (Some(lat), Some(lon)) => format!("{name} · {lat:.2}, {lon:.2}"),
+            _ => name.to_string(),
+        },
+    }
+}
+
+/// Free space on the user storage (`/mnt/us`, the parent of `paths.us`): `1.2 GB free`,
+/// or `—` if it cannot be measured.
+fn free_space(paths: &Paths) -> String {
+    let dir = paths.us.parent().unwrap_or(Path::new("/mnt/us"));
+    match free_bytes(dir) {
+        Some(b) => format!("{} free", format_size(b)),
+        None => "—".into(),
+    }
+}
+
+fn free_bytes(dir: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `c` is a NUL-terminated path and `st` a writable statvfs.
+    let ok = unsafe { libc::statvfs(c.as_ptr(), &mut st) } == 0;
+    ok.then(|| (st.f_bavail as u64).saturating_mul(st.f_frsize as u64))
+}
+
+/// `1.2 GB` from 1 GiB up, else whole `MB`.
+fn format_size(bytes: u64) -> String {
+    const MB: u64 = 1 << 20;
+    const GB: u64 = 1 << 30;
+    if bytes >= GB {
+        format!("{:.1} GB", bytes as f64 / GB as f64)
+    } else {
+        format!("{} MB", bytes / MB)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes() {
+        assert_eq!(format_size(0), "0 MB");
+        assert_eq!(format_size(850 << 20), "850 MB");
+        assert_eq!(format_size(3 << 29), "1.5 GB");
+        assert!(free_bytes(Path::new("/nonexistent/dir")).is_none());
+        assert!(free_bytes(&std::env::temp_dir()).is_some());
+    }
+}

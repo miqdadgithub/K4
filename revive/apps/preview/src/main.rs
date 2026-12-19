@@ -1,14 +1,15 @@
 //! Host-only tool: renders a screen to a PNG so layouts can be checked without a Kindle.
-//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit> --out <file.png>
+//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced> --out <file.png>
 use ink_ui::{draw_tab_bar, Keyboard, KEYBOARD_H, draw_header, ListRow, ListView, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
-use k4_platform::{DeviceStatus, WifiState};
+use k4_platform::{DeviceStatus, System, WifiState};
 use k4_platform::Key;
 use revive_cal::{Date, Event, Freq, Rule, Task, Time};
-use revive_core::{Gesture, LocalTime, Paths, Settings};
+use revive_core::{AppManifest, Gesture, LocalTime, Paths, Placement, Settings};
 use revive_home::agenda::{Agenda, SharedAgenda};
 use revive_home::shell::Shell;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::rc::Rc;
 
 /// Same as the `text_darkness` default.
 const DARKNESS: u8 = 9;
@@ -24,8 +25,11 @@ impl SampleRoot {
         let _ = std::fs::remove_dir_all(&p);
         SampleRoot(p)
     }
+    fn paths(&self) -> Paths {
+        Paths::from_root(Some(&self.0))
+    }
     fn agenda(&self) -> SharedAgenda {
-        Agenda::load(&Paths::from_root(Some(&self.0))).shared()
+        Agenda::load(&self.paths()).shared()
     }
 }
 impl Drop for SampleRoot {
@@ -60,7 +64,7 @@ fn tasks_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
     let agenda = root.agenda();
     sample_tasks(&agenda)?;
     let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
-    let mut shell = Shell::new(f, Settings::default(), &[], NOW, status, agenda);
+    let mut shell = Shell::new(f, Settings::default(), &[], NOW, status, agenda, &root.paths(), System::unavailable());
     shell.render();
     for &k in [Key::Right, Key::Right, Key::Right, Key::Down].iter().chain(keys) {
         shell.on_gesture(Gesture::Tap(k));
@@ -102,7 +106,7 @@ fn calendar_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
     let agenda = root.agenda();
     sample_calendar(&agenda)?;
     let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
-    let mut shell = Shell::new(f, Settings::default(), &[], CAL_NOW, status, agenda);
+    let mut shell = Shell::new(f, Settings::default(), &[], CAL_NOW, status, agenda, &root.paths(), System::unavailable());
     shell.render();
     for &k in [Key::Right, Key::Right, Key::Down].iter().chain(keys) {
         shell.on_gesture(Gesture::Tap(k));
@@ -157,7 +161,7 @@ fn today_shell_with(f: Fonts, fill: fn(&SharedAgenda) -> Result<(), String>) -> 
     let agenda = root.agenda();
     fill(&agenda)?;
     let settings = Settings { user_name: "Alex".into(), ..Settings::default() };
-    let mut shell = Shell::new(f, settings, &[], NOW, status, agenda);
+    let mut shell = Shell::new(f, settings, &[], NOW, status, agenda, &root.paths(), System::unavailable());
     shell.render();
     Ok(shell)
 }
@@ -165,6 +169,43 @@ fn today_shell_with(f: Fonts, fill: fn(&SharedAgenda) -> Result<(), String>) -> 
 /// The home shell on the Home tab, with or without the sample data.
 fn today_shell(f: Fonts, with_data: bool) -> Result<Canvas, String> {
     let shell = today_shell_with(f, if with_data { sample_today } else { |_| Ok(()) })?;
+    Ok(shell.canvas)
+}
+
+/// A system whose Wi-Fi reads as on and whose other commands do nothing.
+fn wifi_on() -> System {
+    System::new(Rc::new(|p: &str, _: &[&str]| Ok(if p.ends_with("lipc-get-prop") { "1".into() } else { String::new() })))
+}
+
+/// The Settings tab, focused, for "Alex" in Torino with one plugin, after `keys`.
+fn settings_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
+    let root = SampleRoot::new();
+    // About measures the free space where the sample data lives.
+    std::fs::create_dir_all(&root.0).map_err(|e| format!("cannot create {}: {e}", root.0.display()))?;
+    let settings = Settings {
+        user_name: "Alex".into(),
+        location_name: "Torino".into(),
+        weather_lat: Some(45.0705),
+        weather_lon: Some(7.68682),
+        text_darkness: 9,
+        ..Settings::default()
+    };
+    let chess = AppManifest {
+        id: "chess".into(),
+        name: "Chess".into(),
+        exec: PathBuf::from("/mnt/us/revive/apps/chess/run.sh"),
+        args: Vec::new(),
+        icon: None,
+        placement: Placement::More,
+        handles_power: false,
+    };
+    let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
+    let mut shell = Shell::new(f, settings, &[chess], NOW, status, root.agenda(), &root.paths(), wifi_on());
+    shell.render();
+    for &k in [Key::Left, Key::Down].iter().chain(keys) {
+        shell.on_gesture(Gesture::Tap(k));
+    }
+    shell.render();
     Ok(shell.canvas)
 }
 
@@ -240,9 +281,13 @@ fn render(screen: &str) -> Result<Canvas, String> {
         "event-edit" => {
             return calendar_shell(f, &[Key::Select, Key::Down, Key::Select, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down])
         }
+        // Settings for "Alex", Wi-Fi on, the cursor on Text darkness.
+        "settings" => return settings_shell(f, &[Key::Down; 5]),
+        // Settings → Advanced, the cursor on the Amazon interface.
+        "settings-advanced" => return settings_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Select]),
         other => {
             return Err(format!(
-                "unknown screen '{other}' (expected topbar, tabbar, today, today-empty, today-focused, today-crowded, keyboard, list, tasks, task-edit, calendar or event-edit)"
+                "unknown screen '{other}' (expected topbar, tabbar, today, today-empty, today-focused, today-crowded, keyboard, list, tasks, task-edit, calendar, event-edit, settings or settings-advanced)"
             ))
         }
     }
@@ -265,7 +310,7 @@ fn main() -> ExitCode {
         i += 2;
     }
     let (Some(screen), Some(out)) = (screen, out) else {
-        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit> --out <file.png>");
+        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced> --out <file.png>");
         return ExitCode::from(2);
     };
     match render(&screen) {

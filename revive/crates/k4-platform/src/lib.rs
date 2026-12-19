@@ -6,6 +6,7 @@ pub mod input;
 pub mod keys;
 pub mod lipc;
 pub mod status;
+pub mod system;
 
 pub use einkfb::{
     restore_driver_defaults_at, set_skip_buffers_equal, set_skip_buffers_equal_at, set_update_mode, set_update_mode_at,
@@ -18,3 +19,4 @@ pub use input::{key_bit_set, parse_input_event, InputReader, KeyAction, KeyEvent
 pub use keys::{key_from_code, Key};
 pub use lipc::{lipc_get_int, lipc_get_str, lipc_set_int, parse_lipc_int};
 pub use status::{read_status, wifi_state_from_cm, DeviceStatus, WifiState};
+pub use system::{Runner, System};
