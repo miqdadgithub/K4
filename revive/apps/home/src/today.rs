@@ -10,7 +10,6 @@
 use ink_ui::{draw_card, Canvas, Fonts, ListRow, RowStyle, TextStyle, Weight, MARGIN};
 use k4_platform::{Key, Rect};
 use revive_cal::Date;
-use revive_core::layout::NO_WEATHER;
 use revive_core::{format_date, format_time, greeting_line, App, AppAction, Gesture, LocalTime, RenderCx};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -252,14 +251,12 @@ impl App for TodayApp {
         y += 42;
         f.draw_fit(cx.canvas, &date, x, y, w, &format_date(&cx.now), dark);
         y += 30;
-        // A long name is cut, the weather after it stays.
-        let weather = match cx.weather {
-            Some(w) => format!(" · {}", w.line(cx.settings.temp_unit, now_unix())),
-            None => format!(" · {NO_WEATHER}"),
-        };
-        let ww = f.measure(&muted, &weather).min(w);
-        let gw = f.draw_fit(cx.canvas, &muted, x, y, w - ww, &greeting_line(cx.now.hour, &cx.settings.user_name), dark);
-        f.draw_fit(cx.canvas, &muted, x + gw, y, w - gw, &weather, dark);
+        f.draw_fit(cx.canvas, &muted, x, y, w, &greeting_line(cx.now.hour, &cx.settings.user_name), dark);
+        // The weather has its own line, so it never cuts the name; none without data.
+        if let Some(weather) = cx.weather {
+            y += 26;
+            f.draw_fit(cx.canvas, &muted, x, y, w, &weather.line(cx.settings.temp_unit, now_unix()), dark);
+        }
 
         let rows = self.rows();
         self.settle(&rows);

@@ -510,3 +510,22 @@ fn hold_select_from_the_tab_bar_on_settings_does_nothing() {
     assert_eq!(shell.on_gesture(Gesture::Hold(Key::Select)), AppAction::None);
     assert!(log.borrow().iter().all(|l| !l.contains("set-prop") && !l.contains("shutdown")));
 }
+
+#[test]
+fn a_city_that_was_not_found_says_so_on_the_place_row() {
+    let root = TempRoot::new("not-found");
+    let (sys, _) = fake_system(Some("1"));
+    let s = Settings { location_mode: LocationMode::Manual, location_name: "Atlantis".into(), ..Settings::default() };
+    let mut a = focused(&root, s.clone(), vec![], sys);
+    assert!(a.labels().contains(&"Atlantis".to_string()), "{:?}", a.labels());
+    a.location_not_found(Some("Atlantis"));
+    assert!(a.labels().contains(&"Atlantis · not found".to_string()), "{:?}", a.labels());
+    // Another city (or automatic location) is not marked.
+    a.settings_changed(&Settings { location_name: "Torino".into(), ..s.clone() });
+    assert!(a.labels().contains(&"Torino".to_string()), "{:?}", a.labels());
+    a.settings_changed(&Settings { location_mode: LocationMode::Auto, ..s.clone() });
+    assert!(a.labels().contains(&"Atlantis".to_string()), "{:?}", a.labels());
+    a.settings_changed(&s);
+    a.location_not_found(None);
+    assert!(a.labels().contains(&"Atlantis".to_string()), "{:?}", a.labels());
+}

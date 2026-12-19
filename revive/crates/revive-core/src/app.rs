@@ -114,6 +114,8 @@ pub trait App {
     fn settings_changed(&mut self, _settings: &Settings) {}
     /// A line for the owner from the shell (a failed save, a restart that did not happen).
     fn show_message(&mut self, _text: String) {}
+    /// Told the typed city the weather could not find (`None` once it changes).
+    fn location_not_found(&mut self, _city: Option<&str>) {}
 }
 
 #[cfg(test)]

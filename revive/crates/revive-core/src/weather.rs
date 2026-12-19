@@ -133,17 +133,19 @@ pub fn degrees(temp_c: f64, unit: TempUnit) -> String {
 }
 
 impl Weather {
-    /// `Cloudy 12° · H 14° L 6°`, plus ` · 4 h ago` (or ` · 2 d ago`) once 3 h old.
+    /// `Cloudy · 12° · H 14° L 6°`; past 3 h old the age replaces the range:
+    /// `Cloudy · 12° · 4 h ago` (`2 d ago` from 48 h).
     pub fn line(&self, unit: TempUnit, now_unix: i64) -> String {
         let (word, _) = describe(self.code);
-        let mut s = format!("{word} {} · H {} L {}", degrees(self.temp_c, unit), degrees(self.high_c, unit), degrees(self.low_c, unit));
-        let age = now_unix - self.fetched_unix;
+        let now = format!("{word} · {}", degrees(self.temp_c, unit));
+        let age = now_unix.saturating_sub(self.fetched_unix);
         if age >= 48 * HOUR {
-            s += &format!(" · {} d ago", age / (24 * HOUR));
-        } else if age >= 3 * HOUR {
-            s += &format!(" · {} h ago", age / HOUR);
+            format!("{now} · {} d ago", age / (24 * HOUR))
+        } else if age > 3 * HOUR {
+            format!("{now} · {} h ago", age / HOUR)
+        } else {
+            format!("{now} · H {} L {}", degrees(self.high_c, unit), degrees(self.low_c, unit))
         }
-        s
     }
 }
 

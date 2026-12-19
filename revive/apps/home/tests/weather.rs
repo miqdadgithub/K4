@@ -3,13 +3,16 @@ use ink_ui::Fonts;
 use k4_platform::{http_get_with, DeviceStatus, Key, System, WifiState};
 use revive_core::layout::CONTENT;
 use revive_core::weather::{forecast_url, geocode_url, load_weather, save_weather, Weather, IP_API_URL};
+use revive_cal::{Date, Task};
 use revive_core::{load_settings, Gesture, LocalTime, LocationMode, Paths, Settings};
+use ink_ui::{SCREEN_H, TAB_BAR_H};
 use revive_home::agenda::Agenda;
 use revive_home::shell::Shell;
 use revive_home::weather_task::WeatherTask;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::io::Write;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -48,9 +51,13 @@ impl TempRoot {
                 "case \"$url\" in *ip-api.com*) cat '{d}/ipapi.json';; *geocoding-api*) cat '{d}/geocode.json';; *api.open-meteo.com*) cat '{d}/openmeteo.json';; *) exit 1;; esac"
             )
         };
+        let body = format!("#!/bin/sh\nfor a; do url=\"$a\"; done\necho \"$url\" >> '{}'\nsleep {delay}\n{answer}\n", self.log().display());
+        // Written by another process: a file written here may still be open in a child
+        // another test just forked, and running it would fail with "Text file busy".
         let p = self.0.join("wget");
-        fs::write(&p, format!("#!/bin/sh\nfor a; do url=\"$a\"; done\necho \"$url\" >> '{}'\nsleep {delay}\n{answer}\n", self.log().display())).unwrap();
-        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut sh = Command::new("sh").args(["-c", "cat > \"$0\" && chmod 755 \"$0\""]).arg(&p).stdin(Stdio::piped()).spawn().unwrap();
+        sh.stdin.take().unwrap().write_all(body.as_bytes()).unwrap();
+        assert!(sh.wait().unwrap().success());
         p
     }
 }
@@ -72,9 +79,14 @@ fn start(root: &TempRoot, shell: &mut Shell, wget: PathBuf) -> WeatherTask {
 
 /// Ticks until the worker is idle (at most 5 s); true if anything asked for a redraw.
 fn drain(task: &mut WeatherTask, shell: &mut Shell) -> bool {
+    drain_at(task, shell, unix_now())
+}
+
+/// `drain` with the wall clock reading `now`.
+fn drain_at(task: &mut WeatherTask, shell: &mut Shell, now: i64) -> bool {
     let mut redraw = false;
     for _ in 0..500 {
-        redraw |= task.tick(shell);
+        redraw |= task.tick_at(shell, now);
         if !task.busy() {
             return redraw;
         }
@@ -145,12 +157,13 @@ fn a_fresh_cache_shows_at_once_and_is_not_fetched_again() {
 #[test]
 fn a_stale_cache_fetches_only_the_forecast_when_the_place_is_recent() {
     let root = TempRoot::new("stale");
-    save_weather(&root.paths().weather_cache(), &cached(unix_now() - 3600, unix_now() - 3600)).unwrap();
+    let now = unix_now();
+    save_weather(&root.paths().weather_cache(), &cached(now - 3600, now - 3600)).unwrap();
     let mut shell = shell(&root, here(), WifiState::Connected);
     let mut task = start(&root, &mut shell, root.wget(GEOCODE, "0", false));
     assert!(drain(&mut task, &mut shell));
     assert_eq!(root.calls(), [forecast_url(45.0705, 7.68682)]);
-    assert_eq!(shell.weather.as_ref().map(|w| (w.temp_c, w.located_unix)), Some((10.6, unix_now() - 3600)));
+    assert_eq!(shell.weather.as_ref().map(|w| (w.temp_c, w.located_unix)), Some((10.6, now - 3600)));
     // A place found more than a day ago is looked up again.
     let root = TempRoot::new("stale-place");
     save_weather(&root.paths().weather_cache(), &cached(unix_now() - 3600, unix_now() - 25 * 3600)).unwrap();
@@ -246,30 +259,101 @@ fn a_change_while_busy_waits_for_the_request_in_flight() {
 }
 
 #[test]
-fn the_weather_is_drawn_in_the_top_bar_and_on_today() {
+fn retries_wait_by_the_wall_clock_and_a_wake_tries_at_once() {
+    let root = TempRoot::new("clock");
+    let now = unix_now();
+    // Placed 3 h ago: every try below is a forecast only (one call).
+    save_weather(&root.paths().weather_cache(), &cached(now - 5 * 3600, now - 3 * 3600)).unwrap();
+    let mut shell = shell(&root, here(), WifiState::Connected);
+    let mut task = start(&root, &mut shell, root.wget(GEOCODE, "0", true));
+    drain_at(&mut task, &mut shell, now);
+    drain_at(&mut task, &mut shell, now + 29 * 60);
+    assert_eq!(root.calls().len(), 1, "29 min later: not yet");
+    // The monotonic clock stops while the Kindle sleeps; the wall clock does not.
+    drain_at(&mut task, &mut shell, now + 31 * 60);
+    assert_eq!(root.calls().len(), 2, "31 min later");
+    // A clock that went back is due at once.
+    drain_at(&mut task, &mut shell, now + 31 * 60 - 7200);
+    assert_eq!(root.calls().len(), 3);
+    drain_at(&mut task, &mut shell, now + 31 * 60 - 7200);
+    assert_eq!(root.calls().len(), 3);
+    // Waking up from sleep tries again at once.
+    task.woke();
+    drain_at(&mut task, &mut shell, now + 31 * 60 - 7200);
+    assert_eq!(root.calls().len(), 4);
+}
+
+#[test]
+fn answers_for_old_location_settings_are_dropped() {
+    let root = TempRoot::new("old-answers");
+    let mut shell = shell(&root, Settings::default(), WifiState::Connected);
+    let mut task = start(&root, &mut shell, root.wget(GEOCODE, "0", false));
+    task.tick(&mut shell);
+    // Both answers of the automatic request are waiting when the owner types a city.
+    for _ in 0..500 {
+        if root.calls().len() == 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let typed = Settings { location_mode: LocationMode::Manual, location_name: "Sanremo".into(), ..Settings::default() };
+    shell.set_settings(typed.clone()).unwrap();
+    task.tick(&mut shell);
+    assert_eq!(shell.settings(), &typed, "the automatic place is dropped");
+    assert_eq!(shell.weather, None, "so is its forecast");
+    assert!(!root.paths().weather_cache().exists());
+    drain(&mut task, &mut shell);
+    assert_eq!(shell.settings().weather_lat, Some(45.07049));
+    assert_eq!(shell.weather.as_ref().map(|w| w.place.as_str()), Some("Sanremo"));
+}
+
+#[test]
+fn the_weather_has_its_own_line_on_today_and_its_icon_in_the_top_bar() {
     let root = TempRoot::new("draw");
+    // Eight tasks today: the card is as tall as it gets.
+    let mut agenda = Agenda::load(&root.paths());
+    for i in 0..8 {
+        let task = Task { uid: String::new(), summary: format!("Task {i}"), due: Date::new(2026, 12, 19), done: false, completed_stamp: None };
+        agenda.tasks.add(task).unwrap();
+    }
     let mut shell = shell(&root, Settings { user_name: "Alex".into(), ..Settings::default() }, WifiState::Connected);
-    // Dark pixels in rows `ys` from x = `x0` on.
+    // Dark pixels in rows `ys` from x = `x0` on, and the whole band.
     let ink = |shell: &mut Shell, ys: std::ops::Range<u32>, x0: u32| {
         shell.render();
         let f = &shell.canvas.frame;
         ys.flat_map(|y| (x0..600u32).map(move |x| (x, y))).filter(|&(x, y)| f.get(x, y) < 128).count()
     };
-    // The weather slot is right of the title; the greeting line is under the date.
-    let (bar, line) = (|s: &mut Shell| ink(s, 2..40, 200), |s: &mut Shell| ink(s, 168..198, 0));
-    let (bar0, line0) = (bar(&mut shell), line(&mut shell));
+    let band = |shell: &mut Shell, ys: std::ops::Range<usize>| {
+        shell.render();
+        shell.canvas.frame.pixels[ys.start * 600..ys.end * 600].to_vec()
+    };
+    // The card's bottom border: the lowest black pixel in the middle column.
+    let bottom = |shell: &mut Shell| {
+        shell.render();
+        (0..(SCREEN_H - TAB_BAR_H) as u32).rev().find(|&y| shell.canvas.frame.get(300, y) == 0).unwrap()
+    };
+    // Top bar: right of the title. Greeting: under the date. Weather: the line below it.
+    let (bar0, greeting0, below0, bottom0) = (ink(&mut shell, 2..40, 200), band(&mut shell, 160..198), band(&mut shell, 198..224), bottom(&mut shell));
     shell.weather = Some(Weather { temp_c: 12.0, code: 3, high_c: 14.0, low_c: 6.0, fetched_unix: unix_now(), place: "Torino".into(), located_unix: 0 });
-    let (bar1, line1) = (bar(&mut shell), line(&mut shell));
-    assert!(bar1 > bar0 + 20, "12° instead of the dash: {bar0} -> {bar1}");
-    assert!(line1 > line0 + 300, "Cloudy 12° · H 14° L 6°: {line0} -> {line1}");
+    assert!(ink(&mut shell, 2..40, 200) > bar0 + 20, "12° instead of the dash");
+    assert_eq!(band(&mut shell, 160..198), greeting0, "the greeting line is the same");
+    // Without weather the card starts right under the greeting; with it, one line lower.
+    assert_ne!(band(&mut shell, 198..224), below0, "Cloudy · 12° · H 14° L 6°");
+    let bottom1 = bottom(&mut shell);
+    assert_eq!(bottom1, bottom0 + 26, "the card moves down one line");
+    assert!(bottom1 + 20 < (SCREEN_H - TAB_BAR_H) as u32, "and still fits: {bottom1}");
     let f = Settings { temp_unit: revive_core::TempUnit::F, ..shell.settings().clone() };
     shell.set_settings(f).unwrap();
-    assert_ne!(line(&mut shell), line1, "°F numbers");
-    // A very long name is cut; the weather still ends the line inside the margin.
+    let weather_f = band(&mut shell, 198..226);
+    shell.set_settings(Settings { temp_unit: revive_core::TempUnit::C, ..shell.settings().clone() }).unwrap();
+    assert_ne!(band(&mut shell, 198..226), weather_f, "°F numbers");
+    // A very long name is cut at the margin; the weather line is untouched.
+    let weather_c = band(&mut shell, 198..226);
     let long = Settings { user_name: "Alex ".repeat(30), ..shell.settings().clone() };
     shell.set_settings(long).unwrap();
-    shell.render();
-    for y in 160..200 {
+    assert_eq!(band(&mut shell, 198..226), weather_c);
+    for y in 160..226 {
         for x in 600 - 22..600 {
             assert_eq!(shell.canvas.frame.get(x, y), 255, "pixel {x},{y} past the margin");
         }

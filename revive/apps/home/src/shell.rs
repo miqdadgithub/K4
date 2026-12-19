@@ -118,6 +118,13 @@ impl Shell {
         }
     }
 
+    /// Tells every app which typed city the weather could not find (`None`: none).
+    pub fn set_location_not_found(&mut self, city: Option<&str>) {
+        for app in &mut self.apps {
+            app.location_not_found(city);
+        }
+    }
+
     /// Shows `text` in the app `id` if its tab is the one shown; true if it was.
     pub fn tell_shown(&mut self, id: &str, text: &str) -> bool {
         match self.apps.get_mut(self.selected) {

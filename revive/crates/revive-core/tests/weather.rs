@@ -105,14 +105,17 @@ fn unit_conversion_never_shows_decimals() {
 #[test]
 fn the_line_shows_the_age_of_a_stale_cache() {
     let w = cloudy();
-    assert_eq!(w.line(TempUnit::C, w.fetched_unix + 60), "Cloudy 12° · H 14° L 6°");
-    assert_eq!(w.line(TempUnit::C, w.fetched_unix + 3 * HOUR - 1), "Cloudy 12° · H 14° L 6°");
-    assert_eq!(w.line(TempUnit::C, w.fetched_unix + 3 * HOUR), "Cloudy 12° · H 14° L 6° · 3 h ago");
-    assert_eq!(w.line(TempUnit::C, w.fetched_unix + 4 * HOUR + 59 * 60), "Cloudy 12° · H 14° L 6° · 4 h ago");
-    assert_eq!(w.line(TempUnit::C, w.fetched_unix + 50 * HOUR), "Cloudy 12° · H 14° L 6° · 2 d ago");
-    assert_eq!(w.line(TempUnit::F, w.fetched_unix), "Cloudy 54° · H 57° L 43°");
-    // A clock that went back is not an age.
-    assert_eq!(w.line(TempUnit::C, w.fetched_unix - 10 * HOUR), "Cloudy 12° · H 14° L 6°");
+    assert_eq!(w.line(TempUnit::C, w.fetched_unix + 60), "Cloudy · 12° · H 14° L 6°");
+    assert_eq!(w.line(TempUnit::C, w.fetched_unix + 3 * HOUR), "Cloudy · 12° · H 14° L 6°");
+    // Stale: the age instead of today's range.
+    assert_eq!(w.line(TempUnit::C, w.fetched_unix + 3 * HOUR + 1), "Cloudy · 12° · 3 h ago");
+    assert_eq!(w.line(TempUnit::C, w.fetched_unix + 4 * HOUR + 59 * 60), "Cloudy · 12° · 4 h ago");
+    assert_eq!(w.line(TempUnit::C, w.fetched_unix + 50 * HOUR), "Cloudy · 12° · 2 d ago");
+    assert_eq!(w.line(TempUnit::F, w.fetched_unix), "Cloudy · 54° · H 57° L 43°");
+    // A clock that went back is not an age; extreme stamps do not overflow.
+    assert_eq!(w.line(TempUnit::C, w.fetched_unix - 10 * HOUR), "Cloudy · 12° · H 14° L 6°");
+    assert_eq!(Weather { fetched_unix: i64::MIN, ..cloudy() }.line(TempUnit::C, i64::MAX), "Cloudy · 12° · 106751991167300 d ago");
+    assert_eq!(Weather { fetched_unix: i64::MAX, ..cloudy() }.line(TempUnit::C, i64::MIN), "Cloudy · 12° · H 14° L 6°");
 }
 
 #[test]

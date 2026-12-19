@@ -52,6 +52,8 @@ pub struct SettingsApp {
     /// `None` until read (again after focus changes); `Some(None)` if it could not be read.
     wifi: Option<Option<bool>>,
     message: Option<String>,
+    /// The typed city the weather could not find.
+    not_found: Option<String>,
 }
 
 impl SettingsApp {
@@ -71,6 +73,7 @@ impl SettingsApp {
             typing: Typing::Name,
             wifi: None,
             message: None,
+            not_found: None,
         }
     }
 
@@ -137,7 +140,12 @@ impl SettingsApp {
     }
 
     fn label(&self, row: Row) -> String {
-        row.label(&self.settings, &self.plugins)
+        let s = &self.settings;
+        let name = s.location_name.trim();
+        if row == Row::Place && s.location_mode == LocationMode::Manual && self.not_found.as_deref() == Some(name) {
+            return format!("{name} · not found");
+        }
+        row.label(s, &self.plugins)
     }
 
     fn hint(&self) -> &'static str {
@@ -409,6 +417,10 @@ impl App for SettingsApp {
 
     fn show_message(&mut self, text: String) {
         self.message = Some(text);
+    }
+
+    fn location_not_found(&mut self, city: Option<&str>) {
+        self.not_found = city.map(str::to_string);
     }
 }
 

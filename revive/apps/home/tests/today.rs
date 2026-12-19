@@ -95,7 +95,7 @@ fn greeting_shows_the_name_and_long_names_stay_inside() {
             assert_eq!(long.frame.get(x, y), 255, "pixel {x},{y} past the margin");
         }
     }
-    // The weather dash still ends the line.
+    // The cut name runs to the right margin.
     let right = (168..198u32).flat_map(|y| (0..600u32).map(move |x| (x, y))).filter(|&(x, y)| long.frame.get(x, y) < 128).map(|(x, _)| x).max();
     assert!(right.unwrap() > 540, "line runs to the right margin: {right:?}");
 }
