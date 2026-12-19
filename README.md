@@ -146,11 +146,6 @@ companion/                    wallpaper manifest + credits (images not included)
 docs/                         documentation, screenshots, design and plans
 ```
 
-## Licence
-
-**All rights reserved until a licence is chosen.** (TODO: the owner will pick
-a licence before the first release.) Third-party parts keep their own
-licences; see Credits.
 
 ## Credits
 
