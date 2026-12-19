@@ -2,15 +2,18 @@
 //! refresh cadence, plugin apps, Restart and Turn off, and an Advanced page with the
 //! Amazon interface and switching Revive off.
 //!
-//! Every change is saved at once and answered with `AppAction::SettingsChanged`: the shell
-//! takes the new values and draws everything with them (this app edits its own copy).
-//! Choice rows take Left/Right, also at their ends, so they never switch tabs by accident;
-//! Select edits text with the on-screen keyboard. Restart, Turn off, the Amazon interface
-//! and Disable Revive act only on a held Select while the list is focused (a tap only says
-//! to hold). Cursor moves answer `RedrawQuiet`, changes `Redraw`.
+//! Every change is answered with `AppAction::SettingsChanged`; the shell saves it (it is the
+//! only writer) and hands its settings back through `settings_changed` whenever they
+//! change, so each change starts from the latest values (a place found in the background
+//! is never undone). Left/Right stay in Settings on every row (choices change, the rest do
+//! nothing), so the tab never switches by accident; Back and Up leave. Select edits text
+//! with the on-screen keyboard. Restart, Turn off, the Amazon interface and Disable/Enable
+//! Revive act only on a held Select while the list is focused (a tap only says to hold),
+//! and focus always enters on the top row. Cursor moves answer `RedrawQuiet`, changes
+//! `Redraw`.
 use ink_ui::{draw_header, ListRow, ListView, RowStyle, TextStyle, Weight, MARGIN};
 use k4_platform::{DeviceStatus, Key, Rect, System};
-use revive_core::{save_settings, App, AppAction, AppManifest, Gesture, Handoff, LocationMode, Paths, Power, RenderCx, Settings, TempUnit};
+use revive_core::{write_atomic, App, AppAction, AppManifest, Gesture, Handoff, LocationMode, Paths, Power, RenderCx, Settings, TempUnit};
 
 use crate::editor::{draw_message, TextInput, KEYBOARD_HINT};
 use crate::settings_rows::Row;
@@ -18,6 +21,7 @@ pub use crate::settings_rows::SAMPLE;
 use crate::today::MUTED;
 
 pub const DISABLED: &str = "Revive is off from the next restart";
+pub const ENABLED: &str = "Revive is on again";
 const REFRESH_CHOICES: [u32; 4] = [4, 8, 12, 16];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,8 +55,8 @@ pub struct SettingsApp {
 }
 
 impl SettingsApp {
-    /// `plugins` are listed under Apps; `paths` say where settings are saved, which
-    /// `ENABLED` flag Disable Revive removes and which storage About measures.
+    /// `plugins` are listed under Apps; `paths` say which `ENABLED` flag Disable and
+    /// Enable Revive switch and which storage About measures.
     pub fn new(settings: Settings, plugins: Vec<AppManifest>, paths: Paths, system: System) -> Self {
         SettingsApp {
             settings,
@@ -122,7 +126,8 @@ impl SettingsApp {
             }
             Page::Apps if self.plugins.is_empty() => vec![NoApps],
             Page::Apps => (0..self.plugins.len()).map(App).collect(),
-            Page::Advanced => vec![Amazon, AmazonNote, Disable, DisableNote],
+            Page::Advanced if self.paths.enabled_flag().exists() => vec![Amazon, AmazonNote, Disable, DisableNote],
+            Page::Advanced => vec![Amazon, AmazonNote, Enable, EnableNote],
         }
     }
 
@@ -161,15 +166,12 @@ impl SettingsApp {
         }
     }
 
-    /// Applies `f`; a real change is saved at once and handed to the shell.
+    /// Applies `f` to the latest settings; a real change goes to the shell, which saves it.
     fn update(&mut self, f: impl FnOnce(&mut Settings)) -> AppAction {
         let mut s = self.settings.clone();
         f(&mut s);
         if s == self.settings {
             return AppAction::RedrawQuiet;
-        }
-        if let Err(e) = save_settings(&self.paths.settings(), &s) {
-            self.message = Some(format!("Could not save: {e}"));
         }
         self.settings = s.clone();
         AppAction::SettingsChanged(s)
@@ -296,6 +298,13 @@ impl SettingsApp {
                 });
                 AppAction::Redraw
             }
+            Row::Enable => {
+                self.message = Some(match write_atomic(&self.paths.enabled_flag(), b"") {
+                    Ok(()) => ENABLED.into(),
+                    Err(e) => format!("Could not switch Revive on: {e}"),
+                });
+                AppAction::Redraw
+            }
             _ => AppAction::None,
         }
     }
@@ -307,7 +316,11 @@ impl SettingsApp {
         match key {
             Key::Up | Key::Down => self.step(key == Key::Down, &rows),
             Key::Back | Key::Left if self.page != Page::Main => self.close_page(),
-            Key::Left | Key::Right => self.change(row, key == Key::Right),
+            // Kept on every row: Left/Right never switch tabs from inside Settings.
+            Key::Left | Key::Right => match self.change(row, key == Key::Right) {
+                AppAction::None => AppAction::RedrawQuiet,
+                a => a,
+            },
             Key::Select => self.select(row),
             _ => AppAction::None,
         }
@@ -375,14 +388,27 @@ impl App for SettingsApp {
         true
     }
 
-    /// Focus changes read the Wi-Fi state again (it may have been switched elsewhere);
-    /// leaving drops a passing message. An open page or keyboard stays for the return.
+    /// Focus changes read the Wi-Fi state again (it may have been switched elsewhere).
+    /// Entering starts on the main list's top row, so a hold right away can never restart
+    /// (an open keyboard and its text stay); leaving drops a passing message.
     fn set_focused(&mut self, focused: bool) {
         self.focused = focused;
         self.wifi = None;
         if !focused {
             self.message = None;
+        } else if !self.input.is_open() {
+            self.page = Page::Main;
+            self.list = ListView::default();
+            self.main_list = ListView::default();
         }
+    }
+
+    fn settings_changed(&mut self, settings: &Settings) {
+        self.settings = settings.clone();
+    }
+
+    fn show_message(&mut self, text: String) {
+        self.message = Some(text);
     }
 }
 

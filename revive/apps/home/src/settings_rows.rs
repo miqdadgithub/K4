@@ -30,11 +30,13 @@ pub(crate) enum Row {
     AmazonNote,
     Disable,
     DisableNote,
+    Enable,
+    EnableNote,
 }
 
 impl Row {
     pub(crate) fn selectable(self) -> bool {
-        !matches!(self, Row::Place | Row::Sample | Row::NoApps | Row::AmazonNote | Row::DisableNote)
+        !matches!(self, Row::Place | Row::Sample | Row::NoApps | Row::AmazonNote | Row::DisableNote | Row::EnableNote)
     }
 
     /// The text at the left; the place line and plugin names come from `s` and `plugins`.
@@ -60,6 +62,8 @@ impl Row {
             Row::AmazonNote => "Revive comes back at the next restart",
             Row::Disable => "Disable Revive",
             Row::DisableNote => "Every restart then starts the Amazon interface",
+            Row::Enable => "Enable Revive",
+            Row::EnableNote => "Every restart then starts Revive",
         };
         text.to_string()
     }
@@ -93,7 +97,7 @@ impl Row {
             Row::Location => "Left/Right: mode · Select: city",
             Row::Temperature | Row::Wifi | Row::Clock | Row::Darkness | Row::Refresh => "Left/Right: change",
             Row::Apps | Row::Advanced | Row::App(_) => "Select: open",
-            Row::Restart | Row::TurnOff | Row::Amazon | Row::Disable => "Hold Select",
+            Row::Restart | Row::TurnOff | Row::Amazon | Row::Disable | Row::Enable => "Hold Select",
             _ => "",
         }
     }
@@ -105,6 +109,7 @@ impl Row {
             Row::TurnOff => Some("Hold Select to turn the Kindle off"),
             Row::Amazon => Some("Hold Select to start the Amazon interface"),
             Row::Disable => Some("Hold Select to switch Revive off"),
+            Row::Enable => Some("Hold Select to switch Revive on"),
             _ => None,
         }
     }

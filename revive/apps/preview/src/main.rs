@@ -180,8 +180,12 @@ fn wifi_on() -> System {
 /// The Settings tab, focused, for "Alex" in Torino with one plugin, after `keys`.
 fn settings_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
     let root = SampleRoot::new();
-    // About measures the free space where the sample data lives.
-    std::fs::create_dir_all(&root.0).map_err(|e| format!("cannot create {}: {e}", root.0.display()))?;
+    // About measures the free space where the sample data lives; Revive is enabled, as on
+    // a Kindle running it.
+    let paths = root.paths();
+    std::fs::create_dir_all(&paths.var)
+        .and_then(|_| std::fs::write(paths.enabled_flag(), ""))
+        .map_err(|e| format!("cannot write the sample root {}: {e}", root.0.display()))?;
     let settings = Settings {
         user_name: "Alex".into(),
         location_name: "Torino".into(),

@@ -35,6 +35,8 @@ impl Drop for RestoreDriver {
 }
 
 const STATUS_EVERY: Duration = Duration::from_secs(60);
+/// How long the "Restarting…" screen waits for init to stop home before giving up.
+const SHUTDOWN_WAIT: Duration = Duration::from_secs(60);
 
 /// Prints `label: N ms` to stderr when `REVIVE_TIMING=1`.
 struct Timing(bool);
@@ -119,10 +121,18 @@ fn run() -> std::io::Result<()> {
                 match shell.power(&mut presenter, &mut fb, *p) {
                     // Shutting down: the message stays until init stops this process.
                     Ok(()) => {
-                        while !STOP.load(Ordering::SeqCst) {
+                        let deadline = Instant::now() + SHUTDOWN_WAIT;
+                        while !STOP.load(Ordering::SeqCst) && Instant::now() < deadline {
                             std::thread::sleep(Duration::from_millis(200));
                         }
-                        return Ok(());
+                        if STOP.load(Ordering::SeqCst) {
+                            return Ok(());
+                        }
+                        eprintln!("home: still running {} s after {p:?}; back to the screen", SHUTDOWN_WAIT.as_secs());
+                        // Keys pressed at the message must not act now.
+                        let _ = input.poll(0);
+                        update = update.max(Update::Counted);
+                        break;
                     }
                     Err(e) => {
                         eprintln!("home: cannot {p:?}: {e}");
@@ -135,7 +145,7 @@ fn run() -> std::io::Result<()> {
                 update = Update::TabSwitch;
             }
         }
-        presenter.set_full_every(shell.settings.full_refresh_every);
+        presenter.set_full_every(shell.settings().full_refresh_every);
         if last_status.elapsed() >= STATUS_EVERY {
             last_status = Instant::now();
             let s = read_status();

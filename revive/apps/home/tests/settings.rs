@@ -3,7 +3,7 @@ use k4_platform::{DeviceStatus, Display, GrayFrame, Key, Rect, Refresh, System, 
 use revive_core::layout::CONTENT;
 use revive_core::{load_settings, App, AppAction, AppManifest, Gesture, Handoff, LocalTime, LocationMode, Paths, Placement, Power, RenderCx, Settings, TempUnit};
 use revive_home::agenda::Agenda;
-use revive_home::settings_app::{SettingsApp, DISABLED, SAMPLE};
+use revive_home::settings_app::{SettingsApp, DISABLED, ENABLED, SAMPLE};
 use revive_home::shell::{Presenter, Shell};
 use std::cell::RefCell;
 use std::fs;
@@ -87,6 +87,33 @@ fn render(a: &mut SettingsApp, s: &Settings) -> Canvas {
 fn detail(a: &mut SettingsApp, label: &str) -> Option<String> {
     a.rows(&status()).into_iter().find(|r| r.text == label).and_then(|r| r.detail)
 }
+/// Marks Revive as enabled (as on the Kindle while it runs).
+fn enable(root: &TempRoot) -> PathBuf {
+    let flag = root.paths().enabled_flag();
+    fs::create_dir_all(flag.parent().unwrap()).unwrap();
+    fs::write(&flag, "").unwrap();
+    flag
+}
+/// The home shell on the Settings tab, focused (cursor on Your name).
+fn settings_shell(root: &TempRoot, sys: System) -> Shell {
+    let agenda = Agenda::load(&root.paths()).shared();
+    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status(), agenda, &root.paths(), sys);
+    shell.on_gesture(Gesture::Tap(Key::Left));
+    assert_eq!(shell.tab_titles()[shell.selected()], "Settings");
+    shell.on_gesture(Gesture::Tap(Key::Down));
+    assert!(shell.focused());
+    shell
+}
+fn shell_tap(shell: &mut Shell, keys: &[Key]) -> AppAction {
+    keys.iter().map(|&k| shell.on_gesture(Gesture::Tap(k))).last().unwrap()
+}
+/// Whether a message strip is under the Settings header: white at the left edge (where the
+/// focused first row would be black) and text after the margin.
+fn strip_has_ink(shell: &mut Shell) -> bool {
+    shell.render();
+    let (y0, f) = ((CONTENT.y + 52) as u32, &shell.canvas.frame);
+    f.get(5, y0 + 18) == 255 && (y0 + 4..y0 + 32).any(|y| (22..400).any(|x| f.get(x, y) < 128))
+}
 fn changed(action: AppAction) -> Settings {
     match action {
         AppAction::SettingsChanged(s) => s,
@@ -162,29 +189,69 @@ fn restart_and_turn_off_need_a_hold() {
     go(&mut a, "Restart Kindle");
     a.set_focused(false);
     assert_eq!(hold(&mut a), AppAction::None);
+    // Coming back, the cursor starts on the top row: an immediate hold cannot restart.
+    a.set_focused(true);
+    assert_eq!(a.selected_label(), "Your name");
+    assert_eq!(hold(&mut a), AppAction::None);
+    // Also from an open sub-page.
+    go(&mut a, "Advanced");
+    tap(&mut a, Key::Select);
+    a.set_focused(false);
+    a.set_focused(true);
+    assert_eq!(a.selected_label(), "Your name");
 }
 
 #[test]
-fn settings_file_updated_after_each_change() {
-    let root = TempRoot::new("save");
-    let path = root.paths().settings();
+fn each_change_is_handed_to_the_shell() {
+    let root = TempRoot::new("change");
     let (sys, _) = fake_system(Some("1"));
     let mut a = focused(&root, Settings::default(), vec![], sys);
     go(&mut a, "Temperature");
-    let s = changed(tap(&mut a, Key::Right));
-    assert_eq!((s.temp_unit, load_settings(&path).temp_unit), (TempUnit::F, TempUnit::F));
+    assert_eq!(changed(tap(&mut a, Key::Right)).temp_unit, TempUnit::F);
     go(&mut a, "Clock");
-    changed(tap(&mut a, Key::Left));
-    assert!(!load_settings(&path).clock_24h);
+    assert!(!changed(tap(&mut a, Key::Left)).clock_24h);
     go(&mut a, "Text darkness");
-    changed(tap(&mut a, Key::Left));
-    assert_eq!(load_settings(&path).text_darkness, 8);
+    assert_eq!(changed(tap(&mut a, Key::Left)).text_darkness, 8);
     assert_eq!(detail(&mut a, "Text darkness").as_deref(), Some("‹ 8 ›"));
     go(&mut a, "Full refresh every");
-    changed(tap(&mut a, Key::Right));
-    assert_eq!(load_settings(&path).full_refresh_every, 12);
+    assert_eq!(changed(tap(&mut a, Key::Right)).full_refresh_every, 12);
     assert_eq!(detail(&mut a, "Full refresh every").as_deref(), Some("‹ 12 updates ›"));
-    assert_eq!(load_settings(&path), *a.settings());
+    // The shell is the only writer of settings.toml.
+    assert!(!root.paths().settings().exists());
+}
+
+#[test]
+fn shell_saves_changes_without_losing_newer_values() {
+    let root = TempRoot::new("newer");
+    let path = root.paths().settings();
+    let (sys, _) = fake_system(Some("1"));
+    let mut shell = settings_shell(&root, sys);
+    // Found later (a background job): the Settings tab must build on it.
+    let found = Settings { location_name: "Torino".into(), weather_lat: Some(45.1), weather_lon: Some(7.8), ..shell.settings().clone() };
+    shell.set_settings(found).unwrap();
+    assert_eq!(load_settings(&path).location_name, "Torino");
+    // Temperature is two rows down (the place line is skipped).
+    assert_eq!(shell_tap(&mut shell, &[Key::Down, Key::Down, Key::Right]), AppAction::Redraw);
+    let s = shell.settings().clone();
+    assert_eq!((s.temp_unit, s.location_name.as_str(), s.weather_lat, s.weather_lon), (TempUnit::F, "Torino", Some(45.1), Some(7.8)));
+    assert_eq!(load_settings(&path), s);
+    // Clock, two rows further: saved too, the place still there.
+    shell_tap(&mut shell, &[Key::Down, Key::Down, Key::Left]);
+    let saved = load_settings(&path);
+    assert_eq!((saved.clock_24h, saved.temp_unit, saved.weather_lat), (false, TempUnit::F, Some(45.1)));
+}
+
+#[test]
+fn failed_save_keeps_the_change_and_says_so() {
+    let root = TempRoot::new("save-fails");
+    // `var` is a file, so settings.toml cannot be written.
+    fs::write(root.0.join("var"), "").unwrap();
+    let (sys, _) = fake_system(Some("1"));
+    let mut shell = settings_shell(&root, sys);
+    assert!(!strip_has_ink(&mut shell));
+    assert_eq!(shell_tap(&mut shell, &[Key::Down, Key::Down, Key::Right]), AppAction::Redraw);
+    assert_eq!(shell.settings().temp_unit, TempUnit::F);
+    assert!(strip_has_ink(&mut shell), "Could not save is shown");
 }
 
 #[test]
@@ -205,9 +272,20 @@ fn choices_stop_at_their_ends_without_leaving_the_tab() {
     go(&mut a, "Full refresh every");
     assert_eq!(changed(tap(&mut a, Key::Left)).full_refresh_every, 4);
     assert_eq!(tap(&mut a, Key::Left), AppAction::RedrawQuiet);
-    // Rows without choices leave Left/Right to the layout.
+    // Rows without choices keep Left/Right too (no tab switch from inside Settings).
     go(&mut a, "Restart Kindle");
-    assert_eq!(tap(&mut a, Key::Right), AppAction::None);
+    assert_eq!(tap(&mut a, Key::Right), AppAction::RedrawQuiet);
+    assert_eq!(tap(&mut a, Key::Left), AppAction::RedrawQuiet);
+    go(&mut a, "Advanced");
+    tap(&mut a, Key::Select);
+    assert_eq!(tap(&mut a, Key::Right), AppAction::RedrawQuiet);
+    // Back and Up still leave.
+    assert_eq!(tap(&mut a, Key::Back), AppAction::Redraw);
+    for _ in 0..20 {
+        tap(&mut a, Key::Up);
+    }
+    assert_eq!(tap(&mut a, Key::Up), AppAction::None);
+    assert_eq!(tap(&mut a, Key::Back), AppAction::None);
 }
 
 #[test]
@@ -220,15 +298,14 @@ fn name_is_typed_with_the_keyboard() {
     assert!(a.editing());
     render(&mut a, &Settings::default());
     assert_eq!(tap(&mut a, Key::Select), AppAction::RedrawQuiet); // types 'q'
-    // Back cancels: nothing saved.
+    // Back cancels: no change.
     assert_eq!(tap(&mut a, Key::Back), AppAction::Redraw);
     assert!(!a.editing());
-    assert!(!root.paths().settings().exists());
+    assert_eq!(a.settings().user_name, "");
     tap(&mut a, Key::Select);
     tap(&mut a, Key::Select);
     let s = changed(tap(&mut a, Key::Menu));
     assert_eq!(s.user_name, "q");
-    assert_eq!(load_settings(&root.paths().settings()).user_name, "q");
     assert_eq!(detail(&mut a, "Your name").as_deref(), Some("q"));
 }
 
@@ -250,26 +327,20 @@ fn location_mode_and_typed_city() {
     tap(&mut a, Key::Select); // 'q'
     let s = changed(tap(&mut a, Key::Menu));
     assert_eq!((s.location_mode, s.location_name.as_str(), s.weather_lat), (LocationMode::Manual, "Torinoq", None));
-    assert_eq!(load_settings(&root.paths().settings()).location_name, "Torinoq");
 }
 
 #[test]
 fn darkness_change_redraws_the_sample_and_everything_else() {
     let root = TempRoot::new("dark");
     let (sys, _) = fake_system(Some("1"));
-    let agenda = Agenda::load(&root.paths()).shared();
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status(), agenda, &root.paths(), sys);
-    shell.on_gesture(Gesture::Tap(Key::Left));
-    assert_eq!(shell.tab_titles()[shell.selected()], "Settings");
-    shell.on_gesture(Gesture::Tap(Key::Down));
-    assert!(shell.focused());
+    let mut shell = settings_shell(&root, sys);
     for _ in 0..5 {
         shell.on_gesture(Gesture::Tap(Key::Down));
     }
     shell.render();
     let before = shell.canvas.frame.clone();
     assert_eq!(shell.on_gesture(Gesture::Tap(Key::Left)), AppAction::Redraw);
-    assert_eq!(shell.settings.text_darkness, 8, "the shell draws with the new darkness");
+    assert_eq!(shell.settings().text_darkness, 8, "the shell draws with the new darkness");
     shell.render();
     let differs = |y0: i32, y1: i32| (y0..y1).any(|y| (0..600).any(|x| before.get(x, y as u32) != shell.canvas.frame.get(x, y as u32)));
     // The sample row sits under the Text darkness row: header 52, rows of 56.
@@ -284,6 +355,7 @@ fn darkness_change_redraws_the_sample_and_everything_else() {
 #[test]
 fn amazon_interface_needs_a_hold_in_advanced() {
     let root = TempRoot::new("amazon");
+    enable(&root);
     let (sys, _) = fake_system(Some("1"));
     let mut a = focused(&root, Settings::default(), vec![], sys);
     go(&mut a, "Advanced");
@@ -309,9 +381,7 @@ fn amazon_interface_needs_a_hold_in_advanced() {
 #[test]
 fn disable_revive_removes_the_enabled_flag() {
     let root = TempRoot::new("disable");
-    let flag = root.paths().enabled_flag();
-    fs::create_dir_all(flag.parent().unwrap()).unwrap();
-    fs::write(&flag, "").unwrap();
+    let flag = enable(&root);
     let (sys, _) = fake_system(Some("1"));
     let mut a = focused(&root, Settings::default(), vec![], sys);
     go(&mut a, "Advanced");
@@ -323,9 +393,15 @@ fn disable_revive_removes_the_enabled_flag() {
     assert_eq!(hold(&mut a), AppAction::Redraw);
     assert!(!flag.exists());
     assert_eq!(a.message(), Some(DISABLED));
-    // Already off: still fine.
+    // Undo from the Kindle: the row is now Enable Revive, also hold-only.
+    assert_eq!(a.selected_label(), "Enable Revive");
+    assert_eq!(a.labels()[3], "Every restart then starts Revive");
+    tap(&mut a, Key::Select);
+    assert!(!flag.exists(), "a tap does not enable");
     assert_eq!(hold(&mut a), AppAction::Redraw);
-    assert_eq!(a.message(), Some(DISABLED));
+    assert!(flag.exists());
+    assert_eq!(a.message(), Some(ENABLED));
+    assert_eq!(a.selected_label(), "Disable Revive");
 }
 
 #[test]
@@ -383,34 +459,46 @@ fn long_name_and_corrupt_values_render() {
 
 // ---------------------------------------------------------------- shell
 
-struct FakeDisplay(Vec<(Rect, Refresh)>);
-impl Display for FakeDisplay {
+/// A display that writes each update into the same log as the fake system's commands.
+struct LogDisplay(Log);
+impl Display for LogDisplay {
     fn size(&self) -> (u32, u32) { (600, 800) }
-    fn present(&mut self, _f: &GrayFrame, rect: Rect, mode: Refresh) -> std::io::Result<()> { self.0.push((rect, mode)); Ok(()) }
+    fn present(&mut self, _f: &GrayFrame, rect: Rect, mode: Refresh) -> std::io::Result<()> {
+        self.0.borrow_mut().push(format!("present {rect:?} {mode:?}"));
+        Ok(())
+    }
 }
 
 #[test]
-fn shell_power_draws_a_clean_message_then_runs_the_command() {
+fn shell_power_shows_a_clean_message_before_the_command() {
     let root = TempRoot::new("shell-power");
     let (sys, log) = fake_system(Some("1"));
-    let agenda = Agenda::load(&root.paths()).shared();
-    let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status(), agenda, &root.paths(), sys);
-    let mut d = FakeDisplay(Vec::new());
+    let mut shell = settings_shell(&root, sys);
+    let mut d = LogDisplay(log.clone());
     let mut p = Presenter::new(8);
     shell.render();
     p.present(&mut d, &shell.canvas.frame, true).unwrap();
+    log.borrow_mut().clear();
     shell.power(&mut p, &mut d, Power::Restart).unwrap();
-    assert_eq!(d.0.last(), Some(&(Rect { x: 0, y: 0, w: 600, h: 800 }, Refresh::Full)));
-    assert_eq!(log.borrow().last().unwrap(), "/sbin/shutdown -r now");
+    let full = format!("present {:?} {:?}", Rect { x: 0, y: 0, w: 600, h: 800 }, Refresh::Full);
+    assert_eq!(*log.borrow(), [full.clone(), "/sbin/shutdown -r now".to_string()], "message on screen first, then the command");
     // A full-screen message: no tab bar, text in the middle.
     assert_eq!(shell.canvas.frame.get(5, 795), 255);
     assert!((380..420).any(|y| (0..600).any(|x| shell.canvas.frame.get(x, y) < 128)));
+    log.borrow_mut().clear();
     shell.power(&mut p, &mut d, Power::Off).unwrap();
-    assert_eq!(log.borrow().last().unwrap(), "/sbin/shutdown -h now");
-    // A failing command is reported.
-    let mut shell =
-        Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status(), Agenda::load(&root.paths()).shared(), &root.paths(), System::unavailable());
+    assert_eq!(*log.borrow(), [full, "/sbin/shutdown -h now".to_string()]);
+}
+
+#[test]
+fn failed_power_command_is_shown_in_settings() {
+    let root = TempRoot::new("shell-power-fails");
+    let mut shell = settings_shell(&root, System::unavailable());
+    let mut d = LogDisplay(Log::default());
+    let mut p = Presenter::new(8);
+    assert!(!strip_has_ink(&mut shell));
     assert!(shell.power(&mut p, &mut d, Power::Off).is_err());
+    assert!(strip_has_ink(&mut shell), "Could not turn off is shown");
 }
 
 #[test]

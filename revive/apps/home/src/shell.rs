@@ -3,8 +3,9 @@
 use ink_ui::{draw_card, Canvas, Fonts, TextStyle, Weight, RefreshPolicy, MARGIN, SCREEN_H, SCREEN_W, TAB_BAR_H};
 use k4_platform::{DeviceStatus, Display, GrayFrame, Rect, Refresh, System, UpdateMode};
 use revive_core::layout::CONTENT;
-use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, HomeLayout, LocalTime, Paths, Placement, Power, RenderCx, Settings, TodayTabsLayout};
+use revive_core::{save_settings, App, AppAction, AppManifest, Gesture, Handoff, HomeLayout, LocalTime, Paths, Placement, Power, RenderCx, Settings, TodayTabsLayout};
 use std::io;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::agenda::SharedAgenda;
@@ -38,7 +39,9 @@ pub struct Shell {
     layout: TodayTabsLayout,
     selected: usize,
     pub fonts: Fonts,
-    pub settings: Settings,
+    /// Changed only through `set_settings`, which tells every app and saves them.
+    settings: Settings,
+    settings_path: PathBuf,
     pub now: LocalTime,
     pub status: DeviceStatus,
     pub canvas: Canvas,
@@ -67,6 +70,7 @@ impl Shell {
             selected: 0,
             fonts,
             settings,
+            settings_path: paths.settings(),
             now,
             status,
             canvas: Canvas::new(SCREEN_W as u32, SCREEN_H as u32),
@@ -82,6 +86,31 @@ impl Shell {
         self.now = now;
         for app in &mut self.apps {
             app.set_now(&now);
+        }
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// Replaces the settings, tells every app, and saves them: the shell is the only writer
+    /// of `settings.toml`, so a change never overwrites newer values. The new values are
+    /// used even if saving fails (the error comes back).
+    pub fn set_settings(&mut self, settings: Settings) -> io::Result<()> {
+        if settings == self.settings {
+            return Ok(());
+        }
+        self.settings = settings;
+        for app in &mut self.apps {
+            app.settings_changed(&self.settings);
+        }
+        save_settings(&self.settings_path, &self.settings)
+    }
+
+    /// Shows `text` in the current tab (the Settings tab shows it under its header).
+    fn tell(&mut self, text: String) {
+        if let Some(app) = self.apps.get_mut(self.selected) {
+            app.show_message(text);
         }
     }
 
@@ -156,24 +185,31 @@ impl Shell {
     }
 
     /// Shows `Restarting…` or `Turning off…` over the whole screen as a clean full refresh,
-    /// then asks the system to restart or turn off. Errors (screen or command) come back.
+    /// then asks the system to restart or turn off. Errors (screen or command) come back;
+    /// a failed command is also told to the current tab.
     pub fn power<D: Display>(&mut self, presenter: &mut Presenter, d: &mut D, p: Power) -> io::Result<()> {
         self.draw_screen_message(match p {
             Power::Restart => "Restarting\u{2026}",
             Power::Off => "Turning off\u{2026}",
         });
         presenter.present(d, &self.canvas.frame, true)?;
-        match p {
-            Power::Restart => self.system.restart(),
-            Power::Off => self.system.power_off(),
+        let (r, failed) = match p {
+            Power::Restart => (self.system.restart(), "Could not restart"),
+            Power::Off => (self.system.power_off(), "Could not turn off"),
+        };
+        if let Err(e) = &r {
+            self.tell(format!("{failed}: {e}"));
         }
+        r
     }
 
     pub fn on_gesture(&mut self, g: Gesture) -> AppAction {
         match self.layout.on_gesture(g, &mut self.apps, &mut self.selected) {
-            // Saved by the Settings tab; everything is drawn with them from now on.
+            // From the Settings tab; everything is drawn with them from now on.
             AppAction::SettingsChanged(s) => {
-                self.settings = s;
+                if let Err(e) = self.set_settings(s) {
+                    self.tell(format!("Could not save: {e}"));
+                }
                 AppAction::Redraw
             }
             a => a,

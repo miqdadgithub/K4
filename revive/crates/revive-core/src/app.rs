@@ -106,6 +106,11 @@ pub trait App {
     fn set_now(&mut self, _now: &LocalTime) {}
     /// Told when keyboard focus enters (true) or leaves (false) the app's content.
     fn set_focused(&mut self, _focused: bool) {}
+    /// Told whenever the shell's settings change (from the Settings tab or a background
+    /// update), so an app that edits them always starts from the latest values.
+    fn settings_changed(&mut self, _settings: &Settings) {}
+    /// A line for the owner from the shell (a failed save, a restart that did not happen).
+    fn show_message(&mut self, _text: String) {}
 }
 
 #[cfg(test)]
