@@ -21,9 +21,9 @@ pub const COVER_H: u32 = 176;
 const MAX_ENTRY: u64 = 8 << 20;
 /// PNGs with more pixels than this are not decoded (they are decoded whole).
 const MAX_PIXELS: u64 = 8_000_000;
-/// A baseline JPEG is decoded at 1/8 size row by row (a 4800×6400 one peaks at ~6 MB),
-/// so only absurd sizes are refused.
-const MAX_BASELINE_PIXELS: u64 = 64_000_000;
+/// A baseline JPEG is decoded at 1/8 size row by row (a 4800×6400 one peaks at ~6 MB);
+/// the cap bounds the CPU time on the Kindle.
+const MAX_BASELINE_PIXELS: u64 = 32_000_000;
 /// A PNG is decoded whole into a buffer of at most this many bytes.
 const MAX_PNG_BUFFER: usize = 32 << 20;
 /// A progressive JPEG keeps every coefficient (2 bytes, each component) until it is done.
@@ -311,6 +311,10 @@ fn decode_jpeg(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
         PixelFormat::RGB24 => 3,
         PixelFormat::CMYK32 => 4,
     };
+    // Lossless ignores `scale` and allocates full-size buffers from the header alone.
+    if info.coding_process == CodingProcess::Lossless {
+        return Err("lossless JPEG".into());
+    }
     let progressive = info.coding_process == CodingProcess::DctProgressive;
     let fits = if progressive { pixels * 2 * components <= MAX_JPEG_COEFFICIENTS } else { pixels <= MAX_BASELINE_PIXELS };
     if !fits {

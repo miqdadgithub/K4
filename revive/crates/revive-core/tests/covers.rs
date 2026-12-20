@@ -201,6 +201,19 @@ fn images_too_big_for_the_kindle_are_refused_before_decoding() {
 }
 
 #[test]
+fn lossless_jpegs_are_refused_without_decoding() {
+    // Only the header of a 4000×4000 lossless (SOF3) JPEG: lossless decoding ignores the
+    // 1/8 scale and allocates full-size buffers from the header, so it is never tried.
+    let header = include_bytes!("fixtures/lossless-header.jpg");
+    let e = cover_from_image(header).err().unwrap();
+    assert!(e.contains("lossless"), "{e}");
+    let d = Dir::new("lossless");
+    let book = d.write("l.epub", &epub(header));
+    assert!(!build_cover(&d.0.join("cache"), &book));
+    assert!(matches!(cached_cover(&d.0.join("cache"), &book), Cached::NoCover), "a made-up cover");
+}
+
+#[test]
 fn a_build_that_never_finished_is_tried_once_more_then_given_up() {
     let d = Dir::new("try");
     let cache = d.0.join("cache");
