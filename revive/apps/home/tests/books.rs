@@ -49,7 +49,7 @@ impl TempRoot {
         Library::new(self.paths().documents_dir(), koreader.then(koreader_manifest), Rc::new(Fonts::embedded())).shared()
     }
     fn app(&self) -> BooksApp {
-        let mut app = BooksApp::new(self.library(true), &Settings::default());
+        let mut app = BooksApp::new(self.library(true), &Settings::default(), self.paths().covers_dir());
         render(&mut app);
         app.set_focused(true);
         render(&mut app);
@@ -136,7 +136,7 @@ fn sample(root: &TempRoot) -> Sample {
 fn the_top_level_lists_recent_then_folders_then_books() {
     let root = TempRoot::new("top");
     sample(&root);
-    let mut app = BooksApp::new(root.library(true), &Settings::default());
+    let mut app = BooksApp::new(root.library(true), &Settings::default(), root.paths().covers_dir());
     assert_eq!((app.id(), app.title(), app.takes_focus()), ("books", "Books", true));
     let c = render(&mut app);
     assert!(c.frame.pixels.iter().any(|&p| p < 128));
@@ -210,7 +210,7 @@ fn an_empty_documents_folder_still_works() {
     assert_eq!(texts(&app), [EMPTY_FOLDER]);
     assert_eq!(app.on_gesture(tap(Key::Select)), AppAction::None);
     assert_eq!(app.on_gesture(tap(Key::Menu)), AppAction::Redraw);
-    keys(&mut app, &[Key::Down]);
+    keys(&mut app, &[Key::Down, Key::Down]);
     assert_eq!(app.on_gesture(tap(Key::Select)), launch(vec![]), "the menu still opens the KOReader library");
 }
 
@@ -220,6 +220,7 @@ fn the_menu_sorts_by_title_and_opens_the_koreader_library() {
     sample(&root);
     let mut app = root.app();
     assert_eq!(app.on_gesture(tap(Key::Menu)), AppAction::Redraw);
+    keys(&mut app, &[Key::Down]);
     let by_title = Settings { books_by_title: true, ..Settings::default() };
     assert_eq!(app.on_gesture(tap(Key::Select)), AppAction::SettingsChanged(by_title.clone()), "Sort: Recent → Title, saved by the shell");
     app.settings_changed(&by_title);
@@ -229,7 +230,7 @@ fn the_menu_sorts_by_title_and_opens_the_koreader_library() {
     app.set_focused(true);
     keys(&mut app, &[Key::Menu, Key::Down]);
     assert_eq!(app.on_gesture(tap(Key::Up)), AppAction::RedrawQuiet, "Up stays in the menu");
-    keys(&mut app, &[Key::Down]);
+    keys(&mut app, &[Key::Down, Key::Down]);
     assert_eq!(app.on_gesture(tap(Key::Select)), launch(vec![]));
 }
 
@@ -279,7 +280,7 @@ fn the_place_comes_back_after_a_restore() {
         place,
         BooksPlace { recent: false, folder: "Want to Read/Sci-Fi".into(), selected: "Want to Read/Sci-Fi/Foundation.epub".into() }
     );
-    let mut again = BooksApp::new(root.library(true), &Settings::default());
+    let mut again = BooksApp::new(root.library(true), &Settings::default(), root.paths().covers_dir());
     again.restore_books_place(&place);
     again.set_focused(true);
     render(&mut again);
@@ -299,12 +300,12 @@ fn a_gone_or_outside_folder_restores_the_top_level() {
     fs::create_dir_all(&outside).unwrap();
     std::os::unix::fs::symlink(&outside, root.paths().documents_dir().join("Link")).unwrap();
     for folder in ["Gone", "../..", "/etc", "Read/../../x", "Link"] {
-        let mut app = BooksApp::new(root.library(true), &Settings::default());
+        let mut app = BooksApp::new(root.library(true), &Settings::default(), root.paths().covers_dir());
         app.restore_books_place(&BooksPlace { folder: folder.into(), ..BooksPlace::default() });
         render(&mut app);
         assert_eq!(app.header(), "Books", "{folder}");
     }
-    let mut app = BooksApp::new(root.library(true), &Settings::default());
+    let mut app = BooksApp::new(root.library(true), &Settings::default(), root.paths().covers_dir());
     app.restore_books_place(&BooksPlace { recent: true, selected: "Manifesto.pdf".into(), ..BooksPlace::default() });
     render(&mut app);
     assert_eq!((app.header().as_str(), app.selected()), ("Books › Recent", 1));
@@ -314,7 +315,7 @@ fn a_gone_or_outside_folder_restores_the_top_level() {
 fn without_koreader_select_says_it_is_not_installed() {
     let root = TempRoot::new("missing");
     sample(&root);
-    let mut app = BooksApp::new(root.library(false), &Settings::default());
+    let mut app = BooksApp::new(root.library(false), &Settings::default(), root.paths().covers_dir());
     app.set_focused(true);
     render(&mut app);
     keys(&mut app, &[Key::Down, Key::Down, Key::Down]);
@@ -327,7 +328,7 @@ fn recent_is_scanned_again_when_focused() {
     let root = TempRoot::new("rescan");
     root.book("One.epub");
     root.sidecar("One.epub", 0.5, None, 10);
-    let mut app = BooksApp::new(root.library(true), &Settings::default());
+    let mut app = BooksApp::new(root.library(true), &Settings::default(), root.paths().covers_dir());
     render(&mut app);
     assert_eq!(rows(&app)[0], (Some(Icon::Clock), "Recent".into(), s("1")));
     root.book("Two.epub");
@@ -366,7 +367,7 @@ fn folder_names_the_font_cannot_draw_are_untitled_folders() {
     assert_eq!(app.header(), format!("Books › {UNTITLED_FOLDER} › Sci-Fi"));
     let place = app.books_place().unwrap();
     assert_eq!(place.folder, "كتب/Sci-Fi", "the real path is kept");
-    let mut again = BooksApp::new(root.library(true), &Settings::default());
+    let mut again = BooksApp::new(root.library(true), &Settings::default(), root.paths().covers_dir());
     again.restore_books_place(&place);
     render(&mut again);
     assert_eq!(again.on_gesture(tap(Key::Select)), opens(&book));
@@ -399,6 +400,7 @@ fn the_shell_comes_back_to_the_same_tab_folder_and_book() {
     assert_eq!(second.on_gesture(tap(Key::Select)), opens(&sample.dune));
     // The sort order is a setting, saved by the shell in settings.toml.
     assert_eq!(second.on_gesture(tap(Key::Menu)), AppAction::Redraw);
+    second.on_gesture(tap(Key::Down));
     assert_eq!(second.on_gesture(tap(Key::Select)), AppAction::Redraw);
     assert!(second.settings().books_by_title);
     assert!(fs::read_to_string(root.paths().settings()).unwrap().contains("books_sort = \"title\""));

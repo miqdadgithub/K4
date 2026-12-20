@@ -3,6 +3,7 @@
 pub mod agenda;
 pub mod books;
 pub mod calendar;
+pub mod covers;
 pub mod editor;
 pub mod event_choices;
 pub mod event_editor;

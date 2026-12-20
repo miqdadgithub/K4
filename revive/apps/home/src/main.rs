@@ -38,6 +38,8 @@ impl Drop for RestoreDriver {
 }
 
 const STATUS_EVERY: Duration = Duration::from_secs(60);
+/// No key for this long: background work (book covers) may start.
+const IDLE_AFTER: Duration = Duration::from_millis(300);
 /// How long one weather fetch may take before wget is killed, in seconds.
 const WGET_TIMEOUT_S: u32 = 15;
 /// How long the "Restarting…" screen waits for init to stop home before giving up.
@@ -104,8 +106,13 @@ fn run() -> std::io::Result<()> {
     timing.mark("start to first frame", start);
 
     let mut last_status = Instant::now();
+    let mut last_key = Instant::now();
     while !STOP.load(Ordering::SeqCst) {
-        let events = input.poll(1000)?;
+        // Quicker ticks while covers are being built, so they appear soon.
+        let events = input.poll(if shell.busy() { 100 } else { 1000 })?;
+        if !events.is_empty() {
+            last_key = Instant::now();
+        }
         // The clock first, so apps see a fresh "today" (after midnight or a suspend) when
         // they handle the gestures below.
         let mut update = Update::None;
@@ -170,6 +177,9 @@ fn run() -> std::io::Result<()> {
             }
         }
         if weather.tick(&mut shell) {
+            update = update.max(Update::Quiet);
+        }
+        if shell.tick(last_key.elapsed() >= IDLE_AFTER) {
             update = update.max(Update::Quiet);
         }
         if update != Update::None {

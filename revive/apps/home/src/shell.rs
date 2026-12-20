@@ -31,7 +31,7 @@ pub fn build_apps(manifests: &[AppManifest], agenda: SharedAgenda, settings: &Se
     let library = Library::new(paths.documents_dir(), koreader, fonts.clone()).shared();
     vec![
         Box::new(TodayApp::new(agenda.clone(), library.clone())),
-        Box::new(BooksApp::new(library, settings)),
+        Box::new(BooksApp::new(library, settings, paths.covers_dir())),
         Box::new(CalendarApp::new(agenda.clone())),
         Box::new(TasksApp::new(agenda)),
         Box::new(SettingsApp::new(settings.clone(), plugins, paths.clone(), system)),
@@ -143,6 +143,17 @@ impl Shell {
 
     pub fn selected(&self) -> usize {
         self.selected
+    }
+
+    /// Background work of the tab shown (book covers); true if it changed something to
+    /// show. `idle`: no key was pressed for a moment.
+    pub fn tick(&mut self, idle: bool) -> bool {
+        self.apps.get_mut(self.selected).is_some_and(|a| a.tick(idle))
+    }
+
+    /// The tab shown has background work waiting: tick more often.
+    pub fn busy(&self) -> bool {
+        self.apps.get(self.selected).is_some_and(|a| a.busy())
     }
 
     /// Where the owner is (tab, focus, Books place), saved before a hand-off.

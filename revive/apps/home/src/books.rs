@@ -3,9 +3,10 @@
 //! Select enters a folder or opens a book straight in KOReader (installed as the plugin
 //! with id `koreader`), Back goes up. Menu opens a small menu: the sort order, and
 //! KOReader's own library. Each folder keeps its selected row while browsing, and the
-//! place is kept across a hand-off (`books_place`); the sort order is a setting
-//! (`books_sort`). The `Library` is shared with the Home tab's CONTINUE READING card.
-use ink_ui::{draw_card, draw_header, Fonts, Icon, ListRow, ListView, RowStyle, HEADER_TITLE, MARGIN, ROW_H};
+//! place is kept across a hand-off (`books_place`); the sort order (`books_sort`) and the
+//! view, a list or a grid of covers (`books_view`), are settings. The `Library` is shared
+//! with the Home tab's CONTINUE READING card.
+use ink_ui::{draw_card, draw_header, Canvas, Fonts, Icon, ListRow, ListView, RowStyle, HEADER_TITLE, MARGIN, ROW_H};
 use k4_platform::{Key, Rect};
 use revive_core::books::{read_folder, scan_books, sort_books, Book, BooksPlace, Folder, DONE_AT};
 use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, RenderCx, Settings};
@@ -15,6 +16,7 @@ use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use crate::covers::{cell, draw_tile, Covers, Tile, COLUMNS, PER_PAGE};
 use crate::editor::draw_message;
 
 pub const KOREADER_ID: &str = "koreader";
@@ -25,10 +27,11 @@ pub const RECENT: &str = "Recent";
 /// A folder whose name the fonts cannot draw (Arabic).
 pub const UNTITLED_FOLDER: &str = "Untitled folder";
 pub const SORT_BY: &str = "Sort by";
+pub const VIEW: &str = "View";
 /// Shown at the top level only; in folders the path gets the whole header.
 pub const HINT: &str = "Menu: options";
 const SEPARATOR: &str = " › ";
-const MENU_ROWS: usize = 2;
+const MENU_ROWS: usize = 3;
 /// The Home tab looks for new books at most this often; focusing the Books tab looks at once.
 pub const RESCAN_EVERY: Duration = Duration::from_secs(60);
 
@@ -147,8 +150,9 @@ pub struct BooksApp {
     list: ListView,
     /// The selected entry of each place visited, relative to the documents folder.
     remembered: HashMap<Place, PathBuf>,
-    /// The shell's settings, for the sort order (`books_by_title`) and to change it.
+    /// The shell's settings, for the sort order and the view, and to change them.
     settings: Settings,
+    covers: Covers,
     /// The menu is open with this row selected.
     menu: Option<usize>,
     /// Rows per page at the last render.
@@ -158,7 +162,8 @@ pub struct BooksApp {
 }
 
 impl BooksApp {
-    pub fn new(library: SharedLibrary, settings: &Settings) -> Self {
+    /// `covers` is the folder of the covers cache.
+    pub fn new(library: SharedLibrary, settings: &Settings, covers: PathBuf) -> Self {
         BooksApp {
             library,
             place: top(),
@@ -167,6 +172,7 @@ impl BooksApp {
             list: ListView::default(),
             remembered: HashMap::new(),
             settings: settings.clone(),
+            covers: Covers::new(covers),
             menu: None,
             page: 1,
             focused: false,
@@ -202,7 +208,7 @@ impl BooksApp {
             .map(|e| match e {
                 Entry::Recent(n) => row(Some(Icon::Clock), RECENT, n.to_string()),
                 Entry::Folder { label, items, .. } => row(Some(Icon::Folder), label, items.to_string()),
-                Entry::Book(b) => row(None, &b.title, b.progress()),
+                Entry::Book(b) => row(None, &b.label(), b.progress()),
             })
             .collect()
     }
@@ -218,7 +224,9 @@ impl BooksApp {
 
     fn menu_rows(&self) -> Vec<ListRow> {
         let sort = if self.settings.books_by_title { "Title" } else { RECENT };
+        let view = if self.settings.books_covers { "Covers" } else { "List" };
         vec![
+            ListRow { text: VIEW.into(), detail: Some(view.into()), ..Default::default() },
             ListRow { text: SORT_BY.into(), detail: Some(sort.into()), ..Default::default() },
             ListRow { text: OPEN_LIBRARY.into(), ..Default::default() },
         ]
@@ -305,8 +313,9 @@ impl BooksApp {
                 self.menu = Some(if key == Key::Up { at.saturating_sub(1) } else { (at + 1).min(MENU_ROWS - 1) });
                 AppAction::RedrawQuiet
             }
-            // The shell saves it and hands it back through `settings_changed`.
-            Key::Select if at == 0 => AppAction::SettingsChanged(Settings { books_by_title: !self.settings.books_by_title, ..self.settings.clone() }),
+            // The shell saves them and hands them back through `settings_changed`.
+            Key::Select if at == 0 => AppAction::SettingsChanged(Settings { books_covers: !self.settings.books_covers, ..self.settings.clone() }),
+            Key::Select if at == 1 => AppAction::SettingsChanged(Settings { books_by_title: !self.settings.books_by_title, ..self.settings.clone() }),
             Key::Select => {
                 self.menu = None;
                 self.open(None)
@@ -327,17 +336,22 @@ impl BooksApp {
         let len = self.entries.len().max(1);
         let before = self.list.selected.min(len - 1);
         self.list.selected = before;
-        match key {
-            Key::Up => self.list.move_by(-1, len),
-            Key::Down => self.list.move_by(1, len),
-            Key::LeftNext | Key::RightNext => self.list.page(1, len, self.page),
-            Key::LeftPrev | Key::RightPrev => self.list.page(-1, len, self.page),
-            Key::Back => return self.up(),
-            Key::Menu => {
+        // The grid wraps rows with Left/Right; at its edges the keys are the layout's.
+        let to = match (self.settings.books_covers, key) {
+            (true, Key::Left) => before.checked_sub(1),
+            (true, Key::Right) => Some(before + 1).filter(|&i| i < len),
+            (true, Key::Up) => before.checked_sub(COLUMNS),
+            (true, Key::Down) => (before / COLUMNS < (len - 1) / COLUMNS).then(|| (before + COLUMNS).min(len - 1)),
+            (false, Key::Up) => before.checked_sub(1),
+            (false, Key::Down) => Some(before + 1).filter(|&i| i < len),
+            (_, Key::LeftNext | Key::RightNext) => Some((before + self.page).min(len - 1)),
+            (_, Key::LeftPrev | Key::RightPrev) => Some(before.saturating_sub(self.page)),
+            (_, Key::Back) => return self.up(),
+            (_, Key::Menu) => {
                 self.menu = Some(0);
                 return AppAction::Redraw;
             }
-            Key::Select => {
+            (_, Key::Select) => {
                 return match self.entries.get(before) {
                     Some(Entry::Recent(_)) => self.go(Place::Recent),
                     Some(Entry::Folder { rel, .. }) => {
@@ -351,10 +365,32 @@ impl BooksApp {
                     None => AppAction::None,
                 }
             }
-            // Left, Right and the rest are the layout's.
+            // Left and Right in the list, and the rest, are the layout's.
             _ => return AppAction::None,
+        };
+        match to {
+            Some(i) if i != before => {
+                self.list.selected = i;
+                AppAction::RedrawQuiet
+            }
+            _ => AppAction::None,
         }
-        if self.list.selected == before { AppAction::None } else { AppAction::RedrawQuiet }
+    }
+
+    /// The page of tiles holding the selected entry.
+    fn draw_grid(&mut self, c: &mut Canvas, f: &Fonts, body: Rect, dark: u8) {
+        c.fill_rect(body, 255);
+        let start = self.list.selected / PER_PAGE * PER_PAGE;
+        let selected = (self.focused && self.menu.is_none()).then_some(self.list.selected);
+        self.covers.new_page();
+        for (n, e) in self.entries.iter().enumerate().skip(start).take(PER_PAGE) {
+            let tile = match e {
+                Entry::Recent(k) => Tile::Recent(*k),
+                Entry::Folder { label, items, .. } => Tile::Folder { label, items: *items },
+                Entry::Book(b) => Tile::Book(b, self.covers.get(b)),
+            };
+            draw_tile(c, f, cell(body, n), &tile, selected == Some(n), dark);
+        }
     }
 }
 
@@ -378,10 +414,17 @@ impl App for BooksApp {
         let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
         let title = fit_path(&parts, |t| cx.fonts.measure(&HEADER_TITLE, t) <= area.w - 2 * MARGIN);
         let body = draw_header(cx.canvas, cx.fonts, area, &title, if top { HINT } else { "" }, dark);
-        let body = draw_message(cx.canvas, cx.fonts, body, self.message, dark);
-        self.page = ListView::visible(body);
-        let rows = self.rows();
-        self.list.draw(cx.canvas, cx.fonts, body, &rows, self.focused && self.menu.is_none(), dark);
+        if self.settings.books_covers && !self.entries.is_empty() {
+            self.page = PER_PAGE;
+            self.draw_grid(cx.canvas, cx.fonts, body, dark);
+            // Over the top of the grid until the next key.
+            draw_message(cx.canvas, cx.fonts, body, self.message, dark);
+        } else {
+            let body = draw_message(cx.canvas, cx.fonts, body, self.message, dark);
+            self.page = ListView::visible(body);
+            let rows = self.rows();
+            self.list.draw(cx.canvas, cx.fonts, body, &rows, self.focused && self.menu.is_none(), dark);
+        }
         if let Some(at) = self.menu {
             let h = MENU_ROWS as i32 * ROW_H + 32;
             let card = Rect { x: body.x + 12, y: body.y + body.h - h - 12, w: body.w - 24, h };
@@ -420,6 +463,16 @@ impl App for BooksApp {
             self.menu = None;
             self.message = None;
         }
+    }
+
+    /// Covers are built only while the grid is shown.
+    fn tick(&mut self, idle: bool) -> bool {
+        let shown = self.settings.books_covers;
+        self.covers.tick(idle && shown) && shown
+    }
+
+    fn busy(&self) -> bool {
+        self.settings.books_covers && self.covers.busy()
     }
 
     fn books_place(&self) -> Option<BooksPlace> {

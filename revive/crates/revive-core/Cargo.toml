@@ -10,3 +10,6 @@ serde_json = "1"
 libc = "0.2"
 ink-ui = { path = "../ink-ui" }
 k4-platform = { path = "../k4-platform" }
+png = "0.18"
+miniz_oxide = "0.9"
+jpeg-decoder = { version = "0.3", default-features = false }

@@ -50,8 +50,8 @@ fn all(_: &str) -> bool {
     true
 }
 
-fn titles(books: &[Book]) -> Vec<&str> {
-    books.iter().map(|b| b.title.as_str()).collect()
+fn titles(books: &[Book]) -> Vec<String> {
+    books.iter().map(Book::label).collect()
 }
 
 #[test]

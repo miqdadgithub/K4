@@ -326,7 +326,7 @@ impl App for TodayApp {
             let hint_w = f.measure(&hint, CONTINUE_HINT).min(inner.w / 2);
             f.draw_fit(cx.canvas, &hint, inner.x + inner.w - hint_w, inner.y + 14, hint_w, CONTINUE_HINT, dark);
             f.draw_fit(cx.canvas, &head, inner.x, inner.y + 14, inner.w - hint_w - DETAIL_GAP, CONTINUE_READING, dark);
-            let row = ListRow { text: book.title.clone(), detail: Some(book.progress()), ..Default::default() };
+            let row = ListRow { text: book.label(), detail: Some(book.progress()), ..Default::default() };
             let r = Rect { x: card.x + 6, y: inner.y + HEAD_H, w: card.w - 12, h: CARD_ROW_H };
             draw_row(cx.canvas, f, r, &row, self.focused && self.on_book, true, dark);
             card_y += BOOK_CARD_H + CARD_GAP;

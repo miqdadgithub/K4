@@ -34,6 +34,19 @@ impl Canvas {
         });
     }
 
+    /// Copies `img` with its top-left corner at (`x`, `y`), clipped to the canvas.
+    pub fn blit(&mut self, img: &GrayFrame, x: i32, y: i32) {
+        let r = Rect { x, y, w: img.width as i32, h: img.height as i32 };
+        let Some(c) = r.intersect(self.bounds()) else { return };
+        let (iw, fw, w) = (img.width as usize, self.frame.width as usize, c.w as usize);
+        for row in c.y..c.y + c.h {
+            let src = (row - y) as usize * iw + (c.x - x) as usize;
+            let dst = row as usize * fw + c.x as usize;
+            self.frame.pixels[dst..dst + w].copy_from_slice(&img.pixels[src..src + w]);
+        }
+        self.mark(c);
+    }
+
     /// Extends the dirty area (for callers that plot pixels directly).
     pub fn mark_dirty(&mut self, r: Rect) {
         if let Some(c) = r.intersect(self.bounds()) {
@@ -152,6 +165,20 @@ impl Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blit_copies_a_frame_clipped_and_marks_it_dirty() {
+        let mut c = Canvas::new(20, 20);
+        let mut img = GrayFrame::new(4, 3, 0);
+        img.pixels[1] = 17;
+        c.blit(&img, 2, 5);
+        assert_eq!((c.frame.get(2, 5), c.frame.get(3, 5), c.frame.get(5, 7), c.frame.get(6, 7), c.frame.get(2, 8)), (0, 17, 0, 255, 255));
+        assert_eq!(c.take_dirty(), Some(Rect { x: 2, y: 5, w: 4, h: 3 }));
+        img.pixels[5] = 34; // (1, 1): lands on (19, 0) below
+        c.blit(&img, 18, -1); // partly outside: no panic
+        assert_eq!((c.frame.get(19, 0), c.frame.get(19, 1)), (34, 0));
+        c.blit(&img, 100, 100);
+    }
     #[test] fn fill_clips_and_marks_dirty() { let mut c = Canvas::new(600, 800); c.fill_rect(Rect{x:590,y:790,w:50,h:50}, 0); assert_eq!(c.frame.get(599, 799), 0); assert_eq!(c.take_dirty(), Some(Rect{x:590,y:790,w:10,h:10})); assert_eq!(c.take_dirty(), None); }
     #[test] fn rounded_corner_is_not_filled() { let mut c = Canvas::new(100, 100); c.rounded_rect(Rect{x:0,y:0,w:100,h:100}, 14, Some(0), None); assert_eq!(c.frame.get(0, 0), 255); assert_eq!(c.frame.get(50, 50), 0); }
     #[test] fn stroke_rect_draws_inside_border_only() {

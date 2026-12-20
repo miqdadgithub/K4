@@ -16,8 +16,10 @@ pub const DONE_AT: f32 = 0.995;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Book {
     pub path: PathBuf,
-    /// KOReader's title for it (with the first author), or the file name.
+    /// KOReader's title for it, or the file name.
     pub title: String,
+    /// KOReader's first author for it.
+    pub author: Option<String>,
     /// The extension as written.
     pub ext: String,
     /// 0..=1, the sidecar's `percent_finished`.
@@ -27,6 +29,14 @@ pub struct Book {
 }
 
 impl Book {
+    /// `Title · Author`, or the title alone.
+    pub fn label(&self) -> String {
+        match &self.author {
+            Some(a) => format!("{} · {a}", self.title),
+            None => self.title.clone(),
+        }
+    }
+
     /// `42 %`, `done`, or `new` (never opened, or no progress saved).
     pub fn progress(&self) -> String {
         match self.percent {
@@ -118,18 +128,19 @@ fn entries(dir: &Path) -> (Vec<String>, Vec<String>) {
 fn book(dir: &Path, name: &str, title_ok: &impl Fn(&str) -> bool) -> Book {
     let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
     let sidecar = dir.join(format!("{stem}.sdr")).join(format!("metadata.{ext}.lua"));
-    let (mut percent, mut title, mut last_opened) = (None, None, None);
+    let (mut percent, mut title, mut author, mut last_opened) = (None, None, None, None);
     if let Ok(bytes) = fs::read(&sidecar) {
         let text = String::from_utf8_lossy(&bytes);
         percent = top_level(&text, "percent_finished").and_then(|v| v.parse::<f32>().ok()).filter(|p| (0.0..=1.0).contains(p));
-        title = doc_title(&text).filter(|t| title_ok(t));
+        title = doc_prop(&text, "title").filter(|t| title_ok(t));
+        author = doc_prop(&text, "authors").filter(|a| title_ok(a));
         last_opened = fs::metadata(&sidecar).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs());
     }
     let file_title = stem.replace('_', " ").trim().to_string();
     let title = title
         .or_else(|| Some(file_title).filter(|t| !t.is_empty() && title_ok(t)))
         .unwrap_or_else(|| format!("Untitled ({})", ext.to_ascii_lowercase()));
-    Book { path: dir.join(name), title, ext: ext.into(), percent, last_opened }
+    Book { path: dir.join(name), title, author, ext: ext.into(), percent, last_opened }
 }
 
 /// The value of `    ["key"] = value,` at the top level of a sidecar (indented 4 spaces).
@@ -138,24 +149,17 @@ fn top_level<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     text.lines().find_map(|l| l.strip_prefix(prefix.as_str())).map(|v| v.trim_end_matches(','))
 }
 
-/// `doc_props.title`, then ` · ` and the first of `doc_props.authors` if there is one.
-fn doc_title(text: &str) -> Option<String> {
-    let props: Vec<&str> = text
+/// `doc_props.<key>` (for `authors`, the first one), if not empty.
+fn doc_prop(text: &str, key: &str) -> Option<String> {
+    let prefix = format!("        [\"{key}\"] = \"");
+    let value = text
         .lines()
         .skip_while(|l| *l != "    [\"doc_props\"] = {")
         .skip(1)
         .take_while(|l| !l.starts_with("    }"))
-        .collect();
-    let field = |key: &str| {
-        let prefix = format!("        [\"{key}\"] = \"");
-        let value = props.iter().find_map(|l| l.strip_prefix(prefix.as_str())).and_then(lua_string)?;
-        Some(value.trim().to_string()).filter(|v| !v.is_empty())
-    };
-    let title = field("title")?;
-    Some(match field("authors") {
-        Some(author) => format!("{title} · {author}"),
-        None => title,
-    })
+        .find_map(|l| l.strip_prefix(prefix.as_str()))
+        .and_then(lua_string)?;
+    Some(value.trim().to_string()).filter(|v| !v.is_empty())
 }
 
 /// A Lua `%q` string after its opening quote, up to the closing quote or its first line

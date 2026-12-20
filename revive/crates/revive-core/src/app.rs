@@ -121,6 +121,11 @@ pub trait App {
     fn books_place(&self) -> Option<BooksPlace> { None }
     /// Goes back to a place from `books_place`.
     fn restore_books_place(&mut self, _place: &BooksPlace) {}
+    /// Background work, once per main-loop tick while the app is shown; `idle` when no key
+    /// was pressed for a moment. True if it changed something to show (a quiet update).
+    fn tick(&mut self, _idle: bool) -> bool { false }
+    /// Background work is waiting, so the main loop ticks more often.
+    fn busy(&self) -> bool { false }
 }
 
 #[cfg(test)]

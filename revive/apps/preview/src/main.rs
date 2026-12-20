@@ -1,6 +1,6 @@
 //! Host-only tool: renders a screen to a PNG so layouts can be checked without a Kindle.
-//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu> --out <file.png>
-use ink_ui::{draw_tab_bar, Keyboard, KEYBOARD_H, draw_header, ListRow, ListView, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
+//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder> --out <file.png>
+use ink_ui::{TextStyle, Weight, draw_tab_bar, Keyboard, KEYBOARD_H, draw_header, ListRow, ListView, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
 use k4_platform::{DeviceStatus, System, WifiState};
 use k4_platform::Key;
 use revive_cal::{Date, Event, Freq, Rule, Task, Time};
@@ -203,6 +203,8 @@ fn sample_books(paths: &Paths) -> Result<(), String> {
         "Want to Read/Sci-Fi/Dune.epub",
         "Classics/Don Quixote.epub",
         "Tintin in Tibet.cbz",
+        "Flatland.epub",
+        "Walden.epub",
         "You are Jailbroken.txt",
         "dictionaries/Oxford.mobi",
     ];
@@ -212,18 +214,63 @@ fn sample_books(paths: &Paths) -> Result<(), String> {
     Ok(())
 }
 
-/// The Books tab with the sample books, the list focused, after `keys`.
-fn books_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
+/// Made-up cover art for the sample EPUBs (they are empty files): a disc and the title,
+/// light on dark or dark on light.
+fn cover_art(f: &Fonts, title: &str, author: &str, dark: bool) -> k4_platform::GrayFrame {
+    use revive_core::covers::{COVER_H, COVER_W};
+    let (w, h) = (COVER_W as i32, COVER_H as i32);
+    let mut c = Canvas::new(COVER_W, COVER_H);
+    let (bg, disc, ink) = if dark { (34, 136, 255) } else { (238, 102, 0) };
+    c.fill_rect(k4_platform::Rect { x: 0, y: 0, w, h }, bg);
+    for i in 0..6 {
+        c.fill_rect(k4_platform::Rect { x: 0, y: 96 + i * 4, w, h: 2 }, disc);
+    }
+    c.rounded_rect(k4_platform::Rect { x: 38, y: 26, w: 56, h: 56 }, 28, Some(disc), None);
+    let size = if title.len() > 8 { 16.0 } else { 19.0 };
+    let ts = TextStyle { weight: Weight::Bold, size, grey: ink };
+    let tw = f.measure(&ts, title).min(w - 12);
+    f.draw_fit(&mut c, &ts, (w - tw) / 2, 140, w - 12, title, DARKNESS);
+    let a = TextStyle { weight: Weight::Regular, size: 11.0, grey: ink };
+    let aw = f.measure(&a, author).min(w - 12);
+    f.draw_fit(&mut c, &a, (w - aw) / 2, 160, w - 12, author, DARKNESS);
+    c.frame
+}
+
+/// The Books tab with the sample books, the list (or with `covers`, the grid) focused,
+/// after `keys`. In the grid, three EPUBs have cover art in the cache; the worker finds no
+/// cover in the others (they are empty files) before the last frame is drawn.
+fn books_shell_view(f: Fonts, keys: &[Key], covers: bool) -> Result<Canvas, String> {
     let root = SampleRoot::new();
-    sample_books(&root.paths())?;
+    let paths = root.paths();
+    sample_books(&paths)?;
+    for (rel, title, author, dark) in [
+        ("Flatland.epub", "FLATLAND", "EDWIN A. ABBOTT", false),
+        ("Walden.epub", "WALDEN", "HENRY DAVID THOREAU", true),
+        ("Want to Read/Meditations.epub", "MEDITATIONS", "MARCUS AURELIUS", true),
+    ] {
+        revive_core::covers::store_cover(&paths.covers_dir(), &paths.documents_dir().join(rel), &cover_art(&f, title, author, dark));
+    }
     let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
-    let mut shell = Shell::new(f, Settings::default(), &[koreader()], NOW, status, root.agenda(), &root.paths(), System::unavailable());
+    let settings = Settings { books_covers: covers, ..Settings::default() };
+    let mut shell = Shell::new(f, settings, &[koreader()], NOW, status, root.agenda(), &paths, System::unavailable());
     shell.render();
     for &k in [Key::Right, Key::Down].iter().chain(keys) {
         shell.on_gesture(Gesture::Tap(k));
         shell.render();
     }
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while shell.busy() && std::time::Instant::now() < end {
+        if shell.tick(true) {
+            shell.render();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    shell.render();
     Ok(shell.canvas)
+}
+
+fn books_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
+    books_shell_view(f, keys, false)
 }
 
 /// The home shell on the Home tab with "Alex", Cloudy 12° (H 14° L 6°, just fetched),
@@ -373,9 +420,13 @@ fn render(screen: &str) -> Result<Canvas, String> {
         "books-folder" => return books_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Select, Key::Down]),
         // The Books menu over the top level.
         "books-menu" => return books_shell(f, &[Key::Menu]),
+        // The cover grid's top level, the cursor on "Flatland".
+        "books-covers" => return books_shell_view(f, &[Key::Right, Key::Right, Key::Right, Key::Right, Key::Right], true),
+        // Inside "Want to Read" as covers, the cursor on "Meditations".
+        "books-covers-folder" => return books_shell_view(f, &[Key::Down, Key::Select, Key::Right, Key::Right], true),
         other => {
             return Err(format!(
-                "unknown screen '{other}' (expected topbar, tabbar, today, today-empty, today-focused, today-crowded, keyboard, list, tasks, task-edit, calendar, event-edit, settings, settings-advanced, books, books-folder or books-menu)"
+                "unknown screen '{other}' (expected topbar, tabbar, today, today-empty, today-focused, today-crowded, keyboard, list, tasks, task-edit, calendar, event-edit, settings, settings-advanced, books, books-folder, books-menu, books-covers or books-covers-folder)"
             ))
         }
     }
@@ -398,7 +449,7 @@ fn main() -> ExitCode {
         i += 2;
     }
     let (Some(screen), Some(out)) = (screen, out) else {
-        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu> --out <file.png>");
+        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder> --out <file.png>");
         return ExitCode::from(2);
     };
     match render(&screen) {

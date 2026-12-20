@@ -103,6 +103,24 @@ impl Fonts {
         self.regular.has_glyph(c)
     }
 
+    /// `text` broken at spaces into lines of at most `max_w` pixels, at most `max_lines` of
+    /// them: the last one holds the rest (drawn with `draw_fit`, it is cut with `…`). A word
+    /// wider than `max_w` stays whole on its line.
+    pub fn wrap(&self, style: &TextStyle, text: &str, max_w: i32, max_lines: usize) -> Vec<String> {
+        let mut lines: Vec<String> = Vec::new();
+        for word in text.split_whitespace() {
+            let full = lines.len() >= max_lines;
+            match lines.last_mut() {
+                Some(line) if full || self.measure(style, &format!("{line} {word}")) <= max_w => {
+                    line.push(' ');
+                    line.push_str(word);
+                }
+                _ => lines.push(word.to_string()),
+            }
+        }
+        lines
+    }
+
     /// Advance width in pixels.
     pub fn measure(&self, style: &TextStyle, text: &str) -> i32 {
         self.width_f(style, text).round() as i32
@@ -267,6 +285,20 @@ mod tests {
         assert!("Les Misérables · Œuvre – ½".chars().all(|c| f.has_glyph(c)));
         assert!(!f.has_glyph('ب'), "no Arabic in the subset");
         assert!(!f.has_glyph('書'));
+    }
+
+    #[test]
+    fn wrap_breaks_at_spaces_and_leaves_the_rest_on_the_last_line() {
+        let f = Fonts::embedded();
+        let s = reg();
+        let w = f.measure(&s, "Crime and");
+        assert_eq!(f.wrap(&s, "Crime and Punishment", w, 3), ["Crime and", "Punishment"]);
+        assert_eq!(f.wrap(&s, "Crime and Punishment", 10_000, 3), ["Crime and Punishment"]);
+        let lines = f.wrap(&s, "one two three four five six seven", f.measure(&s, "one two"), 2);
+        assert_eq!(lines[0], "one two");
+        assert_eq!(lines[1], "three four five six seven", "draw_fit cuts it with …");
+        assert!(f.wrap(&s, "   ", 100, 3).is_empty());
+        assert_eq!(f.wrap(&s, "Supercalifragilistic", 20, 3), ["Supercalifragilistic"], "a long word stays whole");
     }
 
     #[test]

@@ -1,6 +1,7 @@
 pub mod app;
 pub mod books;
 pub mod clock;
+pub mod covers;
 pub mod fsutil;
 pub mod handoff;
 pub mod layout;
