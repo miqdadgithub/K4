@@ -83,7 +83,13 @@ impl Covers {
         if let Some((_, done)) = &self.worker {
             match done.try_recv() {
                 Ok(book) => {
-                    self.known.remove(&book);
+                    // Still missing when the cache cannot be written: a made-up cover
+                    // for this session, never built again.
+                    let cover = match cached_cover(&self.dir, &book) {
+                        Cached::Cover(f) => Some(Rc::new(f)),
+                        Cached::NoCover | Cached::Missing => None,
+                    };
+                    self.known.insert(book, cover);
                     self.building = None;
                     changed = true;
                 }
@@ -165,11 +171,11 @@ pub fn draw_tile(c: &mut Canvas, f: &Fonts, cell: Rect, tile: &Tile, selected: b
             book.title.as_str()
         }
         Tile::Folder { label, items } => {
-            icon_tile(c, f, r, Icon::Folder, label, items, dark);
+            icon_tile(c, f, r, Icon::Folder, *items, dark);
             label
         }
         Tile::Recent(n) => {
-            icon_tile(c, f, r, Icon::Clock, "Recent", n, dark);
+            icon_tile(c, f, r, Icon::Clock, *n, dark);
             "Recent"
         }
     };
@@ -226,16 +232,15 @@ fn made_up_cover(c: &mut Canvas, f: &Fonts, r: Rect, book: &Book, dark: u8) {
     }
 }
 
-/// A folder or Recent tile: a rounded frame, a big icon, the name and how many it holds.
-fn icon_tile(c: &mut Canvas, f: &Fonts, r: Rect, icon: Icon, name: &str, count: &usize, dark: u8) {
+/// A folder or Recent tile: a rounded frame, a big icon and how many it holds (the name
+/// is the caption under the tile).
+fn icon_tile(c: &mut Canvas, f: &Fonts, r: Rect, icon: Icon, count: usize, dark: u8) {
     c.rounded_rect(r, 10, Some(255), Some((2, 0)));
-    draw_icon(c, icon, Rect { x: r.x + r.w / 2 - 28, y: r.y + 24, w: 56, h: 56 }, 0);
+    draw_icon(c, icon, Rect { x: r.x + r.w / 2 - 40, y: r.y + 34, w: 80, h: 80 }, 0);
     let text = Rect { x: r.x + 10, w: r.w - 20, ..r };
-    let ns = TextStyle { weight: Weight::Bold, size: 17.0, grey: 0 };
-    centred(c, f, Rect { y: r.y + 108, ..text }, 21, &ns, &f.wrap(&ns, name, text.w, 2), dark);
-    let cs = TextStyle { weight: Weight::Regular, size: 14.0, grey: 34 };
-    let n = if *count == 1 { "1 item".to_string() } else { format!("{count} items") };
-    centred(c, f, Rect { y: r.y + r.h - 14, ..text }, 0, &cs, &[n], dark);
+    let cs = TextStyle { weight: Weight::Regular, size: 16.0, grey: 34 };
+    let n = if count == 1 { "1 item".to_string() } else { format!("{count} items") };
+    centred(c, f, Rect { y: r.y + 146, ..text }, 0, &cs, &[n], dark);
 }
 
 /// The cell of entry `n` on its page, inside `body`.

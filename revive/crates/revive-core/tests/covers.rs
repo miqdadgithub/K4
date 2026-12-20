@@ -1,4 +1,4 @@
-use revive_core::covers::{build_cover, cached_cover, cover_from_image, epub_cover_image, store_cover, Cached, COVER_H, COVER_W};
+use revive_core::covers::{build_cover, cached_cover, cover_file, cover_from_image, epub_cover_image, store_cover, Cached, COVER_H, COVER_W};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -180,5 +180,52 @@ fn the_cache_holds_covers_and_no_cover_markers_per_book_version() {
     for f in fs::read_dir(&cache).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "png")) {
         fs::write(&f, png(10, 10, 0)).unwrap();
     }
+    assert!(matches!(cached_cover(&cache, &book), Cached::Missing));
+}
+
+#[test]
+fn images_too_big_for_the_kindle_are_refused_before_decoding() {
+    let big_png = cover_from_image(&png(3000, 3000, 0)).err().unwrap();
+    assert!(big_png.contains("too large"), "{big_png}");
+    // Only the header of a 2600×2600 progressive RGB JPEG: refused before its scans are read.
+    let progressive = cover_from_image(include_bytes!("fixtures/progressive-header.jpg")).err().unwrap();
+    assert!(progressive.contains("too large"), "{progressive}");
+    // A baseline JPEG is decoded at 1/8 size, row by row: even a big one is fine (the
+    // owner's Arabic books have 4800×6400 covers).
+    let baseline = cover_from_image(include_bytes!("fixtures/big-baseline.jpg")).unwrap();
+    assert_eq!((baseline.width, baseline.height), (COVER_W, COVER_H));
+    let d = Dir::new("big");
+    let book = d.write("big.epub", &epub(&png(3000, 3000, 0)));
+    assert!(!build_cover(&d.0.join("cache"), &book));
+    assert!(matches!(cached_cover(&d.0.join("cache"), &book), Cached::NoCover), "a made-up cover");
+}
+
+#[test]
+fn a_build_that_never_finished_is_tried_once_more_then_given_up() {
+    let d = Dir::new("try");
+    let cache = d.0.join("cache");
+    let book = d.write("book.epub", &epub(JPEG));
+    let try_file = cover_file(&cache, &book).unwrap().with_extension("try");
+    fs::create_dir_all(&cache).unwrap();
+    // One build was cut short (home quit, or the Kindle killed it): one more try.
+    fs::write(&try_file, "1").unwrap();
+    assert!(build_cover(&cache, &book));
+    assert!(!try_file.exists(), "a finished build leaves no marker");
+    assert!(matches!(cached_cover(&cache, &book), Cached::Cover(_)));
+    // Two were cut short: given up without decoding.
+    let other = d.write("other.epub", &epub(JPEG));
+    let try_other = cover_file(&cache, &other).unwrap().with_extension("try");
+    fs::write(&try_other, "2").unwrap();
+    assert!(!build_cover(&cache, &other));
+    assert!(matches!(cached_cover(&cache, &other), Cached::NoCover));
+    assert!(!try_other.exists());
+}
+
+#[test]
+fn an_unwritable_cache_builds_nothing() {
+    let d = Dir::new("ro");
+    let cache = d.write("cache", b"a file, not a folder");
+    let book = d.write("book.epub", &epub(JPEG));
+    assert!(!build_cover(&cache, &book));
     assert!(matches!(cached_cover(&cache, &book), Cached::Missing));
 }

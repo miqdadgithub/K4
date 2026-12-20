@@ -16,10 +16,18 @@ use crate::fsutil::write_atomic;
 pub const COVER_W: u32 = 132;
 pub const COVER_H: u32 = 176;
 
+// The Kindle 4 has 256 MB for everything; a cover must never take more than a few tens.
 /// Archive entries bigger than this, packed or not, are not read.
-const MAX_ENTRY: u64 = 32 << 20;
-/// Images with more pixels than this are not decoded.
-const MAX_PIXELS: u64 = 40_000_000;
+const MAX_ENTRY: u64 = 8 << 20;
+/// PNGs with more pixels than this are not decoded (they are decoded whole).
+const MAX_PIXELS: u64 = 8_000_000;
+/// A baseline JPEG is decoded at 1/8 size row by row (a 4800×6400 one peaks at ~6 MB),
+/// so only absurd sizes are refused.
+const MAX_BASELINE_PIXELS: u64 = 64_000_000;
+/// A PNG is decoded whole into a buffer of at most this many bytes.
+const MAX_PNG_BUFFER: usize = 32 << 20;
+/// A progressive JPEG keeps every coefficient (2 bytes, each component) until it is done.
+const MAX_JPEG_COEFFICIENTS: u64 = 32 << 20;
 
 pub enum Cached {
     Cover(GrayFrame),
@@ -31,10 +39,10 @@ pub enum Cached {
 
 /// What the cache holds for `book` as it is now.
 pub fn cached_cover(dir: &Path, book: &Path) -> Cached {
-    let Some(stem) = cache_stem(dir, book) else { return Cached::NoCover };
-    if let Some(cover) = load_png(&stem.with_extension("png")) {
+    let Some(file) = cover_file(dir, book) else { return Cached::NoCover };
+    if let Some(cover) = load_png(&file) {
         Cached::Cover(cover)
-    } else if stem.with_extension("none").exists() {
+    } else if file.with_extension("none").exists() {
         Cached::NoCover
     } else {
         Cached::Missing
@@ -44,14 +52,31 @@ pub fn cached_cover(dir: &Path, book: &Path) -> Cached {
 /// Builds `book`'s cover into the cache, or its `.none` marker when it has no usable
 /// cover; true if a cover was made. Problems are printed to stderr.
 pub fn build_cover(dir: &Path, book: &Path) -> bool {
-    match epub_cover_image(book).and_then(|image| cover_from_image(&image)) {
+    let Some(file) = cover_file(dir, book) else { return false };
+    // Each start is counted in `.try`, which a finished build removes: a build cut short
+    // (home quit, or the Kindle killed it) is tried once more, then given up for good.
+    let try_file = file.with_extension("try");
+    let started: u32 = fs::read_to_string(&try_file).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+    if started >= 2 {
+        eprintln!("revive: covers: {}: given up after {started} unfinished tries", book.display());
+        store(dir, book, "none", &[]);
+        let _ = fs::remove_file(&try_file);
+        return false;
+    }
+    if let Err(e) = fs::create_dir_all(dir).and_then(|_| write_atomic(&try_file, (started + 1).to_string().as_bytes())) {
+        eprintln!("revive: covers: cannot write {}: {e}", try_file.display());
+        return false;
+    }
+    let made = match epub_cover_image(book).and_then(|image| cover_from_image(&image)) {
         Ok(cover) => store_cover(dir, book, &cover),
         Err(e) => {
             eprintln!("revive: covers: {}: {e}", book.display());
             store(dir, book, "none", &[]);
             false
         }
-    }
+    };
+    let _ = fs::remove_file(&try_file);
+    made
 }
 
 /// Puts `cover` in the cache as `book`'s current cover; false (printed) if it cannot.
@@ -60,7 +85,7 @@ pub fn store_cover(dir: &Path, book: &Path, cover: &GrayFrame) -> bool {
 }
 
 fn store(dir: &Path, book: &Path, ext: &str, bytes: &[u8]) -> bool {
-    let Some(file) = cache_stem(dir, book).map(|s| s.with_extension(ext)) else { return false };
+    let Some(file) = cover_file(dir, book).map(|f| f.with_extension(ext)) else { return false };
     match fs::create_dir_all(dir).and_then(|_| write_atomic(&file, bytes)) {
         Ok(()) => true,
         Err(e) => {
@@ -70,8 +95,9 @@ fn store(dir: &Path, book: &Path, ext: &str, bytes: &[u8]) -> bool {
     }
 }
 
-/// `<dir>/<FNV-1a of the path, size, time and cover size>` (no extension).
-fn cache_stem(dir: &Path, book: &Path) -> Option<PathBuf> {
+/// Where `book`'s cover is cached: `<dir>/<FNV-1a of the path, size, time and cover
+/// size>.png`, with its `.none` and `.try` markers beside it.
+pub fn cover_file(dir: &Path, book: &Path) -> Option<PathBuf> {
     let meta = fs::metadata(book).ok()?;
     let mtime = meta.modified().ok()?.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -79,7 +105,7 @@ fn cache_stem(dir: &Path, book: &Path) -> Option<PathBuf> {
     for b in bytes {
         hash = (hash ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3);
     }
-    Some(dir.join(format!("{hash:016x}")))
+    Some(dir.join(format!("{hash:016x}.png")))
 }
 
 // ---------------------------------------------------------------- EPUB
@@ -275,11 +301,19 @@ fn over_white(grey: u8, alpha: u8) -> u8 {
 }
 
 fn decode_jpeg(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
-    use jpeg_decoder::PixelFormat;
+    use jpeg_decoder::{CodingProcess, PixelFormat};
     let mut d = jpeg_decoder::Decoder::new(Cursor::new(bytes));
     d.read_info().map_err(|e| e.to_string())?;
     let info = d.info().ok_or("no JPEG header")?;
-    if info.width as u64 * info.height as u64 > MAX_PIXELS {
+    let pixels = info.width as u64 * info.height as u64;
+    let components = match info.pixel_format {
+        PixelFormat::L8 | PixelFormat::L16 => 1,
+        PixelFormat::RGB24 => 3,
+        PixelFormat::CMYK32 => 4,
+    };
+    let progressive = info.coding_process == CodingProcess::DctProgressive;
+    let fits = if progressive { pixels * 2 * components <= MAX_JPEG_COEFFICIENTS } else { pixels <= MAX_BASELINE_PIXELS };
+    if !fits {
         return Err("image too large".into());
     }
     // Decoding at 1/2, 1/4 or 1/8 size (still at least the cover's) is much faster.
@@ -288,7 +322,7 @@ fn decode_jpeg(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     let info = d.info().ok_or("no JPEG header")?;
     let grey = match info.pixel_format {
         PixelFormat::L8 => px,
-        PixelFormat::L16 => px.as_chunks::<2>().0.iter().map(|&[hi, _]| hi).collect(),
+        PixelFormat::L16 => px.as_chunks::<2>().0.iter().map(|&[a, b]| (u16::from_ne_bytes([a, b]) >> 8) as u8).collect(),
         PixelFormat::RGB24 => px.as_chunks::<3>().0.iter().map(|&[r, g, b]| luma(r, g, b)).collect(),
         PixelFormat::CMYK32 => {
             let ink = |c: u8, k: u8| ((255 - c as u32) * (255 - k as u32) / 255) as u8;
@@ -307,7 +341,7 @@ fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     if w as u64 * h as u64 > MAX_PIXELS {
         return Err("image too large".into());
     }
-    let mut buf = vec![0; r.output_buffer_size().ok_or("image too large")?];
+    let mut buf = vec![0; r.output_buffer_size().filter(|&n| n <= MAX_PNG_BUFFER).ok_or("image too large")?];
     let out = r.next_frame(&mut buf).map_err(|e| e.to_string())?;
     let (color, _) = r.output_color_type();
     let pixels = &buf[..out.buffer_size()];

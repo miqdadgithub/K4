@@ -203,3 +203,28 @@ fn the_shell_ticks_only_the_tab_shown() {
     }
     assert_eq!((shell.busy(), redraws), (false, 1));
 }
+
+#[test]
+fn an_unwritable_cache_is_tried_once_per_book_then_made_up_covers() {
+    let root = TempRoot::new("readonly");
+    root.book("A Book.epub", &support::epub(support::JPEG));
+    fs::create_dir_all(root.paths().cache_dir()).unwrap();
+    fs::write(root.paths().covers_dir(), b"a file, not a folder").unwrap();
+    let mut app = root.app(&covers());
+    assert!(app.busy());
+    let end = Instant::now() + Duration::from_secs(10);
+    let mut arrived = 0;
+    while app.busy() && Instant::now() < end {
+        if app.tick(true) {
+            arrived += 1;
+            render(&mut app);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!((app.busy(), arrived), (false, 1), "one attempt, then a made-up cover");
+    for _ in 0..20 {
+        render(&mut app);
+        assert!(!app.tick(true));
+    }
+    assert!(!app.busy());
+}
