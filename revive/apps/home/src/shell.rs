@@ -31,7 +31,7 @@ pub fn build_apps(manifests: &[AppManifest], agenda: SharedAgenda, settings: &Se
     let library = Library::new(paths.documents_dir(), koreader, fonts.clone()).shared();
     vec![
         Box::new(TodayApp::new(agenda.clone(), library.clone())),
-        Box::new(BooksApp::new(library)),
+        Box::new(BooksApp::new(library, settings)),
         Box::new(CalendarApp::new(agenda.clone())),
         Box::new(TasksApp::new(agenda)),
         Box::new(SettingsApp::new(settings.clone(), plugins, paths.clone(), system)),

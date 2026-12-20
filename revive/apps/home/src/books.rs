@@ -3,12 +3,12 @@
 //! Select enters a folder or opens a book straight in KOReader (installed as the plugin
 //! with id `koreader`), Back goes up. Menu opens a small menu: the sort order, and
 //! KOReader's own library. Each folder keeps its selected row while browsing, and the
-//! place is kept across a hand-off (`books_place`). The `Library` is shared with the Home
-//! tab's CONTINUE READING card.
+//! place is kept across a hand-off (`books_place`); the sort order is a setting
+//! (`books_sort`). The `Library` is shared with the Home tab's CONTINUE READING card.
 use ink_ui::{draw_card, draw_header, Fonts, Icon, ListRow, ListView, RowStyle, HEADER_TITLE, MARGIN, ROW_H};
 use k4_platform::{Key, Rect};
 use revive_core::books::{read_folder, scan_books, sort_books, Book, BooksPlace, Folder, DONE_AT};
-use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, RenderCx};
+use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, RenderCx, Settings};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
@@ -22,6 +22,8 @@ pub const NOT_INSTALLED: &str = "KOReader is not installed";
 pub const OPEN_LIBRARY: &str = "Open KOReader library";
 pub const EMPTY_FOLDER: &str = "No books here";
 pub const RECENT: &str = "Recent";
+/// A folder whose name the fonts cannot draw (Arabic).
+pub const UNTITLED_FOLDER: &str = "Untitled folder";
 pub const SORT_BY: &str = "Sort by";
 /// Shown at the top level only; in folders the path gets the whole header.
 pub const HINT: &str = "Menu: options";
@@ -62,7 +64,7 @@ impl Library {
         if self.scanned.is_some_and(|t| t.elapsed() < RESCAN_EVERY) {
             return;
         }
-        self.books = scan_books(&self.root, |t| t.chars().all(|c| self.fonts.has_glyph(c)));
+        self.books = scan_books(&self.root, |t| self.drawable(t));
         self.scanned = Some(Instant::now());
     }
 
@@ -81,9 +83,18 @@ impl Library {
         self.books.iter().filter(|b| b.percent.is_some()).cloned().collect()
     }
 
+    fn drawable(&self, text: &str) -> bool {
+        text.chars().all(|c| self.fonts.has_glyph(c))
+    }
+
     /// The folder `rel` inside the documents folder, read now.
     pub fn folder(&self, rel: &Path) -> Folder {
-        read_folder(&self.root.join(rel), |t| t.chars().all(|c| self.fonts.has_glyph(c)))
+        read_folder(&self.root.join(rel), |t| self.drawable(t))
+    }
+
+    /// A folder's name as shown: `Untitled folder` if the fonts cannot draw it.
+    pub fn folder_label(&self, name: &str) -> String {
+        if self.drawable(name) { name.into() } else { UNTITLED_FOLDER.into() }
     }
 
     /// KOReader opening `book`, or its own library for `None`; `None` without KOReader.
@@ -122,7 +133,8 @@ fn top() -> Place {
 enum Entry {
     /// The Recent list, with how many books it holds.
     Recent(usize),
-    Folder { rel: PathBuf, name: String, items: usize },
+    /// `label` is the name as shown.
+    Folder { rel: PathBuf, label: String, items: usize },
     Book(Book),
 }
 
@@ -135,7 +147,8 @@ pub struct BooksApp {
     list: ListView,
     /// The selected entry of each place visited, relative to the documents folder.
     remembered: HashMap<Place, PathBuf>,
-    by_title: bool,
+    /// The shell's settings, for the sort order (`books_by_title`) and to change it.
+    settings: Settings,
     /// The menu is open with this row selected.
     menu: Option<usize>,
     /// Rows per page at the last render.
@@ -145,7 +158,7 @@ pub struct BooksApp {
 }
 
 impl BooksApp {
-    pub fn new(library: SharedLibrary) -> Self {
+    pub fn new(library: SharedLibrary, settings: &Settings) -> Self {
         BooksApp {
             library,
             place: top(),
@@ -153,7 +166,7 @@ impl BooksApp {
             loaded: false,
             list: ListView::default(),
             remembered: HashMap::new(),
-            by_title: false,
+            settings: settings.clone(),
             menu: None,
             page: 1,
             focused: false,
@@ -170,7 +183,10 @@ impl BooksApp {
         let mut parts = vec!["Books".to_string()];
         match &self.place {
             Place::Recent => parts.push(RECENT.into()),
-            Place::Folder(rel) => parts.extend(rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned())),
+            Place::Folder(rel) => {
+                let library = self.library.borrow();
+                parts.extend(rel.components().map(|c| library.folder_label(&c.as_os_str().to_string_lossy())));
+            }
         }
         parts
     }
@@ -185,7 +201,7 @@ impl BooksApp {
             .iter()
             .map(|e| match e {
                 Entry::Recent(n) => row(Some(Icon::Clock), RECENT, n.to_string()),
-                Entry::Folder { name, items, .. } => row(Some(Icon::Folder), name, items.to_string()),
+                Entry::Folder { label, items, .. } => row(Some(Icon::Folder), label, items.to_string()),
                 Entry::Book(b) => row(None, &b.title, b.progress()),
             })
             .collect()
@@ -201,7 +217,7 @@ impl BooksApp {
     }
 
     fn menu_rows(&self) -> Vec<ListRow> {
-        let sort = if self.by_title { "Title" } else { RECENT };
+        let sort = if self.settings.books_by_title { "Title" } else { RECENT };
         vec![
             ListRow { text: SORT_BY.into(), detail: Some(sort.into()), ..Default::default() },
             ListRow { text: OPEN_LIBRARY.into(), ..Default::default() },
@@ -239,8 +255,9 @@ impl BooksApp {
                     entries.push(Entry::Recent(recent));
                 }
                 let mut folder = library.folder(rel);
-                sort_books(&mut folder.books, self.by_title);
-                entries.extend(folder.folders.into_iter().map(|(name, items)| Entry::Folder { rel: rel.join(&name), name, items }));
+                sort_books(&mut folder.books, self.settings.books_by_title);
+                let folders = folder.folders.into_iter().map(|(name, items)| Entry::Folder { rel: rel.join(&name), label: library.folder_label(&name), items });
+                entries.extend(folders);
                 entries.extend(folder.books.into_iter().map(Entry::Book));
             }
         }
@@ -288,12 +305,8 @@ impl BooksApp {
                 self.menu = Some(if key == Key::Up { at.saturating_sub(1) } else { (at + 1).min(MENU_ROWS - 1) });
                 AppAction::RedrawQuiet
             }
-            Key::Select if at == 0 => {
-                self.by_title = !self.by_title;
-                self.remember();
-                self.load();
-                AppAction::Redraw
-            }
+            // The shell saves it and hands it back through `settings_changed`.
+            Key::Select if at == 0 => AppAction::SettingsChanged(Settings { books_by_title: !self.settings.books_by_title, ..self.settings.clone() }),
             Key::Select => {
                 self.menu = None;
                 self.open(None)
@@ -419,15 +432,30 @@ impl App for BooksApp {
             None => self.remembered.get(&self.place).cloned(),
         };
         let selected = selected.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-        Some(BooksPlace { recent, folder, selected, by_title: self.by_title })
+        Some(BooksPlace { recent, folder, selected })
     }
 
-    /// A folder that is gone, or not inside the documents folder, gives the top level.
+    /// A new sort order is listed at once, the cursor staying on its entry.
+    fn settings_changed(&mut self, settings: &Settings) {
+        let resort = settings.books_by_title != self.settings.books_by_title;
+        self.settings = settings.clone();
+        if resort && self.loaded {
+            self.remember();
+            self.load();
+        }
+    }
+
+    /// A folder that is gone, or not inside the documents folder (also through a link),
+    /// gives the top level.
     fn restore_books_place(&mut self, p: &BooksPlace) {
-        self.by_title = p.by_title;
         let folder = PathBuf::from(&p.folder);
-        let inside = folder.components().all(|c| matches!(c, Component::Normal(_)));
-        let exists = inside && self.library.borrow().root().join(&folder).is_dir();
+        let plain = folder.components().all(|c| matches!(c, Component::Normal(_)));
+        let root = self.library.borrow().root().to_path_buf();
+        let inside = match (root.join(&folder).canonicalize(), root.canonicalize()) {
+            (Ok(f), Ok(r)) => f.starts_with(r) && f.is_dir(),
+            _ => false,
+        };
+        let exists = plain && inside;
         self.place = match (p.recent, exists) {
             (true, _) => Place::Recent,
             (false, true) => Place::Folder(folder),

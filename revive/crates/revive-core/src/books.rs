@@ -47,8 +47,6 @@ pub struct BooksPlace {
     pub folder: String,
     /// The selected entry, relative to the documents folder (empty: the first row).
     pub selected: String,
-    /// Books sorted by title (else most recently read first).
-    pub by_title: bool,
 }
 
 /// One folder's listing: its folders by name, each with how many entries it holds, and

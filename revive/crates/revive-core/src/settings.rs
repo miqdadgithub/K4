@@ -61,6 +61,9 @@ pub struct Settings {
     pub location_name: String,
     pub temp_unit: TempUnit,
     pub wifi_on_wake: bool,
+    /// Books sorted by title (`books_sort = "title"`), else most recently read first
+    /// (`"recent"`).
+    pub books_by_title: bool,
 }
 
 impl Default for Settings {
@@ -82,6 +85,7 @@ impl Default for Settings {
             location_name: String::new(),
             temp_unit: TempUnit::C,
             wifi_on_wake: true,
+            books_by_title: false,
         }
     }
 }
@@ -191,6 +195,7 @@ pub fn load_settings(path: &Path) -> Settings {
             _ => TempUnit::C,
         },
         wifi_on_wake: get_bool(&doc, "wifi_on_wake", d.wifi_on_wake),
+        books_by_title: get_str(&doc, "books_sort").as_deref() == Some("title"),
     }
 }
 
@@ -229,6 +234,7 @@ pub fn save_settings(path: &Path, s: &Settings) -> io::Result<()> {
     doc["location_name"] = value(s.location_name.as_str());
     doc["temp_unit"] = value(if s.temp_unit == TempUnit::F { "f" } else { "c" });
     doc["wifi_on_wake"] = value(s.wifi_on_wake);
+    doc["books_sort"] = value(if s.books_by_title { "title" } else { "recent" });
     if let Some(dir) = path.parent() {
         if !dir.as_os_str().is_empty() {
             fs::create_dir_all(dir)?;
@@ -357,6 +363,22 @@ mod tests {
         assert_eq!(s.location_name, "");
         assert_eq!(s.temp_unit, TempUnit::C);
         assert!(s.wifi_on_wake);
+        assert!(!s.books_by_title);
+    }
+
+    #[test]
+    fn books_sort_reads_saves_and_falls_back() {
+        assert!(load_from_str("books_sort = \"title\"\n").books_by_title);
+        assert!(!load_from_str("books_sort = \"recent\"\n").books_by_title);
+        assert!(!load_from_str("books_sort = \"weird\"\n").books_by_title);
+        assert!(!load_from_str("books_sort = 3\n").books_by_title);
+        let d = tmpdir();
+        let f = d.join("settings.toml");
+        let s = Settings { books_by_title: true, ..Settings::default() };
+        save_settings(&f, &s).unwrap();
+        assert!(fs::read_to_string(&f).unwrap().contains("books_sort = \"title\""));
+        assert_eq!(load_settings(&f), s);
+        fs::remove_dir_all(&d).ok();
     }
 
     #[test]

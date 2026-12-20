@@ -75,6 +75,18 @@ function Companion:darkerTextByDefault()
     end
 end
 
+-- PDFs and DjVu opened before then keep the contrast saved with them, usually the stock
+-- 1.0: raise that to 1.5, once per book, in every session. KOReader sends this event after
+-- loading a book's settings and before applying them, so the page is drawn darker at once.
+-- The flag is set on the first look either way, so a contrast chosen later is never changed.
+function Companion:onDocSettingsLoad(doc_settings, document)
+    if not (document and document.koptinterface) or doc_settings:isTrue("revive_contrast_bumped") then return end
+    if doc_settings:readSetting("kopt_contrast") == 1 then
+        doc_settings:saveSetting("kopt_contrast", 1.5)
+    end
+    doc_settings:saveSetting("revive_contrast_bumped", true)
+end
+
 function Companion:message(text)
     UIManager:show(InfoMessage:new{ text = text })
 end

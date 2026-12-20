@@ -76,6 +76,8 @@ fn run() -> std::io::Result<()> {
     if let Some(s) = load_ui_state(&paths.ui_state(), now_unix()) {
         shell.restore(&s);
     }
+    // Once only: a later restart (a crash) starts afresh.
+    let _ = std::fs::remove_file(paths.ui_state());
     let mut weather = WeatherTask::start(paths.weather_cache(), &mut shell, |url: &str| http_get(url, WGET_TIMEOUT_S));
 
     let mut fb = EinkFb::open("/dev/fb0")?;

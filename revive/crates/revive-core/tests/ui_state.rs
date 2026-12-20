@@ -11,7 +11,7 @@ fn tmp(name: &str) -> PathBuf {
 }
 
 fn sample(saved_unix: i64) -> UiState {
-    let books = BooksPlace { recent: false, folder: "Want to Read/Sci-Fi".into(), selected: "Want to Read/Sci-Fi/Dune.epub".into(), by_title: true };
+    let books = BooksPlace { recent: false, folder: "Want to Read/Sci-Fi".into(), selected: "Want to Read/Sci-Fi/Dune.epub".into() };
     UiState { saved_unix, tab: 1, focused: true, books }
 }
 
