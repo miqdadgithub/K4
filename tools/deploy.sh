@@ -71,3 +71,4 @@ if [ "$BINS" = "home revive-session" ] && $SSH "[ -d /mnt/us/koreader/plugins ]"
   done
   echo "deployed kindlecompanion.koplugin"
 fi
+echo "idle sleep is blocked until reboot or: lipc-set-prop com.lab126.powerd preventScreenSaver 0"

@@ -135,6 +135,8 @@ impl Display for RecDisplay {
     }
 }
 
+const WIFI_GET: &str = "/usr/bin/lipc-get-prop -i com.lab126.cmd wirelessEnable";
+
 /// A clean full refresh: GC flash of the whole screen, wait for the driver, back to GU.
 fn clean_full() -> Vec<Ev> {
     vec![Ev::Mode(UpdateMode::GrayClear), Ev::Show(FULL, Refresh::Full), Ev::Wait(CLEAR_SETTLE), Ev::Mode(UpdateMode::GrayNoFlash)]
@@ -232,6 +234,9 @@ fn sleep_is_one_clean_full_refresh_and_keys_wait_for_the_wake() {
     let rule = SCREEN_H - STRIP_H;
     assert!((0..SCREEN_W).all(|x| f.get(x as u32, rule as u32) == 0 && f.get(x as u32, rule as u32 + 1) == 0));
     assert!(strip_has_ink(&f));
+    // Asleep already (goingToScreenSaver again): no second flash.
+    rig.signal(PowerSignal::Sleep);
+    assert!(rig.take_log().is_empty());
     // Keys while asleep do nothing.
     for k in [Key::Left, Key::Select, Key::Home, Key::Menu] {
         assert_eq!(rig.sleeper.on_gesture(&mut rig.shell, Gesture::Tap(k)), AppAction::None);
@@ -255,13 +260,11 @@ fn wake_redraws_the_tab_cleanly_and_lets_the_weather_fetch_at_once() {
     rig.take_log();
     rig.signal(PowerSignal::Wake);
     assert!(rig.sleeper.awake());
-    let log = rig.take_log();
-    assert_eq!(log.iter().filter(|e| !matches!(e, Ev::Cmd(_))).cloned().collect::<Vec<_>>(), clean_full());
+    // The clean redraw first; then Wi-Fi is read (it was on: never switched).
+    assert_eq!(rig.take_log(), [clean_full(), vec![Ev::Cmd(WIFI_GET.into())]].concat());
     let tab = rig.tab_frame();
     assert_eq!(rig.shell.canvas.frame, tab, "the current tab, drawn afresh");
     assert_eq!(rig.shell.selected(), 2);
-    // Wi-Fi was on: only read, never switched.
-    assert!(log.iter().all(|e| !matches!(e, Ev::Cmd(c) if c.contains("set-prop"))), "{log:?}");
     rig.weather.tick(&mut rig.shell);
     assert!(rig.weather.busy(), "woke(): a fetch starts at once");
     rig.drain_weather();
@@ -278,8 +281,9 @@ fn wake_turns_wifi_on_when_asked() {
     let set_on = Ev::Cmd("/usr/bin/lipc-set-prop -i com.lab126.cmd wirelessEnable 1".into());
     let mut rig = Rig::new("wifi-off", Settings::default(), "0");
     rig.signal(PowerSignal::Sleep);
+    rig.take_log();
     rig.signal(PowerSignal::Wake);
-    assert!(rig.take_log().contains(&set_on));
+    assert_eq!(rig.take_log(), [clean_full(), vec![Ev::Cmd(WIFI_GET.into()), set_on]].concat(), "the screen first, then Wi-Fi");
     let mut rig = Rig::new("wifi-stays-off", Settings { wifi_on_wake: false, ..Settings::default() }, "0");
     rig.signal(PowerSignal::Sleep);
     rig.signal(PowerSignal::Wake);
@@ -288,7 +292,9 @@ fn wake_turns_wifi_on_when_asked() {
 
 #[test]
 fn shutdown_screen_is_clean_and_keys_wait() {
-    let mut rig = Rig::new("hup", Settings::default(), "1");
+    let mut rig = Rig::new("hup", Settings::default(), "0");
+    rig.weather.tick(&mut rig.shell);
+    rig.drain_weather();
     rig.signal(PowerSignal::Shutdown);
     assert_eq!(rig.take_log(), clean_full());
     assert_eq!(rig.sleeper.state(), PowerState::ShuttingDown { was_sleeping: false });
@@ -298,11 +304,15 @@ fn shutdown_screen_is_clean_and_keys_wait() {
     assert!((0..300).all(|y| (0..600).all(|x| f.get(x, y) == 255)), "no top bar");
     assert!((720..800).all(|y| (0..600).all(|x| f.get(x, y) == 255)), "no tab bar");
     assert_eq!(rig.sleeper.on_gesture(&mut rig.shell, Gesture::Tap(Key::Right)), AppAction::None);
-    // powerd gave up the shutdown: back to the tab.
+    // powerd gave up the shutdown: back to the tab. The Kindle never slept, so Wi-Fi and
+    // the weather are left alone.
     rig.signal(PowerSignal::Wake);
     assert!(rig.sleeper.awake());
+    assert_eq!(rig.take_log(), clean_full());
     let tab = rig.tab_frame();
     assert_eq!(rig.shell.canvas.frame, tab);
+    rig.weather.tick(&mut rig.shell);
+    assert!(!rig.weather.busy(), "no woke()");
 }
 
 #[test]
@@ -320,7 +330,7 @@ fn a_shutdown_given_up_while_asleep_goes_back_to_the_sleep_screen() {
     assert_eq!(rig.shell.canvas.frame, sleep);
     rig.signal(PowerSignal::Sleep);
     assert_eq!(rig.sleeper.state(), PowerState::Sleeping);
-    assert!(rig.take_log().iter().all(|e| !matches!(e, Ev::Cmd(_))), "Wi-Fi untouched until a real wake");
+    assert!(rig.take_log().is_empty(), "no second flash; Wi-Fi untouched until a real wake");
 }
 
 #[test]
@@ -335,14 +345,39 @@ fn the_sleep_screen_shows_the_day_wallpaper_or_the_text_screen() {
     let dir = rig.root.paths().wallpapers_dir();
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("night.png"), grey_png(600, 800, png::ColorType::Grayscale, |_, _| 0)).unwrap();
+    rig.signal(PowerSignal::Wake);
     rig.signal(PowerSignal::Sleep);
     let wall = rig.shell.canvas.frame.clone();
     assert!((0..SCREEN_H - STRIP_H).all(|y| wall.get(300, y as u32) == 0 && wall.get(5, y as u32) == 0));
     assert!(strip_has_ink(&wall) && wall.get(300, (SCREEN_H - 3) as u32) == 255, "the white strip");
     // A broken wallpaper: the text screen again.
     fs::write(dir.join("night.png"), b"not a png").unwrap();
+    rig.signal(PowerSignal::Wake);
     rig.signal(PowerSignal::Sleep);
     assert_eq!(rig.shell.canvas.frame, text);
+}
+
+#[test]
+fn home_starts_asleep_when_powerd_is_in_its_screensaver() {
+    let root = TempRoot::new("start");
+    let paths = root.paths();
+    // powerd's state reads `state` ("" : lipc fails); Wi-Fi reads on.
+    let start = |state: &'static str| {
+        let sys = System::new(Rc::new(move |p: &str, a: &[&str]| match (p.ends_with("lipc-get-prop"), a.contains(&"state")) {
+            (true, true) if state.is_empty() => Err(std::io::Error::other("no lipc")),
+            (true, true) => Ok(format!("{state}\n")),
+            (true, false) => Ok("1".into()),
+            _ => Ok(String::new()),
+        }));
+        let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], EVENING, status(WifiState::Connected), Agenda::load(&paths).shared(), &paths, sys.clone());
+        let mut sleeper = Sleeper::new(paths.wallpapers_dir(), sys);
+        sleeper.first_frame(&mut shell);
+        let tab = { let mut s = Shell::new(Fonts::embedded(), Settings::default(), &[], EVENING, status(WifiState::Connected), Agenda::load(&paths).shared(), &paths, System::unavailable()); s.render(); s.canvas.frame };
+        (sleeper.state(), shell.canvas.frame == tab)
+    };
+    assert_eq!(start("screenSaver"), (PowerState::Sleeping, false), "the sleep screen");
+    assert_eq!(start("active"), (PowerState::Awake, true), "the tab");
+    assert_eq!(start(""), (PowerState::Awake, true), "unknown counts as awake");
 }
 
 /// The drawing functions alone (the preview uses them).

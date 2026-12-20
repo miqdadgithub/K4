@@ -38,6 +38,11 @@ impl System {
         Ok(v != 0)
     }
 
+    /// Whether powerd is in its screensaver (`state` is `screenSaver`, else `active`).
+    pub fn screen_saver(&self) -> io::Result<bool> {
+        Ok((self.run)(GET, &["-s", "com.lab126.powerd", "state"])?.trim() == "screenSaver")
+    }
+
     pub fn set_wifi(&self, on: bool) -> io::Result<()> {
         (self.run)(SET, &[WIFI[0], WIFI[1], WIFI[2], if on { "1" } else { "0" }]).map(drop)
     }
@@ -77,6 +82,15 @@ mod tests {
         assert!(!fake("0\n").0.wifi_enabled().unwrap());
         assert!(fake("oops").0.wifi_enabled().is_err());
         assert!(System::unavailable().wifi_enabled().is_err());
+    }
+
+    #[test]
+    fn powerd_state_is_read_with_lipc() {
+        let (sys, log) = fake("screenSaver\n");
+        assert!(sys.screen_saver().unwrap());
+        assert_eq!(log.borrow()[0], "/usr/bin/lipc-get-prop -s com.lab126.powerd state");
+        assert!(!fake("active\n").0.screen_saver().unwrap());
+        assert!(System::unavailable().screen_saver().is_err());
     }
 
     #[test]

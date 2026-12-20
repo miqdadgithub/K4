@@ -110,6 +110,17 @@ fn external(program: &Path, args: &[String]) -> Command {
     cmd
 }
 
+/// `home`, started with the power signals blocked: one sent before its handlers are set
+/// stays pending instead of killing it. home unblocks them; external apps never get this.
+fn home_command(home: &Path) -> Command {
+    let mut cmd = Command::new(home);
+    // SAFETY: mask_power_signals is async-signal-safe; the mask survives exec.
+    unsafe {
+        cmd.pre_exec(|| k4_platform::mask_power_signals(libc::SIG_BLOCK));
+    }
+    cmd
+}
+
 /// Spawn `cmd` in its own process group so a stop can kill everything it started.
 fn spawn(mut cmd: Command) -> std::io::Result<Child> {
     cmd.stdin(Stdio::null()).process_group(0).spawn()
@@ -217,7 +228,7 @@ pub fn run(paths: &Paths) -> i32 {
         if stopping() {
             return stop(paths, &log, &power);
         }
-        let status = match spawn(Command::new(&home)) {
+        let status = match spawn(home_command(&home)) {
             Ok(child) => match in_front(&power, Front::Home(child.id()), || wait_or_stop(child, &log)) {
                 Some(st) => {
                     log.log(&format!("home exited: {}", describe(&st)));

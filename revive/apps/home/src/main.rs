@@ -1,5 +1,5 @@
 use k4_platform::{
-    http_get, read_status, restore_driver_defaults_at, set_skip_buffers_equal, set_update_mode, Display, EinkFb, GrayFrame, InputReader, Rect,
+    http_get, mask_power_signals, POWER_SIGNALS, read_status, restore_driver_defaults_at, set_skip_buffers_equal, set_update_mode, Display, EinkFb, GrayFrame, InputReader, Rect,
     Refresh, System, UpdateMode, SKIP_BUFFERS_EQUAL_PATH, UPDATE_OVERRIDE_PATH,
 };
 use revive_core::ui_state::{load_ui_state, save_ui_state};
@@ -66,11 +66,15 @@ impl Timing {
 
 /// The home screen main loop. Returns on SIGTERM/SIGINT (Ok) or after writing a hand-off.
 fn run() -> std::io::Result<()> {
-    // First of all: these signals' default action would kill home.
-    for sig in [libc::SIGUSR1, libc::SIGUSR2, libc::SIGHUP] {
+    // First of all: these signals' default action would kill home. revive-session starts
+    // home with them blocked, so any sent before now are still pending.
+    for sig in POWER_SIGNALS {
         unsafe {
             libc::signal(sig, on_power as extern "C" fn(libc::c_int) as libc::sighandler_t);
         }
+    }
+    if let Err(e) = mask_power_signals(libc::SIG_UNBLOCK) {
+        eprintln!("home: cannot unblock the power signals: {e}");
     }
     let timing = Timing(std::env::var("REVIVE_TIMING").is_ok_and(|v| v == "1"));
     let start = Instant::now();
@@ -115,7 +119,8 @@ fn run() -> std::io::Result<()> {
     write_mode(UpdateMode::GrayNoFlash);
     let mut presenter = Presenter::with_modes(full_every, Box::new(write_mode), Box::new(std::thread::sleep));
     let t = Instant::now();
-    shell.render();
+    // The sleep screen instead if powerd is in its screensaver (home started while asleep).
+    sleeper.first_frame(&mut shell);
     timing.mark("first render", t);
     let t = Instant::now();
     presenter.present(&mut fb, &shell.canvas.frame, true)?;

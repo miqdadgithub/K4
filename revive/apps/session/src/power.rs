@@ -14,7 +14,7 @@ use crate::log::Logger;
 
 /// Every powerd event (measured on this Kindle); `signal_for` picks the ones home needs.
 const ARGS: [&str; 3] = ["-m", "com.lab126.powerd", "*"];
-/// A watcher that ended (or could not start) is started again after this.
+/// A watcher that ran less than this (or could not start) is started again after this long.
 const RETRY: Duration = Duration::from_secs(5);
 
 /// `$REVIVE_LIPC_WAIT_EVENT` if set (tests use a fake), else the Kindle's.
@@ -37,7 +37,9 @@ pub enum Front {
 pub fn signal_for(line: &str) -> Option<libc::c_int> {
     match line.split_whitespace().next()? {
         "goingToScreenSaver" => Some(libc::SIGUSR1),
-        "outOfScreenSaver" | "resuming" | "outOfShutdown" => Some(libc::SIGUSR2),
+        // Not `resuming`: a resume from suspend (RTC, USB, charger) goes back to the
+        // screensaver; only outOfScreenSaver means the owner is back.
+        "outOfScreenSaver" | "outOfShutdown" => Some(libc::SIGUSR2),
         "userShutdown" => Some(libc::SIGHUP),
         _ => None,
     }
@@ -67,6 +69,7 @@ impl PowerWatcher {
         let group = Arc::new(AtomicI32::new(0));
         let (f, g, thread_log) = (front.clone(), group.clone(), log.clone());
         let started = std::thread::Builder::new().name("power".into()).spawn(move || loop {
+            let run = std::time::Instant::now();
             match spawn_watcher() {
                 Ok(mut child) => {
                     g.store(child.id() as i32, Ordering::SeqCst);
@@ -77,11 +80,11 @@ impl PowerWatcher {
                     }
                     let st = child.wait().map_or_else(|e| e.to_string(), |s| s.to_string());
                     g.store(0, Ordering::SeqCst);
-                    thread_log.log(&format!("power: lipc-wait-event ended ({st}); again in {} s", RETRY.as_secs()));
+                    thread_log.log(&format!("power: lipc-wait-event ended ({st}) after {} s", run.elapsed().as_secs()));
                 }
-                Err(e) => thread_log.log(&format!("power: cannot start {}: {e}; again in {} s", program().display(), RETRY.as_secs())),
+                Err(e) => thread_log.log(&format!("power: cannot start {}: {e}", program().display())),
             }
-            std::thread::sleep(RETRY);
+            std::thread::sleep(pause_after(run.elapsed()));
         });
         if let Err(e) = started {
             log.log(&format!("power: cannot start the watcher thread: {e}"));
@@ -103,6 +106,12 @@ impl PowerWatcher {
             }
         }
     }
+}
+
+/// How long to wait before starting a watcher again that ran for `ran`: a pause only if it
+/// ended at once (a missing program, a crash loop).
+fn pause_after(ran: Duration) -> Duration {
+    if ran < RETRY { RETRY } else { Duration::ZERO }
 }
 
 /// `lipc-wait-event` in its own process group; it also dies with the session (any exit,
@@ -145,16 +154,24 @@ mod tests {
     fn event_lines_map_to_signals() {
         assert_eq!(signal_for("goingToScreenSaver 2"), Some(libc::SIGUSR1));
         assert_eq!(signal_for("outOfScreenSaver 1"), Some(libc::SIGUSR2));
-        assert_eq!(signal_for("resuming"), Some(libc::SIGUSR2));
         assert_eq!(signal_for("userShutdown"), Some(libc::SIGHUP));
         assert_eq!(signal_for("outOfShutdown 1"), Some(libc::SIGUSR2));
         // Extra spaces, tabs, more arguments, a CR.
         assert_eq!(signal_for("   goingToScreenSaver\t2  extra args\r"), Some(libc::SIGUSR1));
         assert_eq!(signal_for("userShutdown   "), Some(libc::SIGHUP));
         // Other powerd events, prefixes and noise are not forwarded.
-        for line in ["readyToSuspend 60", "suspending 1", "battLevelChanged 88", "", "   ", "goingToScreenSaverX 2", "outOf", "GOINGTOSCREENSAVER 2"] {
+        // A resume (RTC, USB, charger) goes back to the screensaver: not a wake.
+        for line in ["resuming", "resuming 1", "readyToSuspend 60", "suspending 1", "battLevelChanged 88", "", "   ", "goingToScreenSaverX 2", "outOf", "GOINGTOSCREENSAVER 2"] {
             assert_eq!(signal_for(line), None, "{line:?}");
         }
+    }
+
+    #[test]
+    fn a_watcher_that_dies_at_once_is_restarted_after_a_pause() {
+        assert_eq!(pause_after(Duration::ZERO), RETRY);
+        assert_eq!(pause_after(Duration::from_millis(4900)), RETRY);
+        assert_eq!(pause_after(Duration::from_secs(5)), Duration::ZERO);
+        assert_eq!(pause_after(Duration::from_secs(3600)), Duration::ZERO);
     }
 
     #[test]

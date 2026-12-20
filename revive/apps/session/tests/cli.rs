@@ -104,7 +104,7 @@ fn launch_external_then_back_to_home() {
     fake_home(
         &r,
         r#"if [ ! -f "$REVIVE_ROOT/ext_ran" ]; then
-  printf '{"kind":"LaunchExternal","program":"/bin/sh","args":["-c","touch \\"$REVIVE_ROOT/ext_ran\\"; exit 3"],"handles_power":true}' > "$REVIVE_ROOT/run/next.json"
+  printf '{"kind":"LaunchExternal","program":"/bin/sh","args":["-c","touch \\"$REVIVE_ROOT/ext_ran\\"; grep SigBlk /proc/$$/status > \\"$REVIVE_ROOT/ext_blk\\"; exit 3"],"handles_power":true}' > "$REVIVE_ROOT/run/next.json"
 else
   printf '{"kind":"ReturnToStock"}' > "$REVIVE_ROOT/run/next.json"
 fi
@@ -113,6 +113,9 @@ exit 0"#,
     let st = session(&r).status().unwrap();
     assert_eq!(st.code(), Some(0));
     assert!(r.join("ext_ran").exists(), "{}", log_text(&r));
+    // Only home starts with the power signals blocked.
+    let blocked = mask(&fs::read_to_string(r.join("ext_blk")).unwrap(), "SigBlk");
+    assert_eq!(blocked & POWER_SIGNALS, 0, "{blocked:x}");
     assert!(!r.join("DONT_START_FRAMEWORK").exists());
     let _ = fs::remove_dir_all(&r);
 }
@@ -162,27 +165,32 @@ fn sigterm_stops_child_and_cleans_up() {
     let _ = fs::remove_dir_all(&r);
 }
 
+/// SIGHUP, SIGUSR1 and SIGUSR2 as bits of a `/proc/<pid>/status` signal mask.
+const POWER_SIGNALS: u64 = 1 << (libc::SIGHUP - 1) | 1 << (libc::SIGUSR1 - 1) | 1 << (libc::SIGUSR2 - 1);
+
+/// The `field` mask (`SigBlk`, `ShdPnd`, …) in `/proc/<pid>/status` text (0 if missing).
+fn mask(status: &str, field: &str) -> u64 {
+    let line = status.lines().find_map(|l| l.strip_prefix(field)?.strip_prefix(':'));
+    line.and_then(|v| u64::from_str_radix(v.trim(), 16).ok()).unwrap_or(0)
+}
+
 #[test]
 fn power_events_reach_home_as_signals_and_the_watcher_dies_with_the_session() {
     let r = root("power");
     fs::write(r.join("DONT_START_FRAMEWORK"), b"").unwrap();
-    // home records each signal; it is ready once its traps are set.
-    fake_home(
-        &r,
-        r#"for s in USR1 USR2 HUP; do trap "echo $s >> \"\$REVIVE_ROOT/sigs\"" $s; done
-touch "$REVIVE_ROOT/home.ready"
-while :; do sleep 0.1; done"#,
-    );
-    // A fake lipc-wait-event: powerd's lines (and others) once home is ready, spaced so each
-    // signal is handled before the next.
+    // A home that never sets handlers: the signals must wait for it, never kill it (the real
+    // home unblocks them once its handlers are set).
+    fake_home(&r, r#"echo $$ >> "$REVIVE_ROOT/home.pids"
+while :; do sleep 0.1; done"#);
+    // A fake lipc-wait-event: powerd's lines (and others) the moment home has started.
     let watcher = r.join("lipc-wait-event");
     fs::write(
         &watcher,
         r#"#!/bin/sh
 echo "$$ $*" > "$REVIVE_ROOT/watcher"
-while [ ! -f "$REVIVE_ROOT/home.ready" ]; do sleep 0.05; done
-for line in "goingToScreenSaver 2" "readyToSuspend 60" "  outOfScreenSaver   1 " "userShutdown" "outOfShutdown 1"; do
-  echo "$line"; sleep 0.3
+while [ ! -f "$REVIVE_ROOT/home.pids" ]; do sleep 0.01; done
+for line in "goingToScreenSaver 2" "readyToSuspend 60" "resuming" "  outOfScreenSaver   1 " "userShutdown"; do
+  echo "$line"
 done
 exec sleep 30
 "#,
@@ -190,24 +198,27 @@ exec sleep 30
     .unwrap();
     fs::set_permissions(&watcher, fs::Permissions::from_mode(0o755)).unwrap();
     let mut child = session(&r).env("REVIVE_LIPC_WAIT_EVENT", &watcher).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-    let sigs = r.join("sigs");
-    let read = || fs::read_to_string(&sigs).unwrap_or_default();
+    let home = || fs::read_to_string(r.join("home.pids")).unwrap_or_default().lines().next().and_then(|p| p.parse::<i32>().ok());
+    let status = || home().and_then(|p| fs::read_to_string(format!("/proc/{p}/status")).ok()).unwrap_or_default();
     let t0 = Instant::now();
-    while read().lines().count() < 4 && t0.elapsed() < Duration::from_secs(10) {
-        std::thread::sleep(Duration::from_millis(50));
+    while mask(&status(), "ShdPnd") & POWER_SIGNALS != POWER_SIGNALS && t0.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(20));
     }
-    let got = read();
+    let home_status = status();
     let w = fs::read_to_string(r.join("watcher")).unwrap_or_default();
     // Stopped before any assert, so a failure never leaves the session running.
     unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
     assert_eq!(child.wait().unwrap().code(), Some(0));
-    assert_eq!(got.lines().collect::<Vec<_>>(), ["USR1", "USR2", "HUP", "USR2"], "{}", log_text(&r));
+    let log = log_text(&r);
+    assert_eq!(fs::read_to_string(r.join("home.pids")).unwrap().lines().count(), 1, "home was killed and restarted: {log}");
+    assert_eq!(mask(&home_status, "SigBlk") & POWER_SIGNALS, POWER_SIGNALS, "home starts with them blocked");
+    assert_eq!(mask(&home_status, "ShdPnd") & POWER_SIGNALS, POWER_SIGNALS, "all three are waiting for home: {log}");
     let (pid, args) = w.trim().split_once(' ').unwrap();
     assert_eq!(args, "-m com.lab126.powerd *");
     assert!(wait_gone(pid.parse().unwrap(), 3), "the watcher survived the stop");
-    let log = log_text(&r);
-    assert!(log.contains("power: goingToScreenSaver -> home"), "{log}");
-    assert!(!log.contains("readyToSuspend"), "{log}");
+    assert!(log.contains("power: goingToScreenSaver -> home") && log.contains("power: userShutdown -> home"), "{log}");
+    // A resume goes back to the screensaver: only outOfScreenSaver wakes home.
+    assert!(!log.contains("resuming") && !log.contains("readyToSuspend"), "{log}");
     let _ = fs::remove_dir_all(&r);
 }
 

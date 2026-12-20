@@ -68,6 +68,20 @@ impl Sleeper {
         self.state == PowerState::Awake
     }
 
+    /// Draws home's first frame into `shell.canvas`: the current tab, or the sleep screen
+    /// when powerd is already in its screensaver (home started while the Kindle sleeps). A
+    /// state that cannot be read counts as awake.
+    pub fn first_frame(&mut self, shell: &mut Shell) {
+        match self.system.screen_saver() {
+            Ok(true) => self.sleep(shell),
+            Ok(false) => shell.render(),
+            Err(e) => {
+                eprintln!("home: cannot read powerd's state: {e}");
+                shell.render();
+            }
+        }
+    }
+
     /// `shell.on_gesture` while awake; otherwise the gesture is dropped.
     pub fn on_gesture(&self, shell: &mut Shell, g: Gesture) -> AppAction {
         if self.awake() {
@@ -78,8 +92,9 @@ impl Sleeper {
     }
 
     /// Draws what `sig` needs as one clean full refresh, with `now` and `status` read just
-    /// now. A wake also lets the weather fetch at once and, with `wifi_on_wake`, turns
-    /// Wi-Fi on; a wake while awake (`resuming`, then `outOfScreenSaver`) does nothing.
+    /// now. Nothing is drawn for a sleep while asleep or a wake while awake. Only a wake from
+    /// sleep, after its screen, lets the weather fetch at once and, with `wifi_on_wake`,
+    /// turns Wi-Fi on; a shutdown given up goes back to where the Kindle was.
     #[allow(clippy::too_many_arguments)]
     pub fn handle<D: Display>(
         &mut self,
@@ -91,31 +106,34 @@ impl Sleeper {
         now: LocalTime,
         status: DeviceStatus,
     ) -> io::Result<()> {
-        if sig == PowerSignal::Wake && self.awake() {
+        let was = self.state;
+        if matches!((sig, was), (PowerSignal::Sleep, PowerState::Sleeping) | (PowerSignal::Wake, PowerState::Awake)) {
             return Ok(());
         }
         shell.set_now(now);
         shell.status = status;
-        let asleep = matches!(self.state, PowerState::Sleeping | PowerState::ShuttingDown { was_sleeping: true });
         match sig {
             PowerSignal::Sleep => self.sleep(shell),
             // powerd gave up a shutdown it began while the Kindle slept.
-            PowerSignal::Wake if self.state == (PowerState::ShuttingDown { was_sleeping: true }) => self.sleep(shell),
+            PowerSignal::Wake if was == (PowerState::ShuttingDown { was_sleeping: true }) => self.sleep(shell),
             PowerSignal::Wake => {
                 self.state = PowerState::Awake;
-                weather.woke();
-                if shell.settings().wifi_on_wake {
-                    self.wifi_on();
-                }
                 shell.render();
             }
             PowerSignal::Shutdown => {
-                self.state = PowerState::ShuttingDown { was_sleeping: asleep };
+                self.state = PowerState::ShuttingDown { was_sleeping: matches!(was, PowerState::Sleeping | PowerState::ShuttingDown { was_sleeping: true }) };
                 let dark = shell.settings().text_darkness;
                 draw_shutdown_screen(&mut shell.canvas, &shell.fonts, dark);
             }
         }
-        presenter.present(d, &shell.canvas.frame, true).map(drop)
+        let shown = presenter.present(d, &shell.canvas.frame, true).map(drop);
+        if sig == PowerSignal::Wake && was == PowerState::Sleeping {
+            weather.woke();
+            if shell.settings().wifi_on_wake {
+                self.wifi_on();
+            }
+        }
+        shown
     }
 
     fn sleep(&mut self, shell: &mut Shell) {

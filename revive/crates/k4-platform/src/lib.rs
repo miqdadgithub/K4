@@ -22,3 +22,46 @@ pub use keys::{key_from_code, Key};
 pub use lipc::{lipc_get_int, lipc_get_str, lipc_set_int, parse_lipc_int};
 pub use status::{read_status, wifi_state_from_cm, DeviceStatus, WifiState};
 pub use system::{Runner, System};
+
+/// The signals revive-session sends home for powerd's events: sleep, wake, shutdown pending.
+pub const POWER_SIGNALS: [libc::c_int; 3] = [libc::SIGUSR1, libc::SIGUSR2, libc::SIGHUP];
+
+/// Blocks (`libc::SIG_BLOCK`) or unblocks (`libc::SIG_UNBLOCK`) `POWER_SIGNALS` for the
+/// calling thread. Async-signal-safe, so it may run between fork and exec.
+pub fn mask_power_signals(how: libc::c_int) -> std::io::Result<()> {
+    // SAFETY: a zeroed sigset_t is filled by sigemptyset before use.
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        for sig in POWER_SIGNALS {
+            libc::sigaddset(&mut set, sig);
+        }
+        match libc::pthread_sigmask(how, &set, std::ptr::null_mut()) {
+            0 => Ok(()),
+            e => Err(std::io::Error::from_raw_os_error(e)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether `sig` is blocked in the calling thread.
+    fn blocked(sig: libc::c_int) -> bool {
+        unsafe {
+            let mut cur: libc::sigset_t = std::mem::zeroed();
+            libc::pthread_sigmask(libc::SIG_BLOCK, std::ptr::null(), &mut cur);
+            libc::sigismember(&cur, sig) == 1
+        }
+    }
+
+    #[test]
+    fn power_signals_block_and_unblock() {
+        mask_power_signals(libc::SIG_BLOCK).unwrap();
+        assert!(POWER_SIGNALS.iter().all(|&s| blocked(s)));
+        assert!(!blocked(libc::SIGTERM));
+        mask_power_signals(libc::SIG_UNBLOCK).unwrap();
+        assert!(POWER_SIGNALS.iter().all(|&s| !blocked(s)));
+    }
+}
