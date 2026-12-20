@@ -8,6 +8,7 @@ pub const MAX_LOG_BYTES: u64 = 64 * 1024;
 
 /// Appends `<unix time> <message>` lines to the session log. Never panics: if the
 /// log cannot be written the line goes to stderr instead.
+#[derive(Clone)]
 pub struct Logger {
     path: PathBuf,
 }

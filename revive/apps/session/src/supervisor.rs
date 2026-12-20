@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use revive_core::{take_handoff, write_atomic, Handoff, Paths};
 
 use crate::log::Logger;
+use crate::power::{Front, PowerWatcher};
 use crate::stock::return_to_stock;
 
 pub const CRASH_WINDOW_S: u64 = 120;
@@ -164,6 +165,14 @@ fn wait_or_stop(mut child: Child, log: &Logger) -> Option<ExitStatus> {
     }
 }
 
+/// Runs `wait` with `front` getting the power events, then nobody.
+fn in_front<T>(power: &PowerWatcher, front: Front, wait: impl FnOnce() -> T) -> T {
+    power.set_front(front);
+    let r = wait();
+    power.set_front(Front::Nothing);
+    r
+}
+
 fn describe(st: &ExitStatus) -> String {
     match (st.code(), st.signal()) {
         (Some(c), _) => format!("exit code {c}"),
@@ -172,7 +181,8 @@ fn describe(st: &ExitStatus) -> String {
     }
 }
 
-fn stop(paths: &Paths, log: &Logger) -> i32 {
+fn stop(paths: &Paths, log: &Logger, power: &PowerWatcher) -> i32 {
+    power.stop();
     let _ = fs::remove_file(paths.pid_file());
     log.log("session stop");
     0
@@ -196,6 +206,7 @@ pub fn run(paths: &Paths) -> i32 {
         log.log(&format!("cannot write {}: {e}", paths.pid_file().display()));
     }
     log.log("session start");
+    let power = PowerWatcher::start(log.clone());
     // A hand-off left over from an earlier session must not be acted on.
     let _ = take_handoff(&paths.handoff());
 
@@ -204,15 +215,15 @@ pub fn run(paths: &Paths) -> i32 {
     let mut tracker = CrashTracker::new(CRASH_WINDOW_S, CRASH_MAX);
     loop {
         if stopping() {
-            return stop(paths, &log);
+            return stop(paths, &log, &power);
         }
         let status = match spawn(Command::new(&home)) {
-            Ok(child) => match wait_or_stop(child, &log) {
+            Ok(child) => match in_front(&power, Front::Home(child.id()), || wait_or_stop(child, &log)) {
                 Some(st) => {
                     log.log(&format!("home exited: {}", describe(&st)));
                     Some(st)
                 }
-                None => return stop(paths, &log),
+                None => return stop(paths, &log, &power),
             },
             Err(e) => {
                 log.log(&format!("cannot start {}: {e}", home.display()));
@@ -222,20 +233,20 @@ pub fn run(paths: &Paths) -> i32 {
         // `revive-session stop` signals home too: if its exit was seen before our own
         // signal flag, it must not count as a crash or act on a hand-off.
         if stopping() {
-            return stop(paths, &log);
+            return stop(paths, &log, &power);
         }
         match take_handoff(&paths.handoff()) {
-            Some(Handoff::LaunchExternal { program, args, .. }) => {
+            Some(Handoff::LaunchExternal { program, args, handles_power }) => {
                 log.log(&format!("launching {program} {args:?}"));
                 match spawn(external(Path::new(&program), &args)) {
-                    Ok(child) => match wait_or_stop(child, &log) {
+                    Ok(child) => match in_front(&power, Front::App { program: program.clone(), handles_power }, || wait_or_stop(child, &log)) {
                         Some(st) => {
                             log.log(&format!("{program} exited: {}", describe(&st)));
                             if stopping() {
-                                return stop(paths, &log);
+                                return stop(paths, &log, &power);
                             }
                         }
-                        None => return stop(paths, &log),
+                        None => return stop(paths, &log, &power),
                     },
                     Err(e) => log.log(&format!("cannot start {program}: {e}")),
                 }
@@ -250,7 +261,7 @@ pub fn run(paths: &Paths) -> i32 {
                     Verdict::GiveUp => return_to_stock(paths, MSG_CRASHING),
                     Verdict::Restart => {
                         if sleep_or_stop(Duration::from_secs(1)) {
-                            return stop(paths, &log);
+                            return stop(paths, &log, &power);
                         }
                     }
                 }

@@ -162,6 +162,55 @@ fn sigterm_stops_child_and_cleans_up() {
     let _ = fs::remove_dir_all(&r);
 }
 
+#[test]
+fn power_events_reach_home_as_signals_and_the_watcher_dies_with_the_session() {
+    let r = root("power");
+    fs::write(r.join("DONT_START_FRAMEWORK"), b"").unwrap();
+    // home records each signal; it is ready once its traps are set.
+    fake_home(
+        &r,
+        r#"for s in USR1 USR2 HUP; do trap "echo $s >> \"\$REVIVE_ROOT/sigs\"" $s; done
+touch "$REVIVE_ROOT/home.ready"
+while :; do sleep 0.1; done"#,
+    );
+    // A fake lipc-wait-event: powerd's lines (and others) once home is ready, spaced so each
+    // signal is handled before the next.
+    let watcher = r.join("lipc-wait-event");
+    fs::write(
+        &watcher,
+        r#"#!/bin/sh
+echo "$$ $*" > "$REVIVE_ROOT/watcher"
+while [ ! -f "$REVIVE_ROOT/home.ready" ]; do sleep 0.05; done
+for line in "goingToScreenSaver 2" "readyToSuspend 60" "  outOfScreenSaver   1 " "userShutdown" "outOfShutdown 1"; do
+  echo "$line"; sleep 0.3
+done
+exec sleep 30
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&watcher, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut child = session(&r).env("REVIVE_LIPC_WAIT_EVENT", &watcher).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let sigs = r.join("sigs");
+    let read = || fs::read_to_string(&sigs).unwrap_or_default();
+    let t0 = Instant::now();
+    while read().lines().count() < 4 && t0.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let got = read();
+    let w = fs::read_to_string(r.join("watcher")).unwrap_or_default();
+    // Stopped before any assert, so a failure never leaves the session running.
+    unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    assert_eq!(got.lines().collect::<Vec<_>>(), ["USR1", "USR2", "HUP", "USR2"], "{}", log_text(&r));
+    let (pid, args) = w.trim().split_once(' ').unwrap();
+    assert_eq!(args, "-m com.lab126.powerd *");
+    assert!(wait_gone(pid.parse().unwrap(), 3), "the watcher survived the stop");
+    let log = log_text(&r);
+    assert!(log.contains("power: goingToScreenSaver -> home"), "{log}");
+    assert!(!log.contains("readyToSuspend"), "{log}");
+    let _ = fs::remove_dir_all(&r);
+}
+
 fn wait_gone(pid: i32, secs: u64) -> bool {
     let t0 = Instant::now();
     while t0.elapsed() < Duration::from_secs(secs) {
