@@ -41,6 +41,8 @@ impl Paths {
     /// Things home can build again (book covers).
     pub fn cache_dir(&self) -> PathBuf { self.us.join("cache") }
     pub fn covers_dir(&self) -> PathBuf { self.cache_dir().join("covers") }
+    /// Sleep screen pictures: 600×800 grey PNGs.
+    pub fn wallpapers_dir(&self) -> PathBuf { self.us.join("wallpapers") }
 
     /// `/mnt/us/DONT_START_FRAMEWORK`, or `$REVIVE_ROOT/DONT_START_FRAMEWORK` when overridden.
     pub fn dont_start_framework(&self) -> PathBuf {

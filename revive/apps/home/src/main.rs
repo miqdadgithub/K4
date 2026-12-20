@@ -6,15 +6,24 @@ use revive_core::ui_state::{load_ui_state, save_ui_state};
 use revive_core::{load_settings, local_now, scan_apps, write_handoff, AppAction, GestureTracker, Paths};
 use revive_home::agenda::Agenda;
 use revive_home::shell::{Presenter, Shell, Update};
+use revive_home::sleep::{PowerSignal, Sleeper};
 use revive_home::today::now_unix;
 use revive_home::weather_task::WeatherTask;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
 static STOP: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn on_signal(_sig: libc::c_int) {
     STOP.store(true, Ordering::SeqCst);
+}
+
+/// The last power signal from revive-session (SIGUSR1/USR2/HUP), 0 once handled. Only the
+/// latest counts: where powerd ended up is what the screen must show.
+static POWER: AtomicI32 = AtomicI32::new(0);
+
+extern "C" fn on_power(sig: libc::c_int) {
+    POWER.store(sig, Ordering::SeqCst);
 }
 
 /// Writes the driver's update mode; failures are logged only (host runs have no sysfs).
@@ -57,6 +66,12 @@ impl Timing {
 
 /// The home screen main loop. Returns on SIGTERM/SIGINT (Ok) or after writing a hand-off.
 fn run() -> std::io::Result<()> {
+    // First of all: these signals' default action would kill home.
+    for sig in [libc::SIGUSR1, libc::SIGUSR2, libc::SIGHUP] {
+        unsafe {
+            libc::signal(sig, on_power as extern "C" fn(libc::c_int) as libc::sighandler_t);
+        }
+    }
     let timing = Timing(std::env::var("REVIVE_TIMING").is_ok_and(|v| v == "1"));
     let start = Instant::now();
     let paths = Paths::from_env();
@@ -73,7 +88,9 @@ fn run() -> std::io::Result<()> {
     let t = Instant::now();
     let agenda = Agenda::load(&paths).shared();
     timing.mark("Agenda::load", t);
-    let mut shell = Shell::new(fonts, settings, &manifests, local_now(), status, agenda, &paths, System::real());
+    let system = System::real();
+    let mut shell = Shell::new(fonts, settings, &manifests, local_now(), status, agenda, &paths, system.clone());
+    let mut sleeper = Sleeper::new(paths.wallpapers_dir(), system);
     // Back from KOReader (or a restart): the same tab, Books folder and book as before.
     if let Some(s) = load_ui_state(&paths.ui_state(), now_unix()) {
         shell.restore(&s);
@@ -109,7 +126,18 @@ fn run() -> std::io::Result<()> {
     let mut last_key = Instant::now();
     while !STOP.load(Ordering::SeqCst) {
         // Quicker ticks while covers are being built, so they appear soon.
-        let events = input.poll(if shell.busy() { 100 } else { 1000 })?;
+        let timeout = if POWER.load(Ordering::SeqCst) != 0 { 0 } else if sleeper.awake() && shell.busy() { 100 } else { 1000 };
+        let events = input.poll(timeout)?;
+        if let Some(sig) = PowerSignal::from_signal(POWER.swap(0, Ordering::SeqCst)) {
+            if let Err(e) = sleeper.handle(sig, &mut shell, &mut presenter, &mut fb, &mut weather, local_now(), read_status()) {
+                eprintln!("home: cannot draw the {sig:?} screen: {e}");
+            }
+            last_status = Instant::now();
+            // Keys pressed before the signal must not act on the new screen.
+            continue;
+        }
+        // Asleep or shutting down: keys do nothing; the clock, status, weather and covers wait.
+        let awake = sleeper.awake();
         if !events.is_empty() {
             last_key = Instant::now();
         }
@@ -117,7 +145,7 @@ fn run() -> std::io::Result<()> {
         // they handle the gestures below.
         let mut update = Update::None;
         let now = local_now();
-        if now != shell.now {
+        if awake && now != shell.now {
             shell.set_now(now);
             update = Update::Quiet;
         }
@@ -125,7 +153,7 @@ fn run() -> std::io::Result<()> {
             let Some(g) = tracker.feed(ev) else { continue };
             // Tab switches are ordinary redraws (partial, every Nth full) plus a tab-bar flash.
             let before = shell.selected();
-            let action = shell.on_gesture(g);
+            let action = sleeper.on_gesture(&mut shell, g);
             if let AppAction::Handoff(h) = &action {
                 if let Err(e) = shell.announce_handoff(&mut presenter, &mut fb, h) {
                     eprintln!("home: cannot draw hand-off message: {e}");
@@ -168,6 +196,9 @@ fn run() -> std::io::Result<()> {
             }
         }
         presenter.set_full_every(shell.settings().full_refresh_every);
+        if !awake {
+            continue;
+        }
         if last_status.elapsed() >= STATUS_EVERY {
             last_status = Instant::now();
             let s = read_status();

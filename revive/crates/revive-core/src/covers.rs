@@ -281,7 +281,7 @@ pub fn cover_from_image(bytes: &[u8]) -> Result<GrayFrame, String> {
     let (w, h, grey) = if bytes.starts_with(&[0xff, 0xd8]) {
         decode_jpeg(bytes)?
     } else if bytes.starts_with(b"\x89PNG") {
-        decode_png(bytes)?
+        decode_png(bytes, MAX_PIXELS)?
     } else {
         return Err("not a JPEG or PNG image".into());
     };
@@ -336,13 +336,15 @@ fn decode_jpeg(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     Ok((info.width as u32, info.height as u32, grey))
 }
 
-fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
+/// A PNG as (width, height, 8-bit grey over white); refused before decoding if it has more
+/// than `max_pixels` pixels.
+pub fn decode_png(bytes: &[u8], max_pixels: u64) -> Result<(u32, u32, Vec<u8>), String> {
     use png::ColorType;
     let mut d = png::Decoder::new(Cursor::new(bytes));
     d.set_transformations(png::Transformations::normalize_to_color8());
     let mut r = d.read_info().map_err(|e| e.to_string())?;
     let (w, h) = r.info().size();
-    if w as u64 * h as u64 > MAX_PIXELS {
+    if w as u64 * h as u64 > max_pixels.min(MAX_PIXELS) {
         return Err("image too large".into());
     }
     let mut buf = vec![0; r.output_buffer_size().filter(|&n| n <= MAX_PNG_BUFFER).ok_or("image too large")?];

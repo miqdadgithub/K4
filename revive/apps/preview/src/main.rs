@@ -1,5 +1,5 @@
 //! Host-only tool: renders a screen to a PNG so layouts can be checked without a Kindle.
-//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder> --out <file.png>
+//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|sleep|sleep-text|shutdown> --out <file.png>
 use ink_ui::{TextStyle, Weight, draw_tab_bar, Keyboard, KEYBOARD_H, draw_header, ListRow, ListView, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
 use k4_platform::{DeviceStatus, System, WifiState};
 use k4_platform::Key;
@@ -338,6 +338,31 @@ fn settings_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
     Ok(shell.canvas)
 }
 
+/// 21:14, Sunday 20 December 2026: the sleep screen's moment.
+const SLEEP_NOW: LocalTime = LocalTime { year: 2026, month: 12, day: 20, weekday: 0, hour: 21, minute: 14 };
+
+/// A made-up night scene standing in for a wallpaper: sky, moon and two hills, in greys.
+fn sample_wallpaper() -> k4_platform::GrayFrame {
+    let mut f = k4_platform::GrayFrame::new(SCREEN_W as u32, SCREEN_H as u32, 255);
+    for y in 0..SCREEN_H {
+        for x in 0..SCREEN_W {
+            let (fx, fy) = (x as f32, y as f32);
+            let moon = (fx - 420.0).hypot(fy - 210.0) < 70.0;
+            let v = if fy > 640.0 + 30.0 * (fx / 60.0 + 1.0).sin() {
+                17
+            } else if fy > 560.0 + 45.0 * (fx / 95.0).sin() {
+                68
+            } else if moon {
+                238
+            } else {
+                (40.0 + fy * 0.15) as u8
+            };
+            f.set(x as u32, y as u32, v);
+        }
+    }
+    f
+}
+
 fn render(screen: &str) -> Result<Canvas, String> {
     let f = Fonts::embedded();
     let mut c = Canvas::new(SCREEN_W as u32, SCREEN_H as u32);
@@ -424,9 +449,13 @@ fn render(screen: &str) -> Result<Canvas, String> {
         "books-covers" => return books_shell_view(f, &[Key::Right, Key::Right, Key::Right, Key::Right, Key::Right], true),
         // Inside "Want to Read" as covers, the cursor on "Meditations".
         "books-covers-folder" => return books_shell_view(f, &[Key::Down, Key::Select, Key::Right, Key::Right], true),
+        // The sleep screen with a wallpaper, then without one, and powerd's shutdown screen.
+        "sleep" => revive_home::sleep::draw_sleep_screen(&mut c, &f, Some(&sample_wallpaper()), &SLEEP_NOW, true, 89, DARKNESS),
+        "sleep-text" => revive_home::sleep::draw_sleep_screen(&mut c, &f, None, &SLEEP_NOW, true, 89, DARKNESS),
+        "shutdown" => revive_home::sleep::draw_shutdown_screen(&mut c, &f, DARKNESS),
         other => {
             return Err(format!(
-                "unknown screen '{other}' (expected topbar, tabbar, today, today-empty, today-focused, today-crowded, keyboard, list, tasks, task-edit, calendar, event-edit, settings, settings-advanced, books, books-folder, books-menu, books-covers or books-covers-folder)"
+                "unknown screen '{other}' (expected topbar, tabbar, today, today-empty, today-focused, today-crowded, keyboard, list, tasks, task-edit, calendar, event-edit, settings, settings-advanced, books, books-folder, books-menu, books-covers, books-covers-folder, sleep, sleep-text or shutdown)"
             ))
         }
     }
@@ -449,7 +478,7 @@ fn main() -> ExitCode {
         i += 2;
     }
     let (Some(screen), Some(out)) = (screen, out) else {
-        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder> --out <file.png>");
+        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|sleep|sleep-text|shutdown> --out <file.png>");
         return ExitCode::from(2);
     };
     match render(&screen) {

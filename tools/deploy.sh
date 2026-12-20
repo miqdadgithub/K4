@@ -1,18 +1,40 @@
 #!/bin/bash
 # Build Revive v2 for the Kindle 4 (armv7 musl) and install it under /mnt/us/revive/bin;
 # without --bin, also update the Kindle Companion KOReader plugin when KOReader is there.
-# Usage: tools/deploy.sh <kindle-ip> [--bin NAME]     (NAME: home | revive-session)
+# With --wallpapers, only copies DIR's PNGs (from tools/convert-wallpapers.sh) to the
+# sleep screen's folder.
+# Usage: tools/deploy.sh <kindle-ip> [--bin NAME | --wallpapers DIR]     (NAME: home | revive-session)
 set -eu
 
-IP="${1:?usage: deploy.sh <kindle-ip> [--bin NAME]}"; shift
+IP="${1:?usage: deploy.sh <kindle-ip> [--bin NAME | --wallpapers DIR]}"; shift
 BINS="home revive-session"
-if [ "${1:-}" = "--bin" ]; then BINS="${2:?--bin needs a name}"; fi
+WALLPAPERS=""
+case "${1:-}" in
+  --bin) BINS="${2:?--bin needs a name}" ;;
+  --wallpapers) WALLPAPERS="${2:?--wallpapers needs a folder}" ;;
+esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TARGET=armv7-unknown-linux-musleabihf
 OUT="$HERE/../revive/target/$TARGET/release"
 SSH="ssh -i $HOME/.ssh/kindle_k4_ed25519 -o IdentitiesOnly=yes root@$IP"
 DEST=/mnt/us/revive/bin
+
+if [ -n "$WALLPAPERS" ]; then
+  W=/mnt/us/revive/wallpapers
+  $SSH "mkdir -p $W"
+  n=0
+  for f in "$WALLPAPERS"/*.png; do
+    [ -f "$f" ] || continue
+    name="$(basename "$f")"
+    # The name goes into a remote shell command: only plain names (convert-wallpapers.sh makes them).
+    case "$name" in *[!A-Za-z0-9._-]*) echo "skipped $name: rename it to [A-Za-z0-9._-]" >&2; continue ;; esac
+    $SSH "cat > $W/$name.new && mv $W/$name.new $W/$name" < "$f"
+    n=$((n + 1))
+  done
+  echo "deployed $n wallpapers to $W"
+  exit 0
+fi
 
 (cd "$HERE/../revive" && cargo build --release --target "$TARGET")
 
