@@ -6,13 +6,20 @@ system inside. **Revive** gives it a new life: a new home screen and a set of
 simple apps that you use with the 5-way pad, so the Kindle becomes a calm
 little daily device instead of landfill.
 
-- **Today page**: a big clock, the date, a greeting, and a TODAY card with
-  today's events and the tasks that are due (tick them off right there).
+- **Today page**: a big clock, the date, a greeting with your name, the
+  weather, the book you are reading, and a TODAY card with today's events and
+  the tasks that are due (tick them off right there).
 - **Calendar**: month view and day agenda, with events that repeat daily,
   weekly on chosen days, monthly or yearly, with an end date and "this event
   only" changes.
 - **Tasks**: a to-do list with due dates; overdue tasks are marked.
-- **Read**: opens [KOReader](https://koreader.rocks), the open-source reader.
+- **Books**: your folders and books as a list or as covers, with your reading
+  progress. A book opens straight in [KOReader](https://koreader.rocks), the
+  open-source reader; closing it brings you back to the same place.
+- **Settings**: name, location, Wi-Fi, text darkness, clock, restart, turn off.
+- **Weather**: free, no account; the location is guessed from your internet
+  connection or typed in Settings.
+- **Sleep screen**: the power switch shows a different wallpaper each day.
 - **On-screen keyboard** you drive with the 5-way pad.
 - **Standard files**: events and tasks are kept in ordinary iCalendar (`.ics`)
   files, so you can copy them to and from a computer or phone.
@@ -22,11 +29,15 @@ little daily device instead of landfill.
 |---|---|---|
 | ![Today page](docs/images/today.png) | ![Calendar](docs/images/calendar.png) | ![Tasks](docs/images/tasks.png) |
 
+| Books | Covers | Settings |
+|---|---|---|
+| ![Books and folders](docs/images/books.png) | ![Cover view](docs/images/books-covers.png) | ![Settings](docs/images/settings.png) |
+
 | Editing an event | Keyboard | On a real Kindle 4 |
 |---|---|---|
 | ![Editing a repeating event](docs/images/event-edit.png) | ![On-screen keyboard](docs/images/keyboard.png) | ![Today page captured from a Kindle 4](docs/images/revive-v2-today-device.png) |
 
-The first five pictures are drawn on a computer by Revive's own `preview`
+All pictures but the last are drawn on a computer by Revive's own `preview`
 tool with sample data; the last one is captured from a Kindle 4's screen.
 
 > **Notice.** Revive is an independent project. It is not affiliated with,
@@ -45,7 +56,7 @@ as before.
 ```mermaid
 flowchart TB
     subgraph revive["Revive (this project)"]
-        HOME["home<br/>Today, Calendar, Tasks, More"]
+        HOME["home<br/>Today, Books, Calendar,<br/>Tasks, Settings"]
         SES["revive-session<br/>boot check, supervisor, crash fallback"]
     end
     subgraph community["Community software (installed separately)"]
@@ -59,7 +70,7 @@ flowchart TB
         K["Linux kernel · e-ink driver"]
     end
     SES --> HOME
-    SES -- "Read" --> KO
+    SES -- "opens a book" --> KO
     SES -- "return to Amazon UI" --> FW
     HOME -- "battery, Wi-Fi" --> SVC
     HOME -- "draws the screen" --> K
@@ -72,7 +83,7 @@ flowchart TB
   and **USBNetwork** (SSH) installed. This project does not describe or host
   any jailbreak; the [MobileRead forums](https://www.mobileread.com/forums/)
   (Kindle Developer's Corner) are the place to learn about that.
-- **KOReader** installed, if you want the Read tab.
+- **KOReader** installed, if you want to read books.
 - For now: a computer with Rust (target `armv7-unknown-linux-musleabihf`) and
   SSH access to the Kindle ([docs/connecting.md](docs/connecting.md)).
 
@@ -101,7 +112,8 @@ You can always go back:
 
 | How | Effect |
 |---|---|
-| **More** tab, then **hold Select** | Amazon UI for this boot only |
+| **Settings → Advanced → Start the Amazon interface**, hold **Select** | Amazon UI for this boot only |
+| **Settings → Advanced → Disable Revive**, hold **Select** | Revive off from the next restart |
 | `tools/disable-revive.sh <kindle-ip>` over SSH | Revive off for good (until you enable it again) |
 | Automatic | If Revive crashes three times within two minutes, the Amazon UI starts by itself |
 | **Hold Back** while the Kindle starts | Amazon UI for this boot. **Not yet tested on a device** |
@@ -112,12 +124,8 @@ You can always go back:
 |---|---|
 | ✅ Done | Plan 1, foundation: Today page, tab bar, safe boot into Revive, the ways back, KOReader round trip, flash-free e-ink updates |
 | ✅ Done | Plan 2 (13 Dec 2026): Calendar with repeating events, Tasks, on-screen keyboard, TODAY card, `.ics` files |
-| 🔜 Plan 3 | Power: sleep and wake, sleep screen, weather, clock sync |
-| 🔜 Plan 4 | Books list in the Read tab that opens the book in KOReader, Settings, plugins in the More tab, MRInstaller package |
-
-> **Important until Plan 3 is done:** Revive does not manage sleep yet. Do not
-> leave it enabled and unattended for long; switch back to the Amazon UI when
-> you put the Kindle away.
+| ✅ Done | Plan 3 (22 Dec 2026): Settings, weather, Books with folders and covers, continue reading, darker and faster text, sleep and wake |
+| 🔜 Next | Darker text inside books, faster everywhere, an installer for other Kindle 4 owners |
 
 Details: [docs/status.md](docs/status.md).
 
@@ -146,6 +154,13 @@ companion/                    wallpaper manifest + credits (images not included)
 docs/                         documentation, screenshots, design and plans
 ```
 
+## Licence
+
+© 2026 **Almiqdad H. G. A Yahya**, under the [MIT License](LICENSE). Use it,
+change it and share it freely, as long as you **keep the copyright line and the
+licence text**, so the credit stays with it.
+
+Fonts and other parts by other people keep their own licences; see Credits.
 
 ## Credits
 
