@@ -44,6 +44,7 @@ local revive_book = os.getenv("REVIVE_LAUNCHED") == "1"
 function Companion:init()
     self.ui.menu:registerToMainMenu(self)
     self:darkerText()
+    self:fewerPlugins()
     if not self.ui.document then
         revive_book = false
     elseif revive_book then
@@ -92,6 +93,23 @@ function Companion:darkerText()
         end
         book:saveSetting("revive_darker_text", true)
     end
+end
+
+-- KOReader reads every add-on before it shows a page. These need a touch screen, a light or a
+-- real keyboard, or are tools for programmers. Switched off once, from the next book on;
+-- whoever wants one ticks it again in KOReader's plugin list and it stays.
+local not_for_this_kindle = {
+    "autodim", "autowarmth", "autostandby", "externalkeyboard", "gestures", "hello",
+    "httpinspector", "japanese", "keepalive", "newsdownloader", "perceptionexpander",
+    "qrclipboard", "SSH", "systemstat", "terminal", "texteditor", "timesync", "wallabag",
+}
+
+function Companion:fewerPlugins()
+    if G_reader_settings:isTrue("revive_fewer_plugins") then return end
+    local off = G_reader_settings:readSetting("plugins_disabled") or {}
+    for _, name in ipairs(not_for_this_kindle) do off[name] = true end
+    G_reader_settings:saveSetting("plugins_disabled", off)
+    G_reader_settings:saveSetting("revive_fewer_plugins", true)
 end
 
 function Companion:message(text)

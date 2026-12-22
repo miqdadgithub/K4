@@ -1,6 +1,6 @@
 //! The Settings tab: name, location, temperature unit, Wi-Fi, clock, text darkness, full
-//! refresh cadence, plugin apps, Restart and Turn off, and an Advanced page with the
-//! Amazon interface and switching Revive off.
+//! refresh cadence, plugin apps, Restart and Turn off, and an Advanced page with remote
+//! access, the Amazon interface and switching Revive off.
 //!
 //! Every change is answered with `AppAction::SettingsChanged`; the shell saves it (it is the
 //! only writer) and hands its settings back through `settings_changed` whenever they
@@ -133,8 +133,8 @@ impl SettingsApp {
             Page::Zones => (0..ZONES.len()).map(City).collect(),
             Page::Apps if self.plugins.is_empty() => vec![NoApps],
             Page::Apps => (0..self.plugins.len()).map(App).collect(),
-            Page::Advanced if self.paths.enabled_flag().exists() => vec![Amazon, AmazonNote, Disable, DisableNote],
-            Page::Advanced => vec![Amazon, AmazonNote, Enable, EnableNote],
+            Page::Advanced if self.paths.enabled_flag().exists() => vec![Amazon, AmazonNote, Disable, DisableNote, Remote, RemoteNote],
+            Page::Advanced => vec![Amazon, AmazonNote, Enable, EnableNote, Remote, RemoteNote],
         }
     }
 
@@ -203,6 +203,17 @@ impl SettingsApp {
             }
         }
         AppAction::Redraw
+    }
+
+    fn toggle_remote(&mut self) -> AppAction {
+        let on = !self.settings.remote_access;
+        match self.system.script(&self.paths.system_script(), &["remote", if on { "on" } else { "off" }]) {
+            Ok(()) => self.update(|s| s.remote_access = on),
+            Err(why) => {
+                self.message = Some(why);
+                AppAction::Redraw
+            }
+        }
     }
 
     /// Left (`up` false) or Right on a row.
@@ -287,6 +298,8 @@ impl SettingsApp {
             Row::Name => return self.start_typing(Typing::Name),
             Row::Location => return self.start_typing(Typing::City),
             Row::Wifi | Row::Temperature | Row::Clock | Row::Zone | Row::Apps | Row::Advanced => return self.change(row, true),
+            // Select only: a second Right after opening the page must not let anybody in.
+            Row::Remote => return self.toggle_remote(),
             Row::City(i) => {
                 let a = self.update(|s| s.time_zone = ZONES[i].0.into());
                 self.close_page();

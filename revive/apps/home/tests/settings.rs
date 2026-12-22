@@ -384,7 +384,7 @@ fn amazon_interface_needs_a_hold_in_advanced() {
     assert_eq!(tap(&mut a, Key::Select), AppAction::Redraw);
     assert_eq!(
         a.labels(),
-        ["Start the Amazon interface (until restart)", "Revive comes back at the next restart", "Disable Revive", "Every restart then starts the Amazon interface"]
+        ["Start the Amazon interface (until restart)", "Revive comes back at the next restart", "Disable Revive", "Every restart then starts the Amazon interface", "Remote access", "Lets a computer with your key log in (SSH)"]
     );
     assert!(!matches!(tap(&mut a, Key::Select), AppAction::Handoff(_)));
     assert_eq!(hold(&mut a), AppAction::Handoff(Handoff::ReturnToStock));
@@ -424,6 +424,32 @@ fn disable_revive_removes_the_enabled_flag() {
     assert!(flag.exists());
     assert_eq!(a.message(), Some(ENABLED));
     assert_eq!(a.selected_label(), "Disable Revive");
+}
+
+#[test]
+fn remote_access_is_off_until_it_really_works() {
+    let root = TempRoot::new("remote");
+    let (sys, log) = fake_system(Some("1"));
+    let mut a = focused(&root, Settings::default(), vec![], sys);
+    go(&mut a, "Advanced");
+    tap(&mut a, Key::Select);
+    go(&mut a, "Remote access");
+    assert_eq!(detail(&mut a, "Remote access").as_deref(), Some("Off"));
+    assert_eq!(tap(&mut a, Key::Right), AppAction::RedrawQuiet, "only Select changes it");
+    assert!(changed(tap(&mut a, Key::Select)).remote_access);
+    assert!(log.borrow().last().unwrap().ends_with("bin/system.sh remote on"), "{:?}", log.borrow());
+    assert!(!changed(tap(&mut a, Key::Select)).remote_access);
+    assert!(log.borrow().last().unwrap().ends_with("bin/system.sh remote off"));
+
+    // No key on the Kindle: the reason is shown and the setting stays off.
+    let sys = System::new(Rc::new(|p: &str, _: &[&str]| Ok(if p == "/bin/sh" { "No key yet\n" } else { "1" }.into())));
+    let mut a = focused(&root, Settings::default(), vec![], sys);
+    go(&mut a, "Advanced");
+    tap(&mut a, Key::Select);
+    go(&mut a, "Remote access");
+    assert_eq!(tap(&mut a, Key::Select), AppAction::Redraw);
+    assert_eq!(a.message(), Some("No key yet"));
+    assert!(!a.settings().remote_access);
 }
 
 #[test]

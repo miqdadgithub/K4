@@ -1,5 +1,5 @@
 //! Host-only tool: renders a screen to a PNG so layouts can be checked without a Kindle.
-//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-arabic|today-book|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|sleep|sleep-text|shutdown> --out <file.png>
+//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-arabic|today-book|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|sleep|sleep-text|boot|shutdown> --out <file.png>
 use ink_ui::{TextStyle, Weight, draw_tab_bar, Keyboard, KEYBOARD_H, draw_header, ListRow, ListView, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
 use k4_platform::{DeviceStatus, System, WifiState};
 use k4_platform::Key;
@@ -529,10 +529,18 @@ fn render(screen: &str) -> Result<Canvas, String> {
         // The sleep screen with a wallpaper, then without one, and powerd's shutdown screen.
         "sleep" => revive_home::sleep::draw_sleep_screen(&mut c, &f, Some(&sample_wallpaper()), &SLEEP_NOW, true, 89, NEXT, DARKNESS),
         "sleep-text" => revive_home::sleep::draw_sleep_screen(&mut c, &f, None, &SLEEP_NOW, true, 89, NEXT, DARKNESS),
+        // The picture while the Kindle starts: installer/splash.png.
+        "boot" => {
+            let (title, line) = (TextStyle { weight: Weight::Bold, size: 84.0, grey: 0 }, TextStyle { weight: Weight::Regular, size: 24.0, grey: 0 });
+            let middle = |w: i32| (SCREEN_W - w) / 2;
+            f.draw(&mut c, &title, middle(f.measure(&title, "Revive")), 380, "Revive", 10);
+            c.hline(middle(120), 420, 120, 2, 0);
+            f.draw(&mut c, &line, middle(f.measure(&line, "A new life for the Kindle 4")), 466, "A new life for the Kindle 4", 10);
+        }
         "shutdown" => revive_home::sleep::draw_shutdown_screen(&mut c, &f, DARKNESS),
         other => {
             return Err(format!(
-                "unknown screen '{other}' (expected topbar, tabbar, today, today-empty, today-arabic, today-book, today-focused, today-crowded, keyboard, list, tasks, task-edit, calendar, event-edit, settings, settings-advanced, books, books-folder, books-menu, books-covers, books-covers-folder, sleep, sleep-text or shutdown)"
+                "unknown screen '{other}' (expected topbar, tabbar, today, today-empty, today-arabic, today-book, today-focused, today-crowded, keyboard, list, tasks, task-edit, calendar, event-edit, settings, settings-advanced, books, books-folder, books-menu, books-covers, books-covers-folder, sleep, sleep-text, boot or shutdown)"
             ))
         }
     }

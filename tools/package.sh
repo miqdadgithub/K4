@@ -12,13 +12,15 @@ KINDLE="$OUT/kindle"
 (cd "$HERE/revive" && cargo build --release --target "$TARGET")
 
 rm -rf "$KINDLE" "$ZIP"
-mkdir -p "$KINDLE/revive/bin" "$KINDLE/revive/install" "$KINDLE/revive/data/calendars" "$KINDLE/revive/wallpapers"
+mkdir -p "$KINDLE/revive/bin" "$KINDLE/revive/install" "$KINDLE/revive/data/calendars" "$KINDLE/revive/wallpapers" "$KINDLE/revive/screens"
 cp -r "$HERE/installer/extensions" "$KINDLE/"
 cp "$HERE/installer/INSTALL.txt" "$KINDLE/"
 cp "$HERE/LICENSE" "$KINDLE/revive/LICENSE.txt"
 cp "$HERE/revive/crates/ink-ui/fonts/OFL.txt" "$KINDLE/revive/FONT-LICENSE.txt"
 python3 "$HERE/tools/third-party.py" "$TARGET" > "$KINDLE/revive/THIRD-PARTY.txt"
 for b in home revive-session; do cp "$HERE/revive/target/$TARGET/release/$b" "$KINDLE/revive/bin/"; done
+cp "$HERE/installer/system.sh" "$KINDLE/revive/bin/"
+cp "$HERE/installer/splash.png" "$KINDLE/revive/screens/"
 cp "$HERE"/rootfs/etc/init.d/revive-{boot,session} "$HERE/revive/plugins/koreader/app.toml" \
    "$HERE"/koreader/plugins/kindlecompanion.koplugin/*.lua "$KINDLE/revive/install/"
 echo "Put calendar files (.ics) from Google, Apple or Outlook here. Revive only reads them." > "$KINDLE/revive/data/calendars/README.txt"

@@ -66,6 +66,8 @@ pub struct Settings {
     pub books_by_title: bool,
     /// Books shown as a grid of covers (`books_view = "covers"`), else as a list (`"list"`).
     pub books_covers: bool,
+    /// A computer with the owner's key can log in over Wi-Fi (SSH).
+    pub remote_access: bool,
 }
 
 impl Default for Settings {
@@ -86,6 +88,7 @@ impl Default for Settings {
             wifi_on_wake: true,
             books_by_title: false,
             books_covers: false,
+            remote_access: false,
         }
     }
 }
@@ -194,6 +197,7 @@ pub fn load_settings(path: &Path) -> Settings {
         wifi_on_wake: get_bool(&doc, "wifi_on_wake", d.wifi_on_wake),
         books_by_title: get_str(&doc, "books_sort").as_deref() == Some("title"),
         books_covers: get_str(&doc, "books_view").as_deref() == Some("covers"),
+        remote_access: get_bool(&doc, "remote_access", d.remote_access),
     }
 }
 
@@ -231,6 +235,7 @@ pub fn save_settings(path: &Path, s: &Settings) -> io::Result<()> {
     doc["wifi_on_wake"] = value(s.wifi_on_wake);
     doc["books_sort"] = value(if s.books_by_title { "title" } else { "recent" });
     doc["books_view"] = value(if s.books_covers { "covers" } else { "list" });
+    doc["remote_access"] = value(s.remote_access);
     if let Some(dir) = path.parent() {
         if !dir.as_os_str().is_empty() {
             fs::create_dir_all(dir)?;
@@ -274,6 +279,7 @@ mod tests {
         assert_eq!(s.long_press_ms, 800);
         assert!(s.clock_24h);
         assert_eq!(s.text_darkness, 10);
+        assert!(!s.remote_access, "nobody can log in until the owner switches it on");
     }
 
     #[test]
@@ -332,10 +338,7 @@ mod tests {
     fn save_roundtrip_and_none_removes_keys() {
         let d = tmpdir();
         let f = d.join("sub").join("settings.toml");
-        let mut s = Settings::default();
-        s.weather_lat = Some(45.07);
-        s.weather_lon = Some(7.68);
-        s.clock_24h = false;
+        let mut s = Settings { weather_lat: Some(45.07), weather_lon: Some(7.68), clock_24h: false, ..Settings::default() };
         save_settings(&f, &s).unwrap();
         assert_eq!(load_settings(&f), s);
         s.weather_lat = None;

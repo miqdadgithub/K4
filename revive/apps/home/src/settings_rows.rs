@@ -30,6 +30,8 @@ pub(crate) enum Row {
     /// A city of `ZONES`.
     City(usize),
     NoApps,
+    Remote,
+    RemoteNote,
     Amazon,
     AmazonNote,
     Disable,
@@ -40,7 +42,7 @@ pub(crate) enum Row {
 
 impl Row {
     pub(crate) fn selectable(self) -> bool {
-        !matches!(self, Row::Place | Row::Sample | Row::NoApps | Row::AmazonNote | Row::DisableNote | Row::EnableNote)
+        !matches!(self, Row::Place | Row::Sample | Row::NoApps | Row::RemoteNote | Row::AmazonNote | Row::DisableNote | Row::EnableNote)
     }
 
     /// The text at the left; the place line and plugin names come from `s` and `plugins`.
@@ -64,6 +66,8 @@ impl Row {
             Row::App(i) => return plugins.get(i).map(|p| p.name.clone()).unwrap_or_default(),
             Row::City(i) => return city(ZONES[i].0),
             Row::NoApps => "No apps installed",
+            Row::Remote => "Remote access",
+            Row::RemoteNote => "Lets a computer with your key log in (SSH)",
             Row::Amazon => "Start the Amazon interface (until restart)",
             Row::AmazonNote => "Revive comes back at the next restart",
             Row::Disable => "Disable Revive",
@@ -94,6 +98,7 @@ impl Row {
             Row::Refresh => choice(&format!("{} updates", s.full_refresh_every)),
             Row::Apps => Some(format!("{} ›", plugins.len())),
             Row::Advanced => Some("›".into()),
+            Row::Remote => Some(if s.remote_access { "On" } else { "Off" }.into()),
             Row::About => Some(format!("Revive {VERSION} · {} % · {}", status.battery_pct, free_space(paths))),
             _ => None,
         }
@@ -107,6 +112,7 @@ impl Row {
             Row::Temperature | Row::Wifi | Row::Clock | Row::Darkness | Row::Refresh => "Left/Right: change",
             Row::Zone | Row::Apps | Row::Advanced | Row::App(_) => "Select: open",
             Row::City(_) => "Select: choose",
+            Row::Remote => "Select: change",
             Row::Restart | Row::TurnOff | Row::Amazon | Row::Disable | Row::Enable => "Hold Select",
             _ => "",
         }

@@ -2,6 +2,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 
 use k4_platform::{set_update_override_at, System};
 use revive_core::Paths;
@@ -42,6 +43,16 @@ pub fn reset_eink_driver(dir: &Path, log: &Logger) {
     }
 }
 
+/// Runs `system.sh`, one call at a time: "stock" waits for a "start" that is still busy.
+pub fn system_script(paths: &Paths, log: &Logger, args: &[&str]) {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    match System::real().script(&paths.system_script(), args) {
+        Ok(()) => log.log(&format!("system.sh {}: ok", args.join(" "))),
+        Err(why) => log.log(&format!("system.sh {}: {why}", args.join(" "))),
+    }
+}
+
 /// Return to the Amazon UI for this boot only and exit 0. Never touches ENABLED.
 pub fn return_to_stock(paths: &Paths, reason: &str) -> ! {
     leave_to_stock(paths, reason, &framework_cmd(), &eink_sysfs_dir());
@@ -49,8 +60,8 @@ pub fn return_to_stock(paths: &Paths, reason: &str) -> ! {
 }
 
 /// The work of `return_to_stock` without the exit: log `reason`, remove
-/// DONT_START_FRAMEWORK, reset the e-ink driver, offer the USB drive again (all before
-/// starting the framework), run `<cmd> start`, remove the pid file. Returns whether the
+/// DONT_START_FRAMEWORK, reset the e-ink driver, offer the USB drive again, start Amazon's
+/// background programs (all before starting the framework), run `<cmd> start`, remove the pid file. Returns whether the
 /// framework start command succeeded.
 pub fn leave_to_stock(paths: &Paths, reason: &str, cmd: &str, eink_dir: &Path) -> bool {
     let log = Logger::new(paths.log_file());
@@ -65,6 +76,7 @@ pub fn leave_to_stock(paths: &Paths, reason: &str, cmd: &str, eink_dir: &Path) -
     if let Err(e) = System::real().set_usb_drive(true) {
         log.log(&format!("cannot switch the USB drive on: {e}"));
     }
+    system_script(paths, &log, &["stock"]);
     let ok = match Command::new(cmd)
         .arg("start")
         .stdin(Stdio::null())

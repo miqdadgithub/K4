@@ -42,7 +42,7 @@ pub fn parse_input_event(raw: &[u8; 16]) -> Option<KeyEvent> {
 pub fn key_bit_set(bitmap: &[u8], code: u16) -> bool {
     bitmap
         .get(code as usize / 8)
-        .map_or(false, |b| b & (1 << (code % 8)) != 0)
+        .is_some_and(|b| b & (1 << (code % 8)) != 0)
 }
 
 /// EVIOCGKEY(len) = _IOC(_IOC_READ, 'E', 0x18, len)

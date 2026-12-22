@@ -1,0 +1,81 @@
+#!/bin/sh
+# Switches the parts of the Kindle's own system that Revive does not need. revive-session and
+# Settings call it. A restart undoes all of it but the boot picture, which revive-boot takes
+# back. Prints nothing when it worked, else the reason in words for the screen.
+#   start on|off   when Revive starts; on|off is the setting "Remote access"
+#   stock          before Amazon's screen starts
+#   remote on|off  the setting was changed
+ROOT="${REVIVE_ROOT:-}"
+US="$ROOT/mnt/us"
+VAR="$ROOT/var/local"
+USBNET="$US/usbnet"
+PID="$ROOT/var/run/revive-ssh.pid"
+[ -n "$ROOT" ] || PATH="$PATH:/sbin:/usr/sbin:/bin:/usr/bin"
+
+# Web reader, browser, "Phone-Home Daemon" and downloads: 26 MB, and only Amazon's screen uses them.
+amazon() {
+    for s in phd tmd webreaderd browserd; do
+        [ -x "$ROOT/etc/init.d/$s" ] && "$ROOT/etc/init.d/$s" "$1" > /dev/null 2>&1
+    done
+}
+
+# Ours and USBNetwork's, which also takes passwords. Open connections stay.
+ssh_off() {
+    for f in "$PID" "$USBNET/run/sshd.pid"; do
+        [ -f "$f" ] || continue
+        p=$(cat "$f")
+        grep -q dropbear "$ROOT/proc/$p/cmdline" 2> /dev/null && kill "$p"
+        rm -f "$f"
+    done
+    for i in 1 2 3; do
+        iptables -D INPUT -i wlan0 -p tcp --dport 22 -j ACCEPT 2> /dev/null || break
+    done
+}
+
+# Only with a key, never a password, and with an identity made on this Kindle: the one that
+# comes with USBNetwork is the same for everybody.
+ssh_on() {
+    ssh="$USBNET/bin/dropbearmulti"
+    host="$VAR/revive/ssh_host_key"
+    [ -x "$ssh" ] || { echo "Remote access needs the USBNetwork add-on"; return; }
+    grep -q '^ssh-' "$USBNET/etc/authorized_keys" 2> /dev/null || { echo "Put your key in usbnet/etc/authorized_keys first"; return; }
+    ssh_off
+    [ -s "$host" ] || "$ssh" dropbearkey -t ed25519 -f "$host" > /dev/null 2>&1
+    if "$ssh" dropbear -s -K 15 -P "$PID" -r "$host" > /dev/null 2>&1; then
+        iptables -I INPUT -i wlan0 -p tcp --dport 22 -j ACCEPT
+    else
+        echo "Remote access could not start"
+    fi
+}
+
+# Amazon's start-up shows splash.png from the folder behind this link. The link gets a folder
+# of ours, in which every other picture is still Amazon's own file.
+boot_picture() {
+    link="$VAR/eink/images"
+    ours="$VAR/revive/screens"
+    picture="$US/revive/screens/splash.png"
+    [ -f "$picture" ] && [ -L "$link" ] || return
+    if [ ! -e "$link/.revive" ]; then
+        rm -rf "$ours"
+        mkdir -p "$ours" || return
+        for f in "$link"/*; do
+            ln -s "$link.amazon/${f##*/}" "$ours/${f##*/}"
+        done
+        rm -f "$ours/splash.png"
+        cp "$picture" "$ours/splash.png" && touch "$ours/.revive" || return
+        rm -f "$link.amazon"
+        mv "$link" "$link.amazon" && ln -s "$ours" "$link"
+    elif ! cmp -s "$picture" "$ours/splash.png"; then
+        cp "$picture" "$ours/splash.new" && mv "$ours/splash.new" "$ours/splash.png"
+    fi
+}
+
+case "$1 $2" in
+    "start on") boot_picture; ssh_on; amazon stop ;;
+    "start off") boot_picture; ssh_off; amazon stop ;;
+    "stock ") amazon start ;;
+    "remote on") ssh_on ;;
+    "remote off") ssh_off ;;
+    *) echo "usage: system.sh start on|off, stock, remote on|off"; exit 2 ;;
+esac
+exit 0

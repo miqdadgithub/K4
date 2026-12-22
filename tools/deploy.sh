@@ -1,66 +1,47 @@
 #!/bin/bash
-# Build Revive v2 for the Kindle 4 (armv7 musl) and install it under /mnt/us/revive/bin;
-# without --bin, also update the Kindle Companion KOReader plugin when KOReader is there.
-# With --wallpapers, only copies DIR's PNGs (from tools/convert-wallpapers.sh) to the
-# sleep screen's folder.
-# Usage: tools/deploy.sh <kindle-ip> [--bin NAME | --wallpapers DIR]     (NAME: home | revive-session)
+# Build Revive and install it on a Kindle over SSH: the same files and the same installer as
+# the download (tools/package.sh, installer/extensions/revive/revive.sh). The Kindle needs
+# Remote access on (Settings > Advanced) or USBNetwork.
+# Usage: tools/deploy.sh <kindle-ip> [--bin NAME | --wallpapers DIR]
+#   --bin NAME        only that program (home | revive-session)
+#   --wallpapers DIR  only DIR's PNGs, from tools/convert-wallpapers.sh
 set -eu
 
 USAGE="usage: deploy.sh <kindle-ip> [--bin NAME | --wallpapers DIR]"
-IP="${1:?$USAGE}"; shift
+IP="${1:?$USAGE}"
 case "$IP" in -*) echo "$USAGE" >&2; exit 2 ;; esac
-BINS="home revive-session"
-WALLPAPERS=""
-case "${1:-}" in
-  --bin) BINS="${2:?--bin needs a name}" ;;
-  --wallpapers) WALLPAPERS="${2:?--wallpapers needs a folder}" ;;
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+kindle() { ssh -o ConnectTimeout=10 -i "$HOME/.ssh/kindle_k4_ed25519" -o IdentitiesOnly=yes "root@$IP" "$1"; }
+
+# Copies the folders $2... of $1 into /mnt/us. First beside their place, then renamed one by
+# one: a running program is never overwritten, a lost connection leaves no half files.
+send() {
+  tar -C "$1" -cf - "${@:2}" | kindle '
+    N=/mnt/us/revive/new; rm -rf $N; mkdir -p $N && tar -xf - -C $N && cd $N || exit 1
+    find . -type f | while read -r f; do mkdir -p "/mnt/us/${f%/*}" && mv "$f" "/mnt/us/$f" || exit 1; done || exit 1
+    cd / && rm -rf $N'
+}
+
+case "${2:-}" in
+  --wallpapers)
+    STAGE="$(mktemp -d)"
+    trap 'rm -rf "$STAGE"' EXIT
+    mkdir -p "$STAGE/revive/wallpapers"
+    cp "${3:?--wallpapers needs a folder}"/*.png "$STAGE/revive/wallpapers/"
+    send "$STAGE" revive/wallpapers
+    exit 0
+    ;;
+  --bin | "") ;;
+  *) echo "$USAGE" >&2; exit 2 ;;
 esac
 
-HERE="$(cd "$(dirname "$0")" && pwd)"
-TARGET=armv7-unknown-linux-musleabihf
-OUT="$HERE/../revive/target/$TARGET/release"
-SSH="ssh -i $HOME/.ssh/kindle_k4_ed25519 -o IdentitiesOnly=yes root@$IP"
-DEST=/mnt/us/revive/bin
-
-if [ -n "$WALLPAPERS" ]; then
-  W=/mnt/us/revive/wallpapers
-  $SSH "mkdir -p $W"
-  n=0
-  for f in "$WALLPAPERS"/*.png; do
-    [ -f "$f" ] || continue
-    name="$(basename "$f")"
-    # The name goes into a remote shell command: only plain names (convert-wallpapers.sh makes them).
-    case "$name" in *[!A-Za-z0-9._-]*) echo "skipped $name: rename it to [A-Za-z0-9._-]" >&2; continue ;; esac
-    $SSH "cat > $W/$name.new && mv $W/$name.new $W/$name" < "$f"
-    n=$((n + 1))
-  done
-  echo "deployed $n wallpapers to $W"
-  exit 0
-fi
-
-(cd "$HERE/../revive" && cargo build --release --target "$TARGET")
-
+"$HERE/tools/package.sh"
 # No sleep while copying (Wi-Fi goes with it); allowed again whatever happens.
-$SSH 'lipc-set-prop com.lab126.powerd preventScreenSaver 1' || true
-trap '$SSH "lipc-set-prop com.lab126.powerd preventScreenSaver 0" || true' EXIT
-
-$SSH "mkdir -p $DEST"
-
-for b in $BINS; do
-  # Temp name then mv, so a running binary is never overwritten in place.
-  $SSH "cat > $DEST/$b.new" < "$OUT/$b"
-  $SSH "chmod +x $DEST/$b.new && mv $DEST/$b.new $DEST/$b"
-  echo "deployed $b"
-done
-
-# The plugin returns to Revive when a book opened from Revive is closed. Same temp-then-mv.
-PLUGIN_SRC="$HERE/../koreader/plugins/kindlecompanion.koplugin"
-PLUGIN=/mnt/us/koreader/plugins/kindlecompanion.koplugin
-if [ "$BINS" = "home revive-session" ] && $SSH "[ -d /mnt/us/koreader/plugins ]"; then
-  $SSH "mkdir -p $PLUGIN"
-  for f in main.lua _meta.lua; do
-    $SSH "cat > $PLUGIN/$f.new" < "$PLUGIN_SRC/$f"
-    $SSH "mv $PLUGIN/$f.new $PLUGIN/$f"
-  done
-  echo "deployed kindlecompanion.koplugin"
+kindle 'lipc-set-prop com.lab126.powerd preventScreenSaver 1' || true
+trap "kindle 'lipc-set-prop com.lab126.powerd preventScreenSaver 0' || true" EXIT
+if [ "${2:-}" = --bin ]; then
+  send "$HERE/revive/target/package/kindle" "revive/bin/${3:?--bin needs a name}"
+else
+  send "$HERE/revive/target/package/kindle" extensions revive
+  kindle 'sh /mnt/us/extensions/revive/revive.sh install'
 fi

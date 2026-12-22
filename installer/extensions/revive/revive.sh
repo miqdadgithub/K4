@@ -3,7 +3,8 @@
 # SSH (`sh /mnt/us/extensions/revive/revive.sh install`).
 #
 # On the system partition it only adds two start-up scripts and their links; `remove` takes
-# them away again. No Amazon file is changed.
+# them away again. No Amazon file is changed. The boot picture is a link in the writable part
+# of the Kindle (see system.sh).
 
 # Tests point this at a pretend Kindle.
 ROOT="${REVIVE_ROOT:-}"
@@ -57,6 +58,7 @@ switch_on() {
 # First of all when removing: from here on every start is Amazon's.
 switch_off() {
     rm -f "$FLAG" "$SKIP_AMAZON"
+    [ -x "$ETC/init.d/revive-boot" ] && "$ETC/init.d/revive-boot" amazon-picture
     [ ! -e "$FLAG" ] || fail "cannot remove $FLAG"
 }
 

@@ -2,6 +2,7 @@
 //! tests never touch the real system.
 use crate::lipc::{parse_lipc_int, GET, SET};
 use std::io;
+use std::path::Path;
 use std::rc::Rc;
 
 /// Runs `program` with `args` and returns its standard output; a failed start or a
@@ -57,6 +58,18 @@ impl System {
         // without one it has done so already and this fails.
         let _ = (self.run)(RMMOD, &[old_module]);
         Ok(())
+    }
+
+    /// Runs Revive's `system.sh` (it says itself what each word does). It prints nothing when
+    /// it worked, else the reason in words for the screen.
+    pub fn script(&self, script: &Path, args: &[&str]) -> Result<(), String> {
+        let path = script.to_string_lossy();
+        let words: Vec<&str> = std::iter::once(&*path).chain(args.iter().copied()).collect();
+        match (self.run)("/bin/sh", &words) {
+            Ok(out) if out.trim().is_empty() => Ok(()),
+            Ok(out) => Err(out.trim().to_string()),
+            Err(e) => Err(e.to_string()),
+        }
     }
 
     /// `shutdown` hands the restart to init and returns, so its failure can be reported.
@@ -123,6 +136,15 @@ mod tests {
         let no_module = System::new(Rc::new(|p: &str, _: &[&str]| if p == RMMOD { Err(io::Error::other("not loaded")) } else { Ok(String::new()) }));
         assert!(no_module.set_usb_drive(false).is_ok());
         assert!(System::unavailable().set_usb_drive(false).is_err());
+    }
+
+    #[test]
+    fn what_the_script_prints_is_the_reason_it_failed() {
+        let (sys, log) = fake("\n");
+        assert_eq!(sys.script(Path::new("/x/system.sh"), &["remote", "on"]), Ok(()));
+        assert_eq!(log.borrow()[0], "/bin/sh /x/system.sh remote on");
+        assert_eq!(fake("No key yet\n").0.script(Path::new("/x"), &[]), Err("No key yet".into()));
+        assert!(System::unavailable().script(Path::new("/x"), &[]).is_err());
     }
 
     #[test]

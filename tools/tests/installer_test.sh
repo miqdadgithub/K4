@@ -12,6 +12,7 @@ FAILED=0
 check() {
     if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; FAILED=1; fi
 }
+sys() { $SH "$K/mnt/us/revive/bin/system.sh" "$@" > "$K/out" 2>&1; }
 run() { $SH "$K/mnt/us/extensions/revive/revive.sh" ${1:-} > "$K/out" 2>&1; }
 
 # The system partition is only writable between `mntroot rw` and `mntroot ro`.
@@ -51,9 +52,60 @@ check "the system partition is read-only again" "[ \"\$(tail -1 '$K/mounts')\" =
 run install
 check "again, as an update" "[ $? = 0 ] && [ -e '$K/etc/rc5.d/S94revive-boot' ]"
 
+# Amazon's own parts: programs, the boot picture and USBNetwork's SSH.
+mkdir -p "$K/opt/screens" "$K/var/local/eink" "$K/var/run" "$K/proc/11" "$K/proc/22" "$K/mnt/us/revive/screens" "$K/mnt/us/usbnet/bin" "$K/mnt/us/usbnet/etc" "$K/mnt/us/usbnet/run"
+for s in phd browserd; do printf '#!/bin/sh\necho "%s $1" >> "%s/services"\n' "$s" "$K" > "$K/etc/init.d/$s"; chmod +x "$K/etc/init.d/$s"; done
+echo amazon > "$K/opt/screens/splash.png"; echo reboot > "$K/opt/screens/reboot.png"
+ln -s "$K/opt/screens" "$K/var/local/eink/images"
+echo revive > "$K/mnt/us/revive/screens/splash.png"
+cp "$HERE/installer/system.sh" "$K/mnt/us/revive/bin/"
+# iptables: one rule to delete, then none. dropbear: writes its pid file. kill is the shell's own.
+cat > "$K/tools/iptables" <<STUB
+#!/bin/sh
+echo "\$1" >> "$K/firewall"
+[ "\$1" = -I ] || { [ -e "$K/rule" ] && rm "$K/rule"; }
+STUB
+cat > "$K/mnt/us/usbnet/bin/dropbearmulti" <<STUB
+#!/bin/sh
+echo "\$*" >> "$K/ssh"
+[ "\$1" = dropbearkey ] && echo key > "\$5"
+[ "\$1" = dropbear ] && echo 22 > "\$5"
+exit 0
+STUB
+chmod +x "$K/tools/iptables" "$K/mnt/us/usbnet/bin/dropbearmulti"
+PICTURE="$K/var/local/eink/images/splash.png"
+
+echo 11 > "$K/mnt/us/usbnet/run/sshd.pid"; touch "$K/rule"
+sys start off
+check "start: Amazon's programs stop, silently" "[ $? = 0 ] && [ ! -s '$K/out' ] && [ \"\$(cat '$K/services')\" = 'phd stop
+browserd stop' ]"
+check "start: USBNetwork's SSH and its firewall hole are closed" "[ ! -e '$K/mnt/us/usbnet/run/sshd.pid' ] && [ ! -e '$K/rule' ] && [ ! -e '$K/ssh' ]"
+check "start: our boot picture, Amazon's others" "[ \"\$(cat '$PICTURE')\" = revive ] && [ \"\$(cat '$K/var/local/eink/images/reboot.png')\" = reboot ] && [ \"\$(cat '$K/opt/screens/splash.png')\" = amazon ]"
+echo mine > "$K/mnt/us/revive/screens/splash.png"
+sys start off
+check "a changed boot picture is taken over" "[ \"\$(cat '$PICTURE')\" = mine ] && [ \"\$(cat '$K/var/local/eink/images/reboot.png')\" = reboot ]"
+
+sys remote on
+check "remote access without a key says so" "grep -q 'Put your key' '$K/out' && [ ! -e '$K/ssh' ]"
+echo "ssh-ed25519 AAAA me" > "$K/mnt/us/usbnet/etc/authorized_keys"
+sys remote on
+check "remote access takes keys only, with its own identity" "[ ! -s '$K/out' ] && grep -q '^dropbear -s .*revive/ssh_host_key' '$K/ssh' && [ -s '$K/var/local/revive/ssh_host_key' ] && [ \"\$(tail -1 '$K/firewall')\" = -I ]"
+sys start on
+check "the identity stays the same" "[ \"\$(grep -c dropbearkey '$K/ssh')\" = 1 ]"
+sys remote off
+check "remote access goes off" "[ ! -e '$K/var/run/revive-ssh.pid' ] && [ \"\$(tail -1 '$K/firewall')\" = -D ]"
+sys stock
+check "Amazon's programs come back for Amazon's screen" "[ \"\$(tail -1 '$K/services')\" = 'browserd start' ]"
+
+printf '#!/bin/sh\nexit 1\n' > "$K/mnt/us/revive/bin/revive-session"; chmod +x "$K/mnt/us/revive/bin/revive-session"
+$SH "$K/etc/init.d/revive-boot" start
+check "a start with Amazon's screen gets Amazon's picture back" "[ \"\$(cat '$PICTURE')\" = amazon ] && [ ! -e '$K/var/local/eink/images.amazon' ]"
+sys start off
+echo program > "$K/mnt/us/revive/bin/revive-session"
+
 touch "$K/mnt/us/DONT_START_FRAMEWORK"
 run off
-check "switches off" "[ $? = 0 ] && [ ! -e '$FLAG' ] && [ ! -e '$K/mnt/us/DONT_START_FRAMEWORK' ]"
+check "switches off" "[ $? = 0 ] && [ \"\$(cat '$PICTURE')\" = amazon ] && [ ! -e '$FLAG' ] && [ ! -e '$K/mnt/us/DONT_START_FRAMEWORK' ]"
 run on
 check "switches on" "[ $? = 0 ] && [ -e '$FLAG' ]"
 

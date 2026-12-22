@@ -12,7 +12,7 @@ use revive_core::{load_settings, take_handoff, write_atomic, Handoff, Paths};
 
 use crate::log::Logger;
 use crate::power::{Front, PowerWatcher};
-use crate::stock::return_to_stock;
+use crate::stock::{return_to_stock, system_script};
 
 pub const CRASH_WINDOW_S: u64 = 120;
 pub const CRASH_MAX: usize = 3;
@@ -243,6 +243,10 @@ pub fn run(paths: &Paths) -> i32 {
     if let Err(e) = System::real().set_usb_drive(false) {
         log.log(&format!("cannot switch the USB drive off: {e}"));
     }
+    let remote = if load_settings(&paths.settings()).remote_access { "on" } else { "off" };
+    let (p, l) = (paths.clone(), log.clone());
+    // Takes a few seconds; the home screen does not wait for it.
+    std::thread::spawn(move || system_script(&p, &l, &["start", remote]));
     let power = PowerWatcher::start(log.clone());
     // A hand-off left over from an earlier session must not be acted on.
     let _ = take_handoff(&paths.handoff());

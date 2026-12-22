@@ -1,15 +1,30 @@
 #!/bin/sh
 # Revive boot decision — rc5.d S94, runs before S95framework.
-# Revive this boot (ENABLED and Back not held) → create DONT_START_FRAMEWORK; otherwise remove it.
-US=/mnt/us
+# Revive this boot (ENABLED and Back not held) → create DONT_START_FRAMEWORK; otherwise remove
+# it and give Amazon's start-up its own picture back (system.sh had changed the link).
+ROOT="${REVIVE_ROOT:-}"
+US=$ROOT/mnt/us
 BIN=$US/revive/bin/revive-session
+PICTURES=$ROOT/var/local/eink/images
+
+amazon_picture() {
+    [ -L "$PICTURES.amazon" ] || return
+    if [ -e "$PICTURES/.revive" ] || [ ! -e "$PICTURES" ]; then
+        rm -f "$PICTURES" && mv "$PICTURES.amazon" "$PICTURES"
+    fi
+}
+
 case "$1" in
     start)
         if [ -x "$BIN" ] && "$BIN" --boot-check; then
             touch "$US/DONT_START_FRAMEWORK"
         else
             rm -f "$US/DONT_START_FRAMEWORK"
+            amazon_picture
         fi
+        ;;
+    amazon-picture)
+        amazon_picture
         ;;
 esac
 exit 0

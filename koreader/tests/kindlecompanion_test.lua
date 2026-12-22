@@ -67,6 +67,15 @@ check("the earlier default", open(defaults, {}), 1, 25, 4)
 check("a book saved with it", open(defaults, { kopt_contrast = 1.5 }), 1, 25, 4)
 check("values already chosen", open({}, { copt_font_base_weight = 3, copt_font_gamma = 36, kopt_contrast = 0.8 }), 3, 36, 0.8)
 
+-- Add-ons this Kindle cannot use go off once; the owner's own choices stay.
+defaults = { plugins_disabled = { statistics = true } }
+open(defaults, {})
+assert(defaults.plugins_disabled.terminal and defaults.plugins_disabled.statistics, "off, next to the owner's own")
+assert(not defaults.plugins_disabled.coverbrowser and not defaults.plugins_disabled.autosuspend, "needed ones stay")
+defaults.plugins_disabled.terminal = nil
+open(defaults, {})
+assert(not defaults.plugins_disabled.terminal, "one switched on again stays on")
+
 -- The library has no book.
 G_reader_settings = settings({})
 setmetatable({ ui = { menu = { registerToMainMenu = function() end } } }, Companion):init()
