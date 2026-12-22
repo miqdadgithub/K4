@@ -12,11 +12,14 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::agenda::when;
 use crate::shell::{Presenter, Shell};
 use crate::weather_task::WeatherTask;
 
 /// The white strip at the bottom of the sleep screen, its 2 px rule included.
 pub const STRIP_H: i32 = 72;
+/// What the next event adds to it.
+pub const NEXT_H: i32 = 32;
 /// Wallpaper files bigger than this are not read.
 const MAX_WALLPAPER_BYTES: u64 = 2 << 20;
 
@@ -146,7 +149,8 @@ impl Sleeper {
             }
         });
         let (now, h24, dark, battery) = (shell.now, shell.settings().clock_24h, shell.settings().text_darkness, shell.status.battery_pct);
-        draw_sleep_screen(&mut shell.canvas, &shell.fonts, wallpaper.as_ref(), &now, h24, battery, dark);
+        let next = shell.agenda.borrow().next(&now).map(|o| format!("{}   {}", when(&o, h24), o.summary));
+        draw_sleep_screen(&mut shell.canvas, &shell.fonts, wallpaper.as_ref(), &now, h24, battery, next.as_deref(), dark);
     }
 
     fn wifi_on(&self) {
@@ -207,8 +211,10 @@ fn centred(c: &mut Canvas, f: &Fonts, style: &TextStyle, baseline: i32, text: &s
 }
 
 /// The sleep screen: the wallpaper (or the wordmark and the date) above a white strip with
+/// the next event of the coming week, if any, and below it
 /// `REVIVE` on the left and `Sleeping · 21:14 · 89 %` on the right.
-pub fn draw_sleep_screen(c: &mut Canvas, f: &Fonts, wallpaper: Option<&GrayFrame>, now: &LocalTime, h24: bool, battery_pct: u8, dark: u8) {
+#[allow(clippy::too_many_arguments)]
+pub fn draw_sleep_screen(c: &mut Canvas, f: &Fonts, wallpaper: Option<&GrayFrame>, now: &LocalTime, h24: bool, battery_pct: u8, next: Option<&str>, dark: u8) {
     let screen = Rect { x: 0, y: 0, w: SCREEN_W, h: SCREEN_H };
     c.fill_rect(screen, 255);
     match wallpaper {
@@ -219,10 +225,14 @@ pub fn draw_sleep_screen(c: &mut Canvas, f: &Fonts, wallpaper: Option<&GrayFrame
             centred(c, f, &TextStyle { weight: Weight::Regular, size: 26.0, grey: 0 }, 442, &format_date(now), dark);
         }
     }
-    let top = SCREEN_H - STRIP_H;
-    c.fill_rect(Rect { x: 0, y: top, w: SCREEN_W, h: STRIP_H }, 255);
+    let top = SCREEN_H - STRIP_H - if next.is_some() { NEXT_H } else { 0 };
+    c.fill_rect(Rect { x: 0, y: top, w: SCREEN_W, h: SCREEN_H - top }, 255);
     c.hline(0, top, SCREEN_W, 2, 0);
-    let baseline = top + 2 + (STRIP_H - 2) / 2 + 8;
+    if let Some(next) = next {
+        let style = TextStyle { weight: Weight::Bold, size: 22.0, grey: 0 };
+        f.draw_fit(c, &style, MARGIN, top + 36, SCREEN_W - 2 * MARGIN, next, dark);
+    }
+    let baseline = SCREEN_H - STRIP_H + 2 + (STRIP_H - 2) / 2 + 8;
     let title = f.draw(c, &TextStyle { weight: Weight::Bold, size: 22.0, grey: 0 }, MARGIN, baseline, PRODUCT_NAME, dark);
     let style = TextStyle { weight: Weight::Bold, size: 18.0, grey: 0 };
     let text = strip_text(now, h24, battery_pct);

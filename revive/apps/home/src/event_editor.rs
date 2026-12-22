@@ -12,7 +12,7 @@ use revive_cal::{format_short_date, Date, Event, Freq, Rule, Time};
 use revive_core::LocalTime;
 
 use crate::editor::{draw_message, keyboard_area, TextInput, DELETE, DELETE_CONFIRM, DISCARD_CONFIRM, KEYBOARD_HINT, SAVE, TITLE_EMPTY};
-use crate::event_choices::{length_label, minutes, step_length, step_start, step_until, time_label, time_of, until_label};
+use crate::event_choices::{length_label, minutes, step_length, step_start, step_until, time_label, until_label, DAY_MINUTES};
 
 pub const NEW_EVENT: &str = "New event";
 pub const EDIT_EVENT: &str = "Edit event";
@@ -162,7 +162,7 @@ impl EventEditor {
             original: Some(e.clone()),
             title: e.summary.clone(),
             start: e.time.map(|(s, _)| s),
-            length: e.time.map_or(60, |(s, end)| minutes(end).saturating_sub(minutes(s))),
+            length: e.time.map_or(60, |(s, end)| (minutes(end) + DAY_MINUTES - minutes(s)) % DAY_MINUTES),
             repeat,
             days,
             until: e.rule.as_ref().and_then(|r| r.until),
@@ -314,7 +314,7 @@ impl EventEditor {
     }
 
     fn time(&self) -> Option<(Time, Time)> {
-        self.start.map(|s| (s, time_of(minutes(s) + self.length)))
+        self.start.map(|s| (s, s.add_minutes(self.length as i32)))
     }
 
     /// The form as an event starting on `date`, keeping the original's uid and exclusions.
@@ -459,11 +459,13 @@ mod tests {
     }
 
     #[test]
-    fn length_ends_at_midnight_at_the_latest() {
+    fn a_late_event_ends_on_the_next_day() {
         let mut e = EventEditor::new_event(d(2026, 12, 7), d(2026, 12, 7), &LocalTime { year: 2026, month: 12, day: 7, weekday: 1, hour: 23, minute: 10 });
         assert_eq!(e.start, Some(t(23, 0)));
         e.length = 180;
-        assert_eq!(e.time(), Some((t(23, 0), t(23, 59))));
+        assert_eq!(e.time(), Some((t(23, 0), t(2, 0))));
+        let event = Event { uid: "u".into(), summary: "Party".into(), date: d(2026, 12, 7), time: e.time(), rule: None, exdates: vec![] };
+        assert_eq!(EventEditor::edit(&event, event.date).length, 180);
     }
 
     #[test]

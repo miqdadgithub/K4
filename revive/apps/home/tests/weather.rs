@@ -99,7 +99,7 @@ fn here() -> Settings {
 }
 
 fn cached(fetched_unix: i64, located_unix: i64) -> Weather {
-    Weather { temp_c: 3.0, code: 61, days: vec![], daylight: None, fetched_unix, place: "Torino".into(), located_unix }
+    Weather { temp_c: 3.0, code: 61, days: vec![], daylight: None, fetched_unix, place: "Torino".into(), zone: String::new(), located_unix }
 }
 
 #[test]
@@ -112,6 +112,7 @@ fn automatic_place_and_weather_arrive_in_the_background() {
     assert_eq!(root.calls(), [IP_API_URL.to_string(), forecast_url(45.0705, 7.68682)]);
     let s = shell.settings().clone();
     assert_eq!((s.location_mode, s.location_name.as_str(), s.weather_lat, s.weather_lon), (LocationMode::Auto, "Torino", Some(45.0705), Some(7.68682)));
+    assert_eq!(s.time_zone, "Europe/Rome", "the clock follows the first place found");
     assert_eq!(load_settings(&root.paths().settings()), s, "saved through the shell");
     let w = shell.weather.clone().unwrap();
     assert_eq!((w.temp_c, w.code, w.days.len(), w.place.as_str()), (7.2, 3, 3, "Torino"));
@@ -339,7 +340,7 @@ fn the_weather_is_beside_the_clock_on_home_and_in_the_top_bar_elsewhere() {
     let day = |date: String, code| Day { date, code, high_c: 14.0, low_c: 6.0 };
     let days = vec![day(format!("{:04}-{:02}-{:02}", today.year, today.month, today.day), 3), day("next".into(), 61)];
     shell.weather =
-        Some(Weather { temp_c: 12.0, code: 3, days, daylight: None, fetched_unix: unix_now(), place: "Torino".into(), located_unix: 0 });
+        Some(Weather { temp_c: 12.0, code: 3, days, daylight: None, fetched_unix: unix_now(), place: "Torino".into(), ..Weather::default() });
     let corner_c = corner(&mut shell);
     assert_ne!(corner_c, corner0);
     assert_eq!(ink(&mut shell, 2..40, 0), bar0, "Home's top bar repeats neither the weather nor the time");

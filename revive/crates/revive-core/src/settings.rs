@@ -50,6 +50,9 @@ pub struct Settings {
     pub weather_lon: Option<f64>,
     pub home_layout: HomeLayoutKind,
     pub clock_24h: bool,
+    /// The tz database name of the clock's zone (see `zones`); empty: the system's own, until
+    /// the weather's place says which one it is.
+    pub time_zone: String,
     /// Shown in the greeting; empty means no name.
     pub user_name: String,
     pub location_mode: LocationMode,
@@ -75,6 +78,7 @@ impl Default for Settings {
             weather_lon: None,
             home_layout: HomeLayoutKind::Today,
             clock_24h: true,
+            time_zone: String::new(),
             user_name: String::new(),
             location_mode: LocationMode::Auto,
             location_name: String::new(),
@@ -175,6 +179,7 @@ pub fn load_settings(path: &Path) -> Settings {
         weather_lon: get_float(&doc, "weather_lon"),
         home_layout,
         clock_24h: get_bool(&doc, "clock_24h", d.clock_24h),
+        time_zone: get_str(&doc, "time_zone").unwrap_or_default(),
         user_name: get_str(&doc, "user_name").unwrap_or_default(),
         // Unknown words mean the default.
         location_mode: match get_str(&doc, "location_mode").as_deref() {
@@ -218,6 +223,7 @@ pub fn save_settings(path: &Path, s: &Settings) -> io::Result<()> {
     set_opt_float(&mut doc, "weather_lon", s.weather_lon);
     doc["home_layout"] = value(s.home_layout.as_str());
     doc["clock_24h"] = value(s.clock_24h);
+    doc["time_zone"] = value(s.time_zone.as_str());
     doc["user_name"] = value(s.user_name.as_str());
     doc["location_mode"] = value(if s.location_mode == LocationMode::Manual { "manual" } else { "auto" });
     doc["location_name"] = value(s.location_name.as_str());

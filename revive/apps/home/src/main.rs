@@ -3,7 +3,8 @@ use k4_platform::{
     Refresh, System, UpdateMode, SKIP_BUFFERS_EQUAL_PATH, UPDATE_OVERRIDE_PATH,
 };
 use revive_core::ui_state::{load_ui_state, save_ui_state};
-use revive_core::{load_settings, local_now, scan_apps, write_handoff, AppAction, Gesture, GestureTracker, Paths};
+use revive_core::zones::tz_string;
+use revive_core::{load_settings, local_now, scan_apps, set_zone, write_handoff, AppAction, Gesture, GestureTracker, Paths};
 use revive_home::agenda::Agenda;
 use revive_home::shell::{Presenter, Shell, Update};
 use revive_home::sleep::{PowerSignal, Sleeper};
@@ -94,6 +95,10 @@ fn run() -> std::io::Result<()> {
     let start = Instant::now();
     let paths = Paths::from_env();
     let settings = load_settings(&paths.settings());
+    let mut zone = settings.time_zone.clone();
+    if let Some(tz) = tz_string(&zone) {
+        set_zone(tz);
+    }
     let t = Instant::now();
     let fonts = ink_ui::Fonts::embedded();
     timing.mark("Fonts::embedded", t);
@@ -172,6 +177,13 @@ fn run() -> std::io::Result<()> {
             // Keys pressed before the signal must not act on the new screen.
             tracker.reset();
             continue;
+        }
+        if shell.settings().time_zone != zone {
+            zone = shell.settings().time_zone.clone();
+            if let Some(tz) = tz_string(&zone) {
+                set_zone(tz);
+                shell.agenda.borrow_mut().import();
+            }
         }
         // Asleep or shutting down: keys do nothing; the clock, status, weather and covers wait.
         let awake = sleeper.awake();

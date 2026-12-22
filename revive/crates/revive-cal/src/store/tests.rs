@@ -256,8 +256,6 @@ fn invalid_input_is_rejected() {
     assert_eq!(s.add(bad_year).unwrap_err().kind(), ErrorKind::InvalidInput);
     let last_day = ev("end", d(9999, 12, 31), None);
     assert_eq!(s.add(last_day).unwrap_err().kind(), ErrorKind::InvalidInput);
-    let backwards = ev("back", d(2026, 12, 1), Some((t(10, 0), t(9, 0))));
-    assert_eq!(s.add(backwards).unwrap_err().kind(), ErrorKind::InvalidInput);
     let bad_date = ev("feb", Date { year: 2026, month: 2, day: 30 }, None);
     assert_eq!(s.add(bad_date).unwrap_err().kind(), ErrorKind::InvalidInput);
     assert!(s.events().is_empty());

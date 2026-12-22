@@ -321,7 +321,7 @@ fn sample_weather() -> Weather {
     let days = (6..=15)
         .map(|d| Day { date: format!("2026-12-{d:02}"), code: if d % 2 == 0 { 3 } else { 61 }, high_c: 14.0 - (d % 2) as f64, low_c: 6.0 + (d % 2) as f64 })
         .collect();
-    Weather { temp_c: 12.0, code: 3, days, daylight: Some((8 * 60, 16 * 60 + 50)), fetched_unix, place: "Torino".into(), located_unix: 0 }
+    Weather { temp_c: 12.0, code: 3, days, daylight: Some((8 * 60, 16 * 60 + 50)), fetched_unix, place: "Torino".into(), ..Weather::default() }
 }
 
 /// The home shell on the Home tab with "Alex", Cloudy 12° (H 14° L 6°, just fetched),
@@ -381,6 +381,7 @@ fn settings_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
         weather_lat: Some(45.0705),
         weather_lon: Some(7.68682),
         text_darkness: 9,
+        time_zone: "Europe/Rome".into(),
         ..Settings::default()
     };
     let chess = AppManifest {
@@ -404,6 +405,7 @@ fn settings_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
 }
 
 /// 21:14, Sunday 20 December 2026: the sleep screen's moment.
+const NEXT: Option<&str> = Some("Mon 21 Dec · 09:00   Dentist");
 const SLEEP_NOW: LocalTime = LocalTime { year: 2026, month: 12, day: 20, weekday: 0, hour: 21, minute: 14 };
 
 /// A made-up night scene standing in for a wallpaper: sky, moon and two hills, in greys.
@@ -509,9 +511,11 @@ fn render(screen: &str) -> Result<Canvas, String> {
             return calendar_shell(f, &[Key::Select, Key::Down, Key::Select, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down])
         }
         // Settings for "Alex", Wi-Fi on, the cursor on Text darkness.
-        "settings" => return settings_shell(f, &[Key::Down; 5]),
+        "settings" => return settings_shell(f, &[Key::Down; 6]),
+        // Settings → Time zone, the cursor on the zone in use.
+        "settings-zones" => return settings_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Select]),
         // Settings → Advanced, the cursor on the Amazon interface.
-        "settings-advanced" => return settings_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Select]),
+        "settings-advanced" => return settings_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Select]),
         // The Books tab's top level with the sample books, the cursor on "Want to Read".
         "books" => return books_shell(f, &[Key::Down, Key::Down, Key::Down]),
         // Inside "Want to Read", the cursor on "Confessions".
@@ -523,8 +527,8 @@ fn render(screen: &str) -> Result<Canvas, String> {
         // Inside "Want to Read" as covers, the cursor on "Meditations".
         "books-covers-folder" => return books_shell_view(f, &[Key::Down, Key::Select, Key::Right, Key::Right], true),
         // The sleep screen with a wallpaper, then without one, and powerd's shutdown screen.
-        "sleep" => revive_home::sleep::draw_sleep_screen(&mut c, &f, Some(&sample_wallpaper()), &SLEEP_NOW, true, 89, DARKNESS),
-        "sleep-text" => revive_home::sleep::draw_sleep_screen(&mut c, &f, None, &SLEEP_NOW, true, 89, DARKNESS),
+        "sleep" => revive_home::sleep::draw_sleep_screen(&mut c, &f, Some(&sample_wallpaper()), &SLEEP_NOW, true, 89, NEXT, DARKNESS),
+        "sleep-text" => revive_home::sleep::draw_sleep_screen(&mut c, &f, None, &SLEEP_NOW, true, 89, NEXT, DARKNESS),
         "shutdown" => revive_home::sleep::draw_shutdown_screen(&mut c, &f, DARKNESS),
         other => {
             return Err(format!(

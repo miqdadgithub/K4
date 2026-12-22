@@ -13,6 +13,7 @@
 //! `Redraw`.
 use ink_ui::{draw_header, ListRow, ListView, RowStyle, TextStyle, Weight, MARGIN};
 use k4_platform::{DeviceStatus, Key, Rect, System};
+use revive_core::zones::ZONES;
 use revive_core::{write_atomic, App, AppAction, AppManifest, Gesture, Handoff, LocationMode, Paths, Power, RenderCx, Settings, TempUnit};
 
 use crate::editor::{draw_message, page_rows, TextInput, KEYBOARD_HINT};
@@ -28,6 +29,7 @@ const REFRESH_CHOICES: [u32; 4] = [4, 8, 12, 16];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Main,
+    Zones,
     Apps,
     Advanced,
 }
@@ -126,8 +128,9 @@ impl SettingsApp {
         use Row::*;
         match self.page {
             Page::Main => {
-                vec![Name, Location, Place, Temperature, Wifi, Clock, Darkness, Sample, Refresh, Apps, Restart, TurnOff, Advanced, About]
+                vec![Name, Location, Place, Temperature, Wifi, Clock, Zone, Darkness, Sample, Refresh, Apps, Restart, TurnOff, Advanced, About]
             }
+            Page::Zones => (0..ZONES.len()).map(City).collect(),
             Page::Apps if self.plugins.is_empty() => vec![NoApps],
             Page::Apps => (0..self.plugins.len()).map(App).collect(),
             Page::Advanced if self.paths.enabled_flag().exists() => vec![Amazon, AmazonNote, Disable, DisableNote],
@@ -220,6 +223,11 @@ impl SettingsApp {
                     None => AppAction::RedrawQuiet,
                 }
             }
+            Row::Zone if up => {
+                let a = self.open(Page::Zones);
+                self.list.selected = ZONES.iter().position(|(name, _)| *name == self.settings.time_zone).unwrap_or(0);
+                a
+            }
             Row::Apps if up => self.open(Page::Apps),
             Row::Advanced if up => self.open(Page::Advanced),
             _ => AppAction::None,
@@ -278,7 +286,13 @@ impl SettingsApp {
         let hold = match row {
             Row::Name => return self.start_typing(Typing::Name),
             Row::Location => return self.start_typing(Typing::City),
-            Row::Wifi | Row::Temperature | Row::Clock | Row::Apps | Row::Advanced => return self.change(row, true),
+            Row::Wifi | Row::Temperature | Row::Clock | Row::Zone | Row::Apps | Row::Advanced => return self.change(row, true),
+            Row::City(i) => {
+                let a = self.update(|s| s.time_zone = ZONES[i].0.into());
+                self.close_page();
+                // The page closed: a big change even if the zone did not.
+                return if a == AppAction::RedrawQuiet { AppAction::Redraw } else { a };
+            }
             Row::App(i) => {
                 return match self.plugins.get(i) {
                     Some(p) => AppAction::Handoff(Handoff::LaunchExternal {
@@ -370,6 +384,7 @@ impl App for SettingsApp {
         }
         let title = match self.page {
             Page::Main => "Settings",
+            Page::Zones => "Time zone",
             Page::Apps => "Apps",
             Page::Advanced => "Advanced",
         };

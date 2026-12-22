@@ -10,7 +10,7 @@ pub struct Event {
     pub summary: String,
     /// The first day (`DTSTART`).
     pub date: Date,
-    /// `None` = all day; `(start, end)` on the same day.
+    /// `None` = all day; `(start, end)`, an end before the start being on the next day.
     pub time: Option<(Time, Time)>,
     pub rule: Option<Rule>,
     /// Days left out of the series ("this event only" edits and deletes).

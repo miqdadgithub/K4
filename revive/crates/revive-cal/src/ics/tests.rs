@@ -185,6 +185,14 @@ fn text_with_specials_roundtrips_through_file() {
 }
 
 #[test]
+fn an_event_past_midnight_ends_on_the_next_day() {
+    let e = Event { uid: "p".into(), summary: "Party".into(), date: d(2026, 12, 31), time: Some((t(22, 0), t(2, 0))), rule: None, exdates: vec![] };
+    let text = write_events(std::slice::from_ref(&e), &[], 0);
+    assert!(text.contains("DTSTART:20261231T220000\r\nDTEND:20270101T020000\r\n"), "{text}");
+    assert_eq!(parse_events(&text).items, [e]);
+}
+
+#[test]
 fn weekly_without_byday_roundtrips() {
     let e = ev("w0", "Any", d(2026, 12, 11), None, Some(Rule { freq: Freq::Weekly { days: [false; 7] }, until: Some(d(2027, 1, 1)) }), vec![d(2026, 12, 18)]);
     let s = write_events(std::slice::from_ref(&e), &[], 0);

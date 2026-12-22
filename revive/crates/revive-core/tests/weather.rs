@@ -23,7 +23,7 @@ fn cloudy() -> Weather {
         daylight: Some((485, 1010)),
         fetched_unix: 1_000_000,
         place: "Torino".into(),
-        located_unix: 0,
+        ..Weather::default()
     }
 }
 

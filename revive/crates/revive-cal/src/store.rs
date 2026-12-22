@@ -166,8 +166,16 @@ fn date_ok(d: Date) -> bool {
         && (1000..=9999).contains(&d.add_days(1).year)
 }
 
-fn clean_summary(s: &str) -> String {
+pub(crate) fn clean_summary(s: &str) -> String {
     s.trim().chars().take(MAX_SUMMARY).collect::<String>().trim_end().to_string()
+}
+
+/// All-day first, then by start time, then by summary.
+pub fn sort_day(list: &mut [Occurrence]) {
+    list.sort_by(|a, b| {
+        let key = |o: &Occurrence| (o.time.is_some(), o.time.map(|(s, _)| s));
+        key(a).cmp(&key(b)).then_with(|| a.summary.cmp(&b.summary))
+    });
 }
 
 fn uid_missing(uid: &str) -> bool {
@@ -196,9 +204,6 @@ fn checked_event(mut e: Event) -> io::Result<Event> {
     if let Some((start, end)) = e.time {
         if Time::new(start.hour, start.minute).is_none() || Time::new(end.hour, end.minute).is_none() {
             return Err(invalid("event time out of range"));
-        }
-        if end < start {
-            return Err(invalid("event ends before it starts"));
         }
     }
     if e.rule.as_ref().and_then(|r| r.until).is_some_and(|u| !date_ok(u)) {
@@ -263,10 +268,7 @@ impl CalendarStore {
                 repeating: e.rule.is_some(),
             })
             .collect();
-        out.sort_by(|a, b| {
-            let key = |o: &Occurrence| (o.time.is_some(), o.time.map(|(s, _)| s));
-            key(a).cmp(&key(b)).then_with(|| a.summary.cmp(&b.summary))
-        });
+        sort_day(&mut out);
         out
     }
 
@@ -392,8 +394,9 @@ impl CalendarStore {
         self.events.iter().position(|e| e.uid == uid)
     }
 
-    /// Start of every edit: pick up outside changes to the file; refuse if read-only.
-    fn refresh(&mut self) -> io::Result<()> {
+    /// Reads the file again if another program changed it (every edit starts with this);
+    /// an error if the store is read-only.
+    pub fn refresh(&mut self) -> io::Result<()> {
         if let Some(p) = self.disk.refresh(parse_events)? {
             self.events = p.items;
             self.kept = p.kept;
@@ -518,8 +521,9 @@ impl TaskStore {
         self.tasks.iter().position(|t| t.uid == uid)
     }
 
-    /// Start of every edit: pick up outside changes to the file; refuse if read-only.
-    fn refresh(&mut self) -> io::Result<()> {
+    /// Reads the file again if another program changed it (every edit starts with this);
+    /// an error if the store is read-only.
+    pub fn refresh(&mut self) -> io::Result<()> {
         if let Some(p) = self.disk.refresh(parse_tasks)? {
             self.tasks = p.items;
             self.kept = p.kept;

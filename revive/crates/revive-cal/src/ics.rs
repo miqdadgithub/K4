@@ -26,8 +26,8 @@
 //! Items with a date outside years 1000..=9999 cannot be written and are skipped (the
 //! store validates input; this only keeps the file readable).
 
-mod lines;
-mod values;
+pub(crate) mod lines;
+pub(crate) mod values;
 #[cfg(test)]
 mod tests;
 
@@ -177,8 +177,9 @@ fn event_from(props: &[ContentLine]) -> Result<Event, String> {
             (date, None)
         }
         When::At(date, from) => match end.map(when).transpose()? {
-            Some(When::At(e, to)) if e == date && to >= from => (date, Some((from, to))),
-            _ => return Err("DTEND is not later the same day".into()),
+            // An end before the start is on the next day.
+            Some(When::At(e, to)) if e == if to >= from { date } else { date.add_days(1) } => (date, Some((from, to))),
+            _ => return Err("DTEND is not within a day".into()),
         },
     };
     let rule = rrule.map(|p| parse_rrule(p.value)).transpose()?;
@@ -270,7 +271,8 @@ fn write_event(out: &mut String, e: &Event, stamp: &str) {
         }
         Some((from, to)) => {
             put(out, &format!("DTSTART:{}T{}", e.date.to_ymd(), from.to_hms()));
-            put(out, &format!("DTEND:{}T{}", e.date.to_ymd(), to.to_hms()));
+            let last = if to >= from { e.date } else { e.date.add_days(1) };
+            put(out, &format!("DTEND:{}T{}", last.to_ymd(), to.to_hms()));
         }
     }
     if let Some(rule) = &e.rule {

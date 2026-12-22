@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use k4_platform::System;
-use revive_core::{take_handoff, write_atomic, Handoff, Paths};
+use revive_core::zones::tz_string;
+use revive_core::{load_settings, take_handoff, write_atomic, Handoff, Paths};
 
 use crate::log::Logger;
 use crate::power::{Front, PowerWatcher};
@@ -119,10 +120,14 @@ fn notice_after(ok: bool, opened: bool, book: bool, ran: Duration) -> Option<&'s
     }
 }
 
-/// An external app (KOReader) started from a hand-off.
-fn external(program: &Path, args: &[String]) -> Command {
+/// An external app (KOReader) started from a hand-off, with the clock rule of the zone chosen
+/// in Settings (`time_zone`), if any.
+fn external(program: &Path, args: &[String], time_zone: &str) -> Command {
     let mut cmd = Command::new(program);
     cmd.args(args).env(LAUNCHED_ENV, "1");
+    if let Some(tz) = tz_string(time_zone) {
+        cmd.env("TZ", tz);
+    }
     cmd
 }
 
@@ -272,7 +277,7 @@ pub fn run(paths: &Paths) -> i32 {
                 log.log(&format!("launching {program} {args:?}"));
                 let _ = fs::remove_file(paths.book_opened());
                 let (since, mut ok) = (Instant::now(), false);
-                match spawn(external(Path::new(&program), &args)) {
+                match spawn(external(Path::new(&program), &args, &load_settings(&paths.settings()).time_zone)) {
                     Ok(child) => match in_front(&power, Front::App { program: program.clone(), handles_power }, || wait_or_stop(child, &log)) {
                         Some(st) => {
                             log.log(&format!("{program} exited: {}", describe(&st)));
@@ -357,9 +362,11 @@ mod tests {
 
     #[test]
     fn external_apps_know_revive_started_them() {
-        let c = external(Path::new("/mnt/us/koreader/koreader.sh"), &["/mnt/us/documents/a.epub".into()]);
+        let c = external(Path::new("/mnt/us/koreader/koreader.sh"), &["/mnt/us/documents/a.epub".into()], "Europe/Rome");
         let env: Vec<_> = c.get_envs().collect();
-        assert_eq!(env, [(std::ffi::OsStr::new(LAUNCHED_ENV), Some(std::ffi::OsStr::new("1")))]);
+        let set = |name: &'static str, value: &'static str| (std::ffi::OsStr::new(name), Some(std::ffi::OsStr::new(value)));
+        assert_eq!(env, [set(LAUNCHED_ENV, "1"), set("TZ", "CET-1CEST,M3.5.0,M10.5.0/3")]);
+        assert_eq!(external(Path::new("k"), &[], "").get_envs().count(), 1, "no zone chosen: the system's own");
         assert_eq!(LAUNCHED_ENV, "REVIVE_LAUNCHED");
         assert_eq!(c.get_args().collect::<Vec<_>>(), ["/mnt/us/documents/a.epub"]);
     }

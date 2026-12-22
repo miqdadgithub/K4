@@ -121,6 +121,22 @@ fn today_lists_events_then_tasks() {
 }
 
 #[test]
+fn what_is_over_is_grey_and_the_next_event_is_named() {
+    let root = TempRoot::new("next");
+    let a = agenda(&root);
+    let mut app = today_app(&a);
+    app.set_now(&LocalTime { hour: 12, minute: 0, ..FRIDAY });
+    add_event(&a, "Standup", d(2026, 12, 11), Some((t(9, 0), t(9, 15))), None);
+    add_event(&a, "Dentist", d(2026, 12, 14), Some((t(10, 0), t(11, 0))), None);
+    let rows: Vec<_> = app.card_rows().into_iter().map(|r| (r.text, r.detail.unwrap_or_default(), r.muted)).collect();
+    assert_eq!(rows, [("Standup".to_string(), "09:00–09:15".to_string(), true), ("Next: Dentist".into(), "Mon 14 Dec · 10:00".into(), true)]);
+    // Something still to come today: that is enough. A party lasts into the night.
+    add_event(&a, "Party", d(2026, 12, 11), Some((t(22, 0), t(2, 0))), None);
+    let rows: Vec<_> = app.card_rows().into_iter().map(|r| (r.text, r.muted)).collect();
+    assert_eq!(rows, [("Standup".to_string(), true), ("Party".into(), false)]);
+}
+
+#[test]
 fn tick_from_today() {
     let root = TempRoot::new("tick");
     let a = agenda(&root);

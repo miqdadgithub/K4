@@ -23,6 +23,8 @@ use crate::today::MUTED;
 
 pub const GO_TO_TODAY: &str = "Go to today";
 pub const READ_ONLY: &str = "calendar.ics could not be read; editing is off";
+/// Select on an event of a file in `calendars/`.
+pub const OTHER_CALENDAR: &str = "From another calendar: change it there";
 /// Marks a repeating event in the agenda.
 pub const REPEATS_MARK: &str = " ↻";
 
@@ -59,18 +61,16 @@ fn could_not_save(e: std::io::Error) -> String {
     format!("Could not save: {e}")
 }
 
-const EPOCH: LocalTime = LocalTime { year: 1970, month: 1, day: 1, weekday: 4, hour: 0, minute: 0 };
-
 impl CalendarApp {
     pub fn new(agenda: SharedAgenda) -> Self {
-        let today = Agenda::today(&EPOCH);
+        let today = Agenda::today(&LocalTime::EPOCH);
         CalendarApp {
             agenda,
             focused: false,
             in_list: false,
             selected: today,
             today,
-            now: EPOCH,
+            now: LocalTime::EPOCH,
             list: ListView::default(),
             clock_24h: true,
             editor: None,
@@ -122,7 +122,7 @@ impl CalendarApp {
     fn rows(&self, day: Date) -> Vec<(Row, ListRow)> {
         let agenda = self.agenda.borrow();
         let mut out = Vec::new();
-        for o in agenda.calendar.on(day) {
+        for o in agenda.on(day) {
             let mut detail = match o.time {
                 None => ALL_DAY.to_string(),
                 Some((s, e)) => format!("{}–{}", time_label(s, self.clock_24h), time_label(e, self.clock_24h)),
@@ -213,7 +213,10 @@ impl CalendarApp {
                     let event = self.agenda.borrow().calendar.events().iter().find(|e| e.uid == uid).cloned();
                     match event {
                         Some(e) => self.open(EventEditor::edit(&e, self.selected)),
-                        None => AppAction::Redraw,
+                        None => {
+                            self.message = Some(OTHER_CALENDAR.into());
+                            AppAction::Redraw
+                        }
                     }
                 }
                 Row::Task { uid, done } => self.toggle(&uid, done),
@@ -314,7 +317,7 @@ impl CalendarApp {
     fn marked_days(&self) -> Vec<Date> {
         let (y, m) = (self.selected.year, self.selected.month);
         let agenda = self.agenda.borrow();
-        let mut days = agenda.calendar.days_with_events(y, m);
+        let mut days = agenda.days_with_events(y, m);
         days.extend(agenda.tasks.tasks().iter().filter_map(|t| t.due).filter(|d| (d.year, d.month) == (y, m)));
         days
     }

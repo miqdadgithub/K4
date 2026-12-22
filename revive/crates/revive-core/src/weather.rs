@@ -36,6 +36,9 @@ pub struct Weather {
     pub daylight: Option<(u32, u32)>,
     pub fetched_unix: i64,
     pub place: String,
+    /// The place's time zone: `Europe/Rome`.
+    #[serde(default)]
+    pub zone: String,
     /// When ip-api last found the place (automatic location); 0 if never.
     #[serde(default)]
     pub located_unix: i64,
@@ -123,6 +126,8 @@ pub fn parse_forecast(body: &str, fetched_unix: i64, place: &str) -> io::Result<
     }
     #[derive(Deserialize)]
     struct Forecast {
+        #[serde(default)]
+        timezone: String,
         current: Current,
         daily: Daily,
     }
@@ -136,7 +141,7 @@ pub fn parse_forecast(body: &str, fetched_unix: i64, place: &str) -> io::Result<
     }
     // None near the poles, where the sun does not rise or set.
     let daylight = d.sunrise.first().and_then(|t| minute_of(t)).zip(d.sunset.first().and_then(|t| minute_of(t)));
-    Ok(Weather { temp_c: f.current.temperature_2m, code: f.current.weather_code, days, daylight, fetched_unix, place: place.into(), located_unix: 0 })
+    Ok(Weather { temp_c: f.current.temperature_2m, code: f.current.weather_code, days, daylight, fetched_unix, place: place.into(), zone: f.timezone, located_unix: 0 })
 }
 
 /// The minute after midnight of `2026-12-22T08:05`.

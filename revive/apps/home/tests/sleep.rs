@@ -391,8 +391,14 @@ fn home_starts_asleep_when_powerd_is_in_its_screensaver() {
 fn sleep_and_shutdown_screens_draw_without_a_shell() {
     let f = Fonts::embedded();
     let mut c = Canvas::new(600, 800);
-    revive_home::sleep::draw_sleep_screen(&mut c, &f, None, &EVENING, true, 89, 9);
+    revive_home::sleep::draw_sleep_screen(&mut c, &f, None, &EVENING, true, 89, None, 9);
     assert!(strip_has_ink(&c.frame));
+    let mut n = Canvas::new(600, 800);
+    revive_home::sleep::draw_sleep_screen(&mut n, &f, None, &EVENING, true, 89, Some("Wed 9 Dec · 09:00   Dentist"), 9);
+    let rows = |c: &Canvas, ys: std::ops::Range<u32>| ys.flat_map(|y| (0..600u32).map(move |x| (x, y))).map(|(x, y)| c.frame.get(x, y)).collect::<Vec<_>>();
+    assert!(rows(&c, 0..690) == rows(&n, 0..690), "the picture stays");
+    assert!(rows(&c, 690..732) != rows(&n, 690..732), "the next event above the strip");
+    assert!(rows(&c, 742..800) == rows(&n, 742..800), "the strip's own line does not move");
     let mut d = Canvas::new(600, 800);
     revive_home::sleep::draw_shutdown_screen(&mut d, &f, 9);
     assert_ne!(c.frame, d.frame);

@@ -16,6 +16,7 @@
 //! has changed since are dropped.
 use k4_platform::WifiState;
 use revive_core::weather::{forecast_url, geocode_url, load_weather, parse_forecast, parse_geocode, parse_ip_api, save_weather, Place, Weather, IP_API_URL};
+use revive_core::zones::tz_string;
 use revive_core::{LocationMode, Settings};
 use std::io;
 use std::path::PathBuf;
@@ -190,6 +191,13 @@ impl WeatherTask {
                 w.located_unix = self.located_unix;
                 if let Err(e) = save_weather(&self.cache, &w) {
                     eprintln!("home: weather: cannot write {}: {e}", self.cache.display());
+                }
+                // Nobody chose a time zone yet: the one of the place.
+                if shell.settings().time_zone.is_empty() && tz_string(&w.zone).is_some() {
+                    let s = Settings { time_zone: w.zone.clone(), ..shell.settings().clone() };
+                    if let Err(e) = shell.set_settings(s) {
+                        eprintln!("home: weather: cannot save the time zone: {e}");
+                    }
                 }
                 shell.weather = Some(w);
                 true

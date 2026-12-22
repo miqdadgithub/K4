@@ -47,6 +47,7 @@ pub struct Shell {
     /// Changed only through `set_settings`, which tells every app and saves them.
     settings: Settings,
     settings_path: PathBuf,
+    pub agenda: SharedAgenda,
     pub now: LocalTime,
     pub status: DeviceStatus,
     /// Shown in the top bar and on Home; set by `WeatherTask`.
@@ -73,12 +74,13 @@ impl Shell {
     ) -> Self {
         let fonts = Rc::new(fonts);
         let mut shell = Shell {
-            apps: build_apps(manifests, agenda, &settings, paths, system.clone(), &fonts),
+            apps: build_apps(manifests, agenda.clone(), &settings, paths, system.clone(), &fonts),
             layout: TodayTabsLayout::new(),
             selected: 0,
             fonts,
             settings,
             settings_path: paths.settings(),
+            agenda,
             now,
             status,
             weather: None,
@@ -90,9 +92,11 @@ impl Shell {
         shell
     }
 
-    /// Sets the time shown and tells every app (call before handing it gestures).
+    /// Sets the time shown and tells every app (call before handing it gestures). Calendar
+    /// and task files changed by another program are read again here, so once a minute.
     pub fn set_now(&mut self, now: LocalTime) {
         self.now = now;
+        self.agenda.borrow_mut().refresh();
         for app in &mut self.apps {
             app.set_now(&now);
         }

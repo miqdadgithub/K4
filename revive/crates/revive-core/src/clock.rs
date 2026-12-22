@@ -10,7 +10,9 @@ pub struct LocalTime {
     pub minute: u32,
 }
 
-const EPOCH: LocalTime = LocalTime { year: 1970, month: 1, day: 1, weekday: 4, hour: 0, minute: 0 };
+impl LocalTime {
+    pub const EPOCH: LocalTime = LocalTime { year: 1970, month: 1, day: 1, weekday: 4, hour: 0, minute: 0 };
+}
 
 const WEEKDAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS: [&str; 12] = [
@@ -39,14 +41,26 @@ fn init_tz() {
     });
 }
 
-/// Current local time. Falls back to 1 January 1970 (Thursday, 00:00) if the C library
-/// cannot convert the clock; never panics.
-pub fn local_now() -> LocalTime {
+/// Uses the clock rule `tz` (a POSIX `TZ` string, see `zones`) from now on.
+pub fn set_zone(tz: &str) {
     init_tz();
-    let now = unsafe { libc::time(std::ptr::null_mut()) };
+    std::env::set_var("TZ", tz);
+    unsafe { tzset() };
+}
+
+/// Current local time (see `local_at`).
+pub fn local_now() -> LocalTime {
+    local_at(unsafe { libc::time(std::ptr::null_mut()) } as i64)
+}
+
+/// The local time `unix` seconds after 1970 in UTC. Falls back to 1 January 1970 (Thursday, 00:00) if the C library
+/// cannot convert the clock; never panics.
+pub fn local_at(unix: i64) -> LocalTime {
+    init_tz();
+    let now = unix as libc::time_t;
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     if unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
-        return EPOCH;
+        return LocalTime::EPOCH;
     }
     let ok = (0..12).contains(&tm.tm_mon)
         && (1..=31).contains(&tm.tm_mday)
@@ -54,7 +68,7 @@ pub fn local_now() -> LocalTime {
         && (0..24).contains(&tm.tm_hour)
         && (0..60).contains(&tm.tm_min);
     if !ok {
-        return EPOCH;
+        return LocalTime::EPOCH;
     }
     LocalTime {
         year: tm.tm_year.saturating_add(1900),

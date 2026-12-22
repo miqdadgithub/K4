@@ -40,6 +40,8 @@ impl Paths {
     pub fn tz_file(&self) -> PathBuf { self.us.join("TZ") }
     pub fn data_dir(&self) -> PathBuf { self.us.join("data") }
     pub fn calendar_file(&self) -> PathBuf { self.data_dir().join("calendar.ics") }
+    /// Calendar files from other programs, read-only.
+    pub fn calendars_dir(&self) -> PathBuf { self.data_dir().join("calendars") }
     pub fn tasks_file(&self) -> PathBuf { self.data_dir().join("tasks.ics") }
     pub fn weather_cache(&self) -> PathBuf { self.data_dir().join("weather.json") }
     /// Things home can build again (book covers).

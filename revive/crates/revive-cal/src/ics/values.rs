@@ -49,7 +49,7 @@ pub(super) fn year_ok(d: Date) -> bool {
 }
 
 /// `YYYYMMDDTHHMMSS`; seconds are checked and dropped.
-fn date_time(s: &str) -> Option<(Date, Time)> {
+pub(crate) fn date_time(s: &str) -> Option<(Date, Time)> {
     let b = s.as_bytes();
     if b.len() != 15 || !matches!(b[8], b'T' | b't') || !b[9..].iter().all(u8::is_ascii_digit) {
         return None;
@@ -60,7 +60,7 @@ fn date_time(s: &str) -> Option<(Date, Time)> {
     Some((date(&s[..8])?, time))
 }
 
-pub(super) const DAY_CODES: [&str; 7] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
+pub(crate) const DAY_CODES: [&str; 7] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
 
 pub(super) fn parse_rrule(v: &str) -> Result<Rule, String> {
     let unsupported = |part: &str| format!("unsupported RRULE part {}", short(part));

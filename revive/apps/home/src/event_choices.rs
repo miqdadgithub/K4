@@ -8,14 +8,13 @@ const LAST_START: u32 = 22 * 60;
 const START_STEP: u32 = 30;
 /// Lengths offered, in minutes.
 const LENGTHS: [u32; 5] = [30, 60, 90, 120, 180];
-const LAST_MINUTE: u32 = 23 * 60 + 59;
+pub const DAY_MINUTES: u32 = 24 * 60;
 
 pub fn minutes(t: Time) -> u32 {
     t.hour * 60 + t.minute
 }
 
-pub fn time_of(m: u32) -> Time {
-    let m = m.min(LAST_MINUTE);
+fn time_of(m: u32) -> Time {
     Time { hour: m / 60, minute: m % 60 }
 }
 

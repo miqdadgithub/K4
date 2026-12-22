@@ -69,7 +69,7 @@ fn tap(a: &mut SettingsApp, k: Key) -> AppAction { a.on_gesture(Gesture::Tap(k))
 fn hold(a: &mut SettingsApp) -> AppAction { a.on_gesture(Gesture::Hold(Key::Select)) }
 /// Moves the cursor down to the row labelled `label`.
 fn go(a: &mut SettingsApp, label: &str) {
-    for _ in 0..30 {
+    for _ in 0..200 {
         if a.selected_label() == label {
             return;
         }
@@ -131,8 +131,8 @@ fn rows_in_order() {
     assert_eq!(
         a.labels(),
         [
-            "Your name", "Location", "Not found yet", "Temperature", "Wi-Fi", "Clock", "Text darkness", SAMPLE, "Full refresh every", "Apps",
-            "Restart Kindle", "Turn off", "Advanced", "About",
+            "Your name", "Location", "Not found yet", "Temperature", "Wi-Fi", "Clock", "Time zone", "Text darkness", SAMPLE, "Full refresh every",
+            "Apps", "Restart Kindle", "Turn off", "Advanced", "About",
         ]
     );
     assert_eq!(a.selected_label(), "Your name");
@@ -331,11 +331,32 @@ fn location_mode_and_typed_city() {
 }
 
 #[test]
+fn a_time_zone_is_chosen_from_the_list() {
+    let root = TempRoot::new("zone");
+    let (sys, _) = fake_system(Some("1"));
+    let mut a = focused(&root, Settings::default(), vec![], sys);
+    assert_eq!(detail(&mut a, "Time zone").as_deref(), Some("Not set ›"));
+    go(&mut a, "Time zone");
+    tap(&mut a, Key::Select);
+    go(&mut a, "Rome");
+    assert_eq!(changed(tap(&mut a, Key::Select)).time_zone, "Europe/Rome");
+    assert_eq!(a.selected_label(), "Time zone", "back on the main page");
+    assert_eq!(detail(&mut a, "Time zone").as_deref(), Some("Rome ›"));
+    // The list opens at the zone in use; Back keeps it.
+    tap(&mut a, Key::Select);
+    assert_eq!(a.selected_label(), "Rome");
+    assert_eq!(detail(&mut a, "Rome").as_deref(), Some("Chosen"));
+    tap(&mut a, Key::Down);
+    tap(&mut a, Key::Back);
+    assert_eq!(a.settings().time_zone, "Europe/Rome");
+}
+
+#[test]
 fn darkness_change_redraws_the_sample_and_everything_else() {
     let root = TempRoot::new("dark");
     let (sys, _) = fake_system(Some("1"));
     let mut shell = settings_shell(&root, sys);
-    for _ in 0..5 {
+    for _ in 0..6 {
         shell.on_gesture(Gesture::Tap(Key::Down));
     }
     shell.render();
@@ -345,7 +366,7 @@ fn darkness_change_redraws_the_sample_and_everything_else() {
     shell.render();
     let differs = |y0: i32, y1: i32| (y0..y1).any(|y| (0..600).any(|x| before.get(x, y as u32) != shell.canvas.frame.get(x, y as u32)));
     // The sample row sits under the Text darkness row: header 52, rows of 56.
-    let sample_y = CONTENT.y + 52 + 7 * 56;
+    let sample_y = CONTENT.y + 52 + 8 * 56;
     assert!(differs(sample_y, sample_y + 56), "sample redrawn");
     assert!(differs(0, 44), "top bar redrawn too");
     assert_eq!(load_settings(&root.paths().settings()).text_darkness, 9);

@@ -1,5 +1,6 @@
 //! The Settings tab's rows: what each one is called, shows and hints at.
 use k4_platform::DeviceStatus;
+use revive_core::zones::{city, ZONES};
 use revive_core::{AppManifest, LocationMode, Paths, Settings, TempUnit};
 use std::path::Path;
 
@@ -16,6 +17,7 @@ pub(crate) enum Row {
     Temperature,
     Wifi,
     Clock,
+    Zone,
     Darkness,
     Sample,
     Refresh,
@@ -25,6 +27,8 @@ pub(crate) enum Row {
     Advanced,
     About,
     App(usize),
+    /// A city of `ZONES`.
+    City(usize),
     NoApps,
     Amazon,
     AmazonNote,
@@ -48,6 +52,7 @@ impl Row {
             Row::Temperature => "Temperature",
             Row::Wifi => "Wi-Fi",
             Row::Clock => "Clock",
+            Row::Zone => "Time zone",
             Row::Darkness => "Text darkness",
             Row::Sample => SAMPLE,
             Row::Refresh => "Full refresh every",
@@ -57,6 +62,7 @@ impl Row {
             Row::Advanced => "Advanced",
             Row::About => "About",
             Row::App(i) => return plugins.get(i).map(|p| p.name.clone()).unwrap_or_default(),
+            Row::City(i) => return city(ZONES[i].0),
             Row::NoApps => "No apps installed",
             Row::Amazon => "Start the Amazon interface (until restart)",
             Row::AmazonNote => "Revive comes back at the next restart",
@@ -81,6 +87,9 @@ impl Row {
                 None => Some("Unknown".into()),
             },
             Row::Clock => choice(if s.clock_24h { "24-hour" } else { "12-hour" }),
+            Row::Zone if s.time_zone.is_empty() => Some("Not set ›".into()),
+            Row::Zone => Some(format!("{} ›", city(&s.time_zone))),
+            Row::City(i) if ZONES[i].0 == s.time_zone => Some("Chosen".into()),
             Row::Darkness => choice(&s.text_darkness.to_string()),
             Row::Refresh => choice(&format!("{} updates", s.full_refresh_every)),
             Row::Apps => Some(format!("{} ›", plugins.len())),
@@ -96,7 +105,8 @@ impl Row {
             Row::Name => "Select: edit",
             Row::Location => "Left/Right: mode · Select: city",
             Row::Temperature | Row::Wifi | Row::Clock | Row::Darkness | Row::Refresh => "Left/Right: change",
-            Row::Apps | Row::Advanced | Row::App(_) => "Select: open",
+            Row::Zone | Row::Apps | Row::Advanced | Row::App(_) => "Select: open",
+            Row::City(_) => "Select: choose",
             Row::Restart | Row::TurnOff | Row::Amazon | Row::Disable | Row::Enable => "Hold Select",
             _ => "",
         }

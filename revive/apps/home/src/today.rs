@@ -14,13 +14,13 @@
 use ink_ui::{draw_card, draw_icon, Canvas, Fonts, ListRow, RowStyle, TextStyle, Weight, MARGIN};
 use k4_platform::{Key, Rect};
 use std::path::PathBuf;
-use revive_cal::{now_unix, Date};
+use revive_cal::{now_unix, Date, Time};
 use revive_core::books::Book;
 use revive_core::covers::{COVER_H, COVER_W};
 use revive_core::weather::{degrees, Weather};
 use revive_core::{format_date, format_time, greeting_line, App, AppAction, Gesture, LocalTime, RenderCx, TempUnit};
 
-use crate::agenda::{Agenda, SharedAgenda};
+use crate::agenda::{when, Agenda, SharedAgenda};
 use crate::books::{SharedLibrary, NOT_INSTALLED};
 use crate::calendar::REPEATS_MARK;
 use crate::covers::{draw_cover, Covers};
@@ -79,6 +79,7 @@ pub struct TodayApp {
     agenda: SharedAgenda,
     library: SharedLibrary,
     today: Date,
+    now: LocalTime,
     clock_24h: bool,
     focused: bool,
     /// Index into the card's rows.
@@ -97,7 +98,8 @@ impl TodayApp {
             covers: Covers::new(covers, koreader),
             agenda,
             library,
-            today: Date { year: 1970, month: 1, day: 1 },
+            today: Agenda::today(&LocalTime::EPOCH),
+            now: LocalTime::EPOCH,
             clock_24h: true,
             focused: false,
             cursor: 0,
@@ -132,7 +134,9 @@ impl TodayApp {
     fn rows(&self) -> Vec<(Row, ListRow)> {
         let agenda = self.agenda.borrow();
         let mut out = Vec::new();
-        for o in agenda.calendar.on(self.today) {
+        let clock = Time { hour: self.now.hour, minute: self.now.minute };
+        for o in agenda.on(self.today) {
+            let over = o.time.is_some_and(|(s, e)| s <= e && e <= clock);
             let mut detail = match o.time {
                 None => ALL_DAY.to_string(),
                 Some((s, e)) => format!("{}–{}", time_label(s, self.clock_24h), time_label(e, self.clock_24h)),
@@ -140,7 +144,7 @@ impl TodayApp {
             if o.repeating {
                 detail.push_str(REPEATS_MARK);
             }
-            out.push((Row::Event, ListRow { text: o.summary, detail: Some(detail), ..Default::default() }));
+            out.push((Row::Event, ListRow { text: o.summary, detail: Some(detail), muted: over, ..Default::default() }));
         }
         let mut overdue = agenda.tasks.overdue(self.today);
         overdue.sort_by(|a, b| a.due.cmp(&b.due).then_with(|| a.summary.cmp(&b.summary)));
@@ -161,6 +165,11 @@ impl TodayApp {
             let hidden = out.len() - (MAX_ROWS - 1);
             out.truncate(MAX_ROWS - 1);
             out.push((Row::More, ListRow { text: format!("+{hidden} more"), muted: true, ..Default::default() }));
+        }
+        // Nothing more today: the first event of the coming days, if there is room.
+        if let Some(o) = agenda.next(&self.now).filter(|o| o.date != self.today && out.len() < MAX_ROWS) {
+            let detail = Some(when(&o, self.clock_24h));
+            out.push((Row::Event, ListRow { text: format!("Next: {}", o.summary), detail, muted: true, ..Default::default() }));
         }
         out
     }
@@ -308,8 +317,9 @@ fn draw_weather(c: &mut Canvas, f: &Fonts, at: Rect, weather: &Weather, unit: Te
         let Some(text) = text else { continue };
         let room = at.w - taken - 20;
         let w = f.measure(&small, &text).min(room);
-        f.draw_fit(c, &small, right - w, baseline, w, &text, dark);
-        end = baseline;
+        // A little above the date and the greeting: room for the source below.
+        end = baseline - 4;
+        f.draw_fit(c, &small, right - w, end, w, &text, dark);
     }
     let source = TextStyle { weight: Weight::Regular, size: 12.0, grey: MUTED };
     let w = f.measure(&source, WEATHER_SOURCE);
@@ -434,6 +444,7 @@ impl App for TodayApp {
 
     fn set_now(&mut self, now: &LocalTime) {
         self.today = Agenda::today(now);
+        self.now = *now;
     }
 
     fn tick(&mut self, idle: bool) -> bool {

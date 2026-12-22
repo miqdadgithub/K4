@@ -603,3 +603,22 @@ fn failed_save_keeps_the_editor_with_the_reason() {
     assert!(app.message().unwrap().starts_with("Could not save: "), "{:?}", app.message());
     render_at(&mut app, at(d(2026, 12, 14), 9));
 }
+
+#[test]
+fn an_event_from_another_calendar_is_shown_but_not_edited() {
+    let root = TempRoot::new("other");
+    let dir = root.paths().calendars_dir();
+    fs::create_dir_all(&dir).unwrap();
+    // Within the range laid out around the real today.
+    let now = revive_core::local_now();
+    let day = Agenda::today(&now);
+    fs::write(dir.join("g.ics"), format!("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:g\r\nSUMMARY:Fair\r\nDTSTART;VALUE=DATE:{}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", day.to_ymd())).unwrap();
+    let mut app = CalendarApp::new(agenda(&root));
+    app.set_now(&now);
+    app.set_focused(true);
+    assert_eq!(app.agenda_rows(day)[0].text, "Fair");
+    app.on_gesture(Gesture::Tap(Key::Select));
+    app.on_gesture(Gesture::Tap(Key::Select));
+    assert!(!app.editing());
+    assert_eq!(app.message(), Some(revive_home::calendar::OTHER_CALENDAR));
+}
