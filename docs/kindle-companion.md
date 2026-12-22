@@ -1,7 +1,7 @@
 # Kindle Companion (KOReader plugin)
 
 Source: [`koreader/plugins/kindlecompanion.koplugin`](../koreader/plugins/kindlecompanion.koplugin)
-(288 lines of Lua, recovered intact from the device).
+(Lua, recovered from the device and extended since).
 
 Kindle Companion works entirely offline and only acts from its own menu. It makes
 no network calls and runs no background services. It adds one entry to
@@ -22,6 +22,13 @@ flowchart TD
     KC --> T["Reading tools<br/>(shortcuts into KOReader modules)"]
     KC --> H["Button shortcuts & help"]
 ```
+
+## What it does for Revive
+
+- When a book opened from Revive is closed, it quits KOReader, so Revive comes back.
+- It makes book text darker, once for KOReader's defaults and once for each book:
+  font weight +1 and contrast 1.45 for EPUB-like books, contrast 4 for PDF and DjVu.
+  A value you choose yourself afterwards is left alone.
 
 ## Files it uses on the Kindle
 

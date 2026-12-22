@@ -19,14 +19,15 @@ see the [MobileRead forums](https://www.mobileread.com/forums/) for that.
 
 ## What it does
 
-![Today page on a Kindle 4](images/revive-v2-today-device.png)
+![Three Kindle 4 readers running Revive](images/hero.png)
 
-*The Today page, captured from a Kindle 4's own screen.*
-
-- **Today page** (the home screen): a top bar with `REVIVE`, a weather slot
-  (a placeholder for now), the clock, Wi-Fi and battery; a big clock, the date
-  and a greeting; and a **TODAY card** with today's events and the tasks that
-  are due or overdue. You can tick a task off right on the card.
+- **Home**: a top bar with `REVIVE`, the weather, the clock, Wi-Fi and battery; a
+  big clock, the date, a greeting with your name and the forecast; the book you
+  are reading; and a **TODAY card** with today's events and the tasks that are
+  due or overdue. You can tick a task off right on the card.
+- **Books**: `Recent`, your folders and your books, as a list or as covers, with
+  the reading progress. Menu switches the view and the order. A book opens in
+  KOReader; when you close it you are back at the same place.
 - **Calendar**: a month grid (days with something planned have a dot) and the
   agenda of the chosen day. Press Menu for a new event.
 - **Tasks**: open tasks first (overdue ones marked), done tasks below. Select
@@ -38,14 +39,21 @@ see the [MobileRead forums](https://www.mobileread.com/forums/) for that.
   ("this event only") is supported.
 - **On-screen keyboard**: letters, digits and punctuation, Shift and `?123`,
   driven with the 5-way pad.
-- **Read** opens KOReader; when you leave KOReader you are back on Revive.
-- **More**: hold Select to return to the Amazon UI.
+- **Settings**: name, location, temperature unit, Wi-Fi, clock, text darkness,
+  how often the screen is fully refreshed, other apps, restart and turn off.
+  Under *Advanced*, hold Select to go back to the Amazon UI.
+- **Weather** from Open-Meteo. The town is guessed from the internet connection
+  (ip-api.com) or typed in Settings.
+- **Sleep**: the power switch shows a wallpaper from `/mnt/us/revive/wallpapers`,
+  a different one each day. If you turn Wi-Fi off in Settings, it stays off after
+  waking.
+- **Keys** act when they are pressed; Up, Down and the page buttons repeat while
+  held. Select waits for its release, because it also has a long press.
 - **Time zone** is read from `/mnt/us/revive/TZ`.
-- **Speed:** about 1.3 s from start to the first picture.
 
-| Calendar | Tasks | Editing an event | Keyboard |
+| Covers | Calendar | Editing an event | Keyboard |
 |---|---|---|---|
-| ![Calendar](images/calendar.png) | ![Tasks](images/tasks.png) | ![Editing an event](images/event-edit.png) | ![Keyboard](images/keyboard.png) |
+| ![Covers](images/covers.png) | ![Calendar](images/calendar.png) | ![Editing an event](images/event.png) | ![Keyboard](images/keyboard.png) |
 
 *These pictures are drawn on a computer by the `preview` tool with sample
 data; it is used to check layouts without a Kindle.*
@@ -115,7 +123,7 @@ flowchart TB
     S97 --> SES["revive-session<br/>(supervisor)"]
     SES -->|"starts"| HOME["home<br/>draws the Today page"]
     HOME -->|"writes next.json"| SES
-    SES -->|"Launch Read"| KO["KOReader<br/>(then back to home)"]
+    SES -->|"Open a book"| KO["KOReader<br/>(then back to home)"]
     SES -->|"Return to Amazon UI"| STOCK
     SES -->|"home crashed 3 times<br/>in 120 s"| STOCK
 ```
@@ -150,8 +158,10 @@ What Revive does:
 - When it exits, and before the Amazon UI starts, the defaults are restored
   (`override_upd_mode` `0`, `skip_buffers_equal` `1`), so the original system
   never sees the changed values.
-- When you switch tabs, the tab-bar strip is refreshed once more to clear the
-  ghost of the old highlighted tab.
+- After you switch tabs, the tab-bar strip is flashed once to clear the ghost of
+  the old highlighted tab. The driver blocks for about 0.6 s during a flash, so
+  `home` waits until no key was pressed for half a second. After any flash it
+  keeps reading the keys while the panel settles (0.4 s).
 - Before a hand-off, `home` draws a short card ("Opening KOReader…" or
   "Starting the Amazon UI…") so the screen does not look frozen.
 
@@ -184,16 +194,35 @@ A one-step MRInstaller package that does all of this is planned.
 To restart the Kindle from SSH, use `shutdown -r now`. On this firmware
 `/sbin/reboot` does nothing.
 
-Tests run on the computer with `cargo test` in `revive/`. Screens can be
+To restart about 20 seconds faster, set `K3_WIFI_SSHD_ONLY="true"` in
+`/mnt/us/usbnet/etc/config` (with `K3_WIFI="true"`, once SSH over Wi-Fi works).
+Otherwise USBNetwork waits at every start for a USB network that is not there.
+SSH then works over Wi-Fi only.
+
+While Revive runs, the cable only charges the Kindle (and carries USBNetwork, if
+you use it). `revive-session` turns the USB drive off (`useUsbForNetwork` 1 in
+`com.lab126.volumd`): only the Amazon UI can hand the books to a computer, and
+as long as a computer holds the drive, the power daemon ignores the power button
+and the Kindle never sleeps. The drive is back when the Amazon UI starts.
+
+Tests run on the computer with `cargo test` in `revive/`, and
+`luajit koreader/tests/kindlecompanion_test.lua` for the KOReader plugin. Screens can be
 drawn to PNG with the preview tool, for example
 `cargo run -p revive-preview -- --screen calendar`.
 
+## Book covers
+
+The cover view shows an EPUB's own cover and the first page of a PDF. Revive has
+no PDF library, so it asks the installed KOReader to draw that page (0.5 to 1.6
+seconds on the Kindle, once per book, while no key is pressed). Covers are kept in
+`/mnt/us/revive/cache/covers`.
+
 ## If something goes wrong
 
-Revive does not manage sleep yet (that is Plan 3). **Do not leave it enabled
-and unattended for long.** There are four ways back to the Amazon UI:
+There are four ways back to the Amazon UI:
 
-1. **More tab, then hold Select.** Amazon UI until the next boot.
+1. **Settings → Advanced.** Hold Select on *Start the Amazon interface* (until the
+   next restart) or on *Disable Revive* (for good).
 2. **`tools/disable-revive.sh <ip>`** over SSH. Turns Revive off for good
    (until you enable it again).
 3. **Automatic:** if `home` crashes three times within two minutes, the
@@ -215,8 +244,11 @@ restart the Kindle (hold the power switch) while holding Back, or run
 | Today page, fonts, time zone, battery and Wi-Fi on the Kindle | Works |
 | Keys and tab switching on the Kindle | Works |
 | Boot straight into Revive after a restart | Works |
-| Read tab to KOReader, exit, back to Revive | Works |
-| More, hold Select: Amazon UI for this boot only; after a restart Revive is back | Works |
+| Opening a book in KOReader, closing it, back to the same place | Works |
+| Settings → Advanced: Amazon UI for this boot only; after a restart Revive is back | Works |
+| Sleep and wake with the power button, on the home screen and inside a book, with the USB cable connected | Works (short sleeps) |
+| Wi-Fi switched off in Settings stays off after sleep | Works |
+| Covers of EPUBs and PDFs, darker text in EPUBs and scanned PDFs | Works |
 | Crash fallback (a deliberately crashing `home`) | Works: Amazon UI starts, flag removed, e-ink defaults restored |
 | Dark greyscale text without flashing (mode 2) | Works |
 | Plan 2 on the Kindle: adding, editing and ticking events and tasks with the 5-way pad | **Not yet walked through on the device** (covered by tests on the computer) |
@@ -226,7 +258,7 @@ restart the Kindle (hold the power switch) while holding Back, or run
 
 - If the TODAY card becomes empty at midnight while it has the focus, the
   next Down or Select press is ignored. Press it again.
-- No sleep handling yet (Plan 3).
+- Titles in Arabic and other scripts the font lacks are shown by their file name.
 - A `home` that hangs without crashing is not detected.
 
 ## History of the work
@@ -235,8 +267,9 @@ restart the Kindle (hold the power switch) while holding Back, or run
 |---|---|---|
 | Plan 1: foundation | 10 Dec 2026 | Today page, tab bar, supervisor, boot into Revive, ways back, KOReader round trip, flash-free updates |
 | Plan 2: Calendar and Tasks | 13 Dec 2026 | `revive-cal` (dates, repeats, iCalendar, safe stores), keyboard, list and form widgets, Tasks, Calendar, TODAY card, e-ink mode fix |
-| Plan 3: power | next | Sleep and wake, sleep screen, weather, clock sync |
-| Plan 4: books and more | later | Books list in Read that opens KOReader on the chosen book, Settings, plugins in More, MRInstaller package |
+| Plan 3: settings, power, books | 22 Dec 2026 | Settings, weather, sleep and wake, Books with folders and covers, continue reading |
+| Review fixes | 22 Dec 2026 | Darker text in books, PDF covers, faster drawing and restart, keys that act when pressed and repeat, sleep with the USB cable connected |
+| Next | | Installer, own start-up picture, faster book opening, Wi-Fi network list |
 
 The design and the detailed plans are in [`superpowers/`](superpowers/).
 

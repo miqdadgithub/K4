@@ -8,6 +8,10 @@ from **KUAL → USBNetwork → \* Toggle USBNetwork \***.
 | **USBMS** (mass storage, the default) | A 1.4 GB drive named `Kindle` (USB id `1949:0004`) | Copying books, reading `/mnt/us` files, logs |
 | **USBNet** (USB networking) | A network card "RNDIS/Ethernet Gadget" (USB id `0525:a4a2`) | SSH into the Kindle's Linux system |
 
+While **Revive** runs, the cable is neither: it only charges, because a computer
+holding the USB drive would stop the Kindle from sleeping. Copy books over Wi-Fi,
+or start the Amazon UI first (Settings → Advanced).
+
 ```mermaid
 flowchart LR
     A["Kindle in USBMS<br/>(drive)"] -- "unplug → KUAL toggle → plug in" --> B["Kindle in USBNet<br/>(network card)"]

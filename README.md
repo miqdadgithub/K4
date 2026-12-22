@@ -1,174 +1,259 @@
-# Revive: a new system for the Kindle 4
+<p align="center">
+  <img src="docs/images/hero.png" alt="Three Kindle 4 readers running Revive: the cover view, the home page and the calendar" width="100%">
+</p>
 
-Amazon no longer supports the **Kindle 4 (non-touch, 2011/2012)**, but the
-device still has a sharp e-ink screen, weeks of battery life and a real Linux
-system inside. **Revive** gives it a new life: a new home screen and a set of
-simple apps that you use with the 5-way pad, so the Kindle becomes a calm
-little daily device instead of landfill.
+# Revive: a new home screen for the Kindle 4
 
-- **Today page**: a big clock, the date, a greeting with your name, the
-  weather, the book you are reading, and a TODAY card with today's events and
-  the tasks that are due (tick them off right there).
-- **Calendar**: month view and day agenda, with events that repeat daily,
-  weekly on chosen days, monthly or yearly, with an end date and "this event
-  only" changes.
-- **Tasks**: a to-do list with due dates; overdue tasks are marked.
-- **Books**: your folders and books as a list or as covers, with your reading
-  progress. A book opens straight in [KOReader](https://koreader.rocks), the
-  open-source reader; closing it brings you back to the same place.
-- **Settings**: name, location, Wi-Fi, text darkness, clock, restart, turn off.
-- **Weather**: free, no account; the location is guessed from your internet
-  connection or typed in Settings.
-- **Sleep screen**: the power switch shows a different wallpaper each day.
-- **On-screen keyboard** you drive with the 5-way pad.
-- **Standard files**: events and tasks are kept in ordinary iCalendar (`.ics`)
-  files, so you can copy them to and from a computer or phone.
-- **Calm e-ink**: greyscale updates without flashing on every key press.
+On 20 May 2026 Amazon [ended support](https://techcrunch.com/2026/04/08/amazon-to-end-support-for-older-kindle-devices-2012/)
+for every Kindle released in 2012 or earlier. A **Kindle 4** can no longer buy,
+borrow or download books, and after a factory reset it cannot be registered
+again. The hardware is still fine: a sharp e-ink screen, real buttons and a
+small Linux computer.
 
-| Today | Calendar | Tasks |
-|---|---|---|
-| ![Today page](docs/images/today.png) | ![Calendar](docs/images/calendar.png) | ![Tasks](docs/images/tasks.png) |
+Revive replaces the home screen of that Kindle with one made for reading and
+for planning your day. It is written from scratch in Rust, needs no account,
+and leaves Amazon's files as they are, so you can always go back.
 
-| Books | Covers | Settings |
-|---|---|---|
-| ![Books and folders](docs/images/books.png) | ![Cover view](docs/images/books-covers.png) | ![Settings](docs/images/settings.png) |
+**Looking for people to help.** Revive runs on one Kindle 4 today, and it needs
+testers, an easy installer and more apps. See [Take part](#take-part).
 
-| Editing an event | Keyboard | On a real Kindle 4 |
-|---|---|---|
-| ![Editing a repeating event](docs/images/event-edit.png) | ![On-screen keyboard](docs/images/keyboard.png) | ![Today page captured from a Kindle 4](docs/images/revive-v2-today-device.png) |
+## A look around
 
-All pictures but the last are drawn on a computer by Revive's own `preview`
-tool with sample data; the last one is captured from a Kindle 4's screen.
+| Home | Books | Calendar |
+|:---:|:---:|:---:|
+| <img src="docs/images/home.png" alt="Home: clock, weather, the current book, today's events and tasks" width="260"> | <img src="docs/images/covers.png" alt="Books shown as covers, with folders" width="260"> | <img src="docs/images/calendar.png" alt="Calendar: a month and the plan for one day" width="260"> |
+| The time, the weather, the book you are reading and what is planned today | Your folders and books, as covers or as a list | A month, and the plan for the chosen day |
 
-> **Notice.** Revive is an independent project. It is not affiliated with,
-> endorsed by or supported by Amazon. Kindle is a trademark of Amazon.com, Inc.
-> Revive does not include or modify any Amazon software; it runs alongside the
-> original system and you can always return to it. Use at your own risk.
+| Tasks | Repeating events | Writing |
+|:---:|:---:|:---:|
+| <img src="docs/images/tasks.png" alt="Tasks with due dates" width="260"> | <img src="docs/images/event.png" alt="Editing an event that repeats every Monday and Wednesday" width="260"> | <img src="docs/images/keyboard.png" alt="On-screen keyboard while editing a task" width="260"> |
+| Due dates, overdue marks and a list of what is done | Daily, weekly on chosen days, monthly or yearly | An on-screen keyboard for the five-way pad |
+
+| Book list | Settings | Asleep |
+|:---:|:---:|:---:|
+| <img src="docs/images/book-list.png" alt="Books shown as a list with reading progress" width="260"> | <img src="docs/images/settings.png" alt="Settings" width="260"> | <img src="docs/images/sleep.png" alt="Sleep screen with a wallpaper" width="260"> |
+| Reading progress next to each book | Name, place, Wi-Fi, clock, text darkness | A different wallpaper every day |
+
+Revive's own drawing code made these screens on a computer, with sample data and
+made-up book covers. The Kindle shows the same thing. The Kindle around the
+screens in the title picture is a drawing.
+
+## What it can do
+
+**Reading**
+
+- Opens EPUB, PDF and other books in [KOReader](https://koreader.rocks), the
+  open-source reader. Close the book and you are back where you were.
+- Shows real covers: the cover inside an EPUB, or the first page of a PDF.
+- Makes book text darker, including scanned PDFs, which look pale on this screen.
+
+**Planning**
+
+- Calendar and tasks live in two standard `.ics` files. You can copy them from
+  and to a computer or phone.
+- The home page shows what is due today, and you can tick tasks off there.
+- A repeating event can be changed or deleted for a single day.
+
+**Everyday use**
+
+- Fast for a 2011 device: the home page is ready in about 32 milliseconds, and
+  buttons react when you press them. The rest of the wait is the e-ink panel.
+- Dark text without a black flash on every key press.
+- Sleeps with the power switch and wakes where you left off.
+- Starts about 24 seconds after the system does, with the
+  [faster-restart setting](docs/revive.md#build-install-enable-disable).
+
+**Privacy**
+
+- No account and no tracking. Revive uses the internet only for the weather:
+  [Open-Meteo](https://open-meteo.com) for the forecast, and
+  [ip-api.com](https://ip-api.com) to guess your town. Type your town in
+  Settings and the second one is not used.
+
+## The buttons
+
+| Button | What it does |
+|---|---|
+| **Left / Right** | Change tab, or change a value |
+| **Up / Down** | Move through a list. Hold to keep moving |
+| **Select** (middle of the pad) | Open, tick or confirm |
+| **Back** | One step back |
+| **Menu** | New event, new task, or options for the books |
+| **Home** | Back to the home page |
+| **Power switch** | Sleep and wake |
+
+## What you need
+
+- A **Kindle 4 without touch** (2011 or 2012), firmware 4.1.x.
+- It must already be **jailbroken**, with **KUAL**, **MRInstaller** and
+  **USBNetwork**. This project does not explain or host a jailbreak. The
+  Kindle Developer's Corner on the
+  [MobileRead forums](https://www.mobileread.com/forums/) is the place for that.
+- **KOReader** on the Kindle, to read books.
+- A computer with [Rust](https://rustup.rs), the target
+  `armv7-unknown-linux-musleabihf`, and SSH access to the Kindle
+  ([how to connect](docs/connecting.md)).
+
+Other Kindle models are not supported: Revive is built for this screen size and
+these buttons.
+
+## Install
+
+Installing still takes some Linux knowledge. An installer that runs on the
+Kindle itself is the most wanted improvement.
+
+1. Set up [SSH over Wi-Fi](docs/connecting.md#ssh-over-wi-fi-recommended-for-development).
+   The scripts use the key `~/.ssh/kindle_k4_ed25519`.
+2. Build the programs and copy them to the Kindle:
+
+   ```bash
+   tools/deploy.sh <kindle-ip>
+   ```
+
+3. Put the two small start-up scripts from
+   [`rootfs/etc/init.d`](rootfs/etc/init.d) in place, once.
+   [These are the steps](docs/revive.md#build-install-enable-disable).
+4. Turn Revive on, then restart the Kindle:
+
+   ```bash
+   tools/enable-revive.sh <kindle-ip>
+   ```
+
+## Going back to Amazon's screen
+
+| How | What happens |
+|---|---|
+| **Settings → Advanced → Start the Amazon interface**, hold **Select** | Amazon's screen until the next restart |
+| **Settings → Advanced → Disable Revive**, hold **Select** | Amazon's screen from the next restart on |
+| `tools/disable-revive.sh <kindle-ip>` | The same, from a computer |
+| Nothing, it is automatic | If Revive crashes three times within two minutes, Amazon's screen starts |
+| Hold **Back** while the Kindle starts | Amazon's screen this once. **Not tested on a device yet** |
 
 ## How it works
 
-Revive does not replace or change Amazon's files. The Kindle's own start-up
-already has a switch that skips the Amazon home screen; Revive uses that switch
-and draws its own screen instead. Amazon's system services (power, Wi-Fi,
-battery) keep running underneath. Turn Revive off and the Kindle starts exactly
-as before.
+The Kindle's own start-up has a switch that skips Amazon's home screen. Revive
+uses that switch and draws its own screen instead. Amazon's services for power,
+Wi-Fi and battery keep running underneath.
 
 ```mermaid
 flowchart TB
     subgraph revive["Revive (this project)"]
-        HOME["home<br/>Today, Books, Calendar,<br/>Tasks, Settings"]
-        SES["revive-session<br/>boot check, supervisor, crash fallback"]
+        HOME["home<br/>Home, Books, Calendar,<br/>Tasks, Settings"]
+        SES["revive-session<br/>starts home, restarts it after a crash"]
     end
     subgraph community["Community software (installed separately)"]
         KO["KOReader"]
         USBN["USBNetwork (SSH)"]
-        KUAL["KUAL · MRInstaller"]
     end
     subgraph stock["Original Kindle system (unchanged)"]
-        FW["Amazon UI"]
+        FW["Amazon's home screen"]
         SVC["power, Wi-Fi and battery services"]
-        K["Linux kernel · e-ink driver"]
+        K["Linux and the e-ink driver"]
     end
     SES --> HOME
     SES -- "opens a book" --> KO
-    SES -- "return to Amazon UI" --> FW
+    SES -- "goes back" --> FW
     HOME -- "battery, Wi-Fi" --> SVC
     HOME -- "draws the screen" --> K
 ```
 
-## What you need
+The home screen is one program of 1.7 MB with no other libraries to install.
+[docs/revive.md](docs/revive.md) explains the start-up, the e-ink modes and the
+code.
 
-- A **Kindle 4 non-touch** on firmware 4.1.x.
-- The Kindle must already be **jailbroken**, with **KUAL**, **MRInstaller**
-  and **USBNetwork** (SSH) installed. This project does not describe or host
-  any jailbreak; the [MobileRead forums](https://www.mobileread.com/forums/)
-  (Kindle Developer's Corner) are the place to learn about that.
-- **KOReader** installed, if you want to read books.
-- For now: a computer with Rust (target `armv7-unknown-linux-musleabihf`) and
-  SSH access to the Kindle ([docs/connecting.md](docs/connecting.md)).
+## Questions
 
-## Install
+**Do I lose my books?** No. Revive reads the same `documents` folder and does not
+move or change your books. It does not open books with Amazon's copy protection.
 
-Today Revive is installed from a computer over SSH. A one-step MRInstaller
-package is planned.
+**How do I add books?** Copy them over Wi-Fi with `scp` to
+`/mnt/us/documents/`. The USB cable only charges while Revive runs; to use the
+Kindle as a USB drive, start Amazon's screen first.
 
+**Can it break my Kindle?** Revive changes none of Amazon's files, and it adds
+two start-up scripts of its own. It has run on one Kindle 4 so far, so use it at
+your own risk and keep a copy of what matters to you.
+
+**Does it show Arabic?** Arabic books open fine in KOReader. Revive's own screens
+cannot draw Arabic letters yet and show the file name instead. Help is welcome.
+
+## Take part
+
+You do not need a Kindle to help. The screens can be drawn on a computer:
+
+```bash
+cd revive
+cargo test --workspace
+cargo run -p revive-preview -- --screen today --out today.png
 ```
-tools/deploy.sh <kindle-ip>          # build and copy the programs to /mnt/us/revive/bin
-tools/enable-revive.sh <kindle-ip>   # turn Revive on (takes effect on the next boot)
-```
 
-The two small start-up scripts in [`rootfs/etc/init.d`](rootfs/etc/init.d)
-must also be in place on the Kindle; see [docs/revive.md](docs/revive.md#build-install-enable-disable).
-Then restart the Kindle (`shutdown -r now` over SSH).
+What would help most:
 
-To use your own calendar, copy `.ics` files to
-`/mnt/us/revive/data/calendar.ics` and `/mnt/us/revive/data/tasks.ics`, over
-SSH or by connecting the Kindle as a USB drive while the Amazon UI is running
-(the files are in `revive/data/` on the drive).
-
-## Going back to the Amazon UI
-
-You can always go back:
-
-| How | Effect |
+| Job | Kindle needed? |
 |---|---|
-| **Settings → Advanced → Start the Amazon interface**, hold **Select** | Amazon UI for this boot only |
-| **Settings → Advanced → Disable Revive**, hold **Select** | Revive off from the next restart |
-| `tools/disable-revive.sh <kindle-ip>` over SSH | Revive off for good (until you enable it again) |
-| Automatic | If Revive crashes three times within two minutes, the Amazon UI starts by itself |
-| **Hold Back** while the Kindle starts | Amazon UI for this boot. **Not yet tested on a device** |
+| Try Revive on your Kindle 4 and report what happens | Yes |
+| An installer that runs from the Kindle, without a computer and Rust | Yes |
+| Arabic and other scripts on Revive's own screens | No |
+| Choosing between Wi-Fi networks in Settings | Yes |
+| Small apps: a dictionary, notes, a chess board, or your own idea | No |
+| Measuring how long the battery lasts asleep | Yes |
 
-## Status and roadmap
+Found a bug or have an idea? [Open an issue](https://github.com/miqdadgithub/K4/issues).
+Want to write code? [CONTRIBUTING.md](CONTRIBUTING.md) has the steps and the few
+rules.
 
-| | |
+## Status
+
+Home, Books, Calendar, Tasks, Settings, weather, sleep and the ways back work,
+with 433 automated tests. [docs/status.md](docs/status.md) lists what was
+checked on a real Kindle, what was not, and the known problems.
+
+| Date | Done |
 |---|---|
-| ✅ Done | Plan 1, foundation: Today page, tab bar, safe boot into Revive, the ways back, KOReader round trip, flash-free e-ink updates |
-| ✅ Done | Plan 2 (13 Dec 2026): Calendar with repeating events, Tasks, on-screen keyboard, TODAY card, `.ics` files |
-| ✅ Done | Plan 3 (22 Dec 2026): Settings, weather, Books with folders and covers, continue reading, darker and faster text, sleep and wake |
-| 🔜 Next | Darker text inside books, faster everywhere, an installer for other Kindle 4 owners |
-
-Details: [docs/status.md](docs/status.md).
+| 10 Dec 2026 | Home page, start-up into Revive, ways back, KOReader |
+| 13 Dec 2026 | Calendar, tasks, keyboard, `.ics` files |
+| 22 Dec 2026 | Settings, weather, folders and covers, sleep, PDF covers, darker books, faster drawing and restart |
+| **Next** | Installer, own start-up picture, faster book opening, Wi-Fi network list |
 
 ## Documentation
 
-| Page | What's in it |
-|------|--------------|
-| [Revive](docs/revive.md) | What it does, how it is built, install, escape routes, e-ink notes, tests |
-| [Status](docs/status.md) | What works, what is not tested yet, known issues |
-| [Architecture](docs/architecture.md) | The Kindle 4 hardware, the layers, the boot sequence |
-| [Connecting](docs/connecting.md) | USB drive vs USB network, SSH over Wi-Fi |
-| [Kindle Companion](docs/kindle-companion.md) | A KOReader plugin: notebook, book picker, sleep screens |
-| [Power experiments](docs/power-experiments.md) | Suspend, resume and timer-wake measurements |
+| Page | What is in it |
+|---|---|
+| [Revive](docs/revive.md) | How it is built, installed and started, e-ink notes, tests |
+| [Status](docs/status.md) | What works, what is not tested, known problems |
+| [Connecting](docs/connecting.md) | SSH over Wi-Fi, USB modes |
+| [Architecture](docs/architecture.md) | The Kindle 4 hardware and its start-up |
+| [Kindle Companion](docs/kindle-companion.md) | The KOReader plugin: notebook, book picker, darker text |
+| [Power experiments](docs/power-experiments.md) | Sleep and wake measurements |
 | [Reverse engineering](docs/reverse-engineering.md) | How the lost first version of Revive was studied |
-| [Design and plans](docs/superpowers/) | The design document and the implementation plans |
-
-## Repository layout
+| [Design and plans](docs/superpowers/) | The design document and the work plans |
 
 ```
-revive/                       Revive source (Rust workspace)
-rootfs/etc/init.d/            the two Revive start-up scripts
-tools/                        deploy, enable and disable scripts, other helpers
-koreader/plugins/
-  kindlecompanion.koplugin/   Kindle Companion source (Lua)
-companion/                    wallpaper manifest + credits (images not included)
-docs/                         documentation, screenshots, design and plans
+revive/              the programs and libraries (Rust)
+rootfs/etc/init.d/   the two start-up scripts
+tools/               scripts to install, enable and disable
+koreader/            the KOReader plugin (Lua) and its test
+companion/           list and credits of wallpapers (pictures not included)
+docs/                documentation and pictures
 ```
 
-## Licence
+## Licence and credit
 
-© 2026 **Almiqdad H. G. A Yahya**, under the [MIT License](LICENSE). Use it,
-change it and share it freely, as long as you **keep the copyright line and the
-licence text**, so the credit stays with it.
+© 2026 **Almiqdad H. G. A Yahya**, [MIT License](LICENSE). Use it, change it and
+share it, as long as you **keep the copyright line and the licence text**. That is
+how the credit stays with the work.
 
-Fonts and other parts by other people keep their own licences; see Credits.
+Revive builds on the work of others:
 
-## Credits
-
-- **Noto Sans** font, © The Noto Project Authors, under the SIL Open Font
-  License 1.1 (`revive/crates/ink-ui/fonts/OFL.txt`).
-- **[KOReader](https://koreader.rocks)**, the reader Revive opens.
-- **fontdue**, the Rust font rasteriser Revive uses.
-- The **MobileRead community** (NiLuJe, twobob and many others), whose KUAL,
-  MRInstaller and USBNetwork make projects like this possible.
-- Wallpaper credits for Kindle Companion are in
+- [KOReader](https://koreader.rocks), which opens the books and draws PDF covers.
+- The [MobileRead](https://www.mobileread.com/forums/) community, among them
+  NiLuJe and twobob, for KUAL, MRInstaller and USBNetwork.
+- The **Noto Sans** font, © The Noto Project Authors, SIL Open Font License 1.1
+  ([licence](revive/crates/ink-ui/fonts/OFL.txt)).
+- **fontdue**, the Rust library that draws the letters.
+- Wallpaper artists, listed in
   [`companion/SOURCES-AND-CREDITS.txt`](companion/SOURCES-AND-CREDITS.txt).
+
+Revive is an independent project. It is not affiliated with, endorsed by or
+supported by Amazon. Kindle is a trademark of Amazon.com, Inc. This repository
+contains no Amazon software.

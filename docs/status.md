@@ -1,6 +1,7 @@
 # Status: what works, what is not tested yet, what is next
 
-Last updated: **22 Dec 2026**, after Plan 3 (Settings, sleep, weather, books).
+Last updated: **22 Dec 2026**, after Plan 3 (Settings, sleep, weather, books) and the
+fixes from the review that followed it.
 
 ## Works ✅
 
@@ -10,9 +11,12 @@ Last updated: **22 Dec 2026**, after Plan 3 (Settings, sleep, weather, books).
 | Ways back to the Amazon UI | Settings → Advanced (this boot, or for good), `tools/disable-revive.sh` (permanent), automatic fallback after repeated crashes. Verified on a Kindle 4 |
 | Today page | Clock, date, greeting, Wi-Fi, battery, TODAY card with today's events and due tasks |
 | Books → KOReader → back to the same place | List and cover view, folders, progress. Verified on a Kindle 4 |
+| Covers | An EPUB's own cover, or a PDF's first page drawn by KOReader ([details](revive.md#book-covers)). Verified on a Kindle 4 |
+| Darker text in books | EPUBs and scanned PDFs, also for books opened before; a value you choose yourself stays. Verified on a Kindle 4 |
+| Speed | Home page drawn in 32 ms (was 63), Books in 10 ms (was 24). Restart to the home page 23.5 s (was 42) with the [faster-restart setting](revive.md#build-install-enable-disable) |
 | Settings | Name, location, Wi-Fi, text darkness, clock, restart, turn off. Verified on a Kindle 4 |
 | Weather | Open-Meteo, location guessed from the internet connection. Verified on a Kindle 4 |
-| Sleep and wake | The power switch shows a wallpaper; Revive redraws on wake. Verified on a Kindle 4 |
+| Sleep and wake | The power switch shows a wallpaper; Revive redraws on wake, also with the USB cable connected and inside a book. Verified on a Kindle 4 with short sleeps |
 | Calendar | Month view, day agenda, repeating events (daily, weekly on chosen days, monthly, yearly, end date, "this event only") |
 | Tasks | Due dates, overdue marking, tick off, edit, delete |
 | On-screen keyboard | Driven with the 5-way pad |
@@ -27,6 +31,8 @@ Last updated: **22 Dec 2026**, after Plan 3 (Settings, sleep, weather, books).
 | Part | Notes |
 |------|-------|
 | Plan 2 walk-through on the Kindle | Adding, editing and ticking events and tasks with the 5-way pad. Covered by tests on the computer; the full walk-through on a device is still to do |
+| Long sleep | Sleeping for hours and the battery use while asleep are not measured |
+| USB drive after returning to the Amazon UI | Revive switches the USB drive off while it runs and on again when it hands over. The switch was tested, the full return was not |
 | Hold Back at boot | Should give the Amazon UI for that boot. Logic covered by tests only |
 | RTC self-wake | Resume after a timer works through `powerd`, but a timer wake alone (no USB attached) has not been proven, and the drain while asleep is not measured ([doc](power-experiments.md)) |
 
@@ -34,13 +40,13 @@ Last updated: **22 Dec 2026**, after Plan 3 (Settings, sleep, weather, books).
 
 | # | Issue | Priority |
 |---|-------|----------|
-| 0 | Text inside books (KOReader) is lighter than Revive's own text | Being worked on |
 | 1 | If the TODAY card becomes empty at midnight while it has the focus, the next Down or Select press is ignored | Low. Press again |
 | 2 | A Revive program that hangs (without crashing) is not detected, so the Amazon UI is not started | Low. Restart while holding Back, or disable over SSH |
 | 3 | USB-cable networking carries no traffic (`usb0` is up but no packets cross the cable) | Low. SSH over Wi-Fi replaces it ([doc](connecting.md#known-problem-usb-cable-networking)) |
 | 4 | USB enumeration sometimes fails right after switching USB modes (`error -71`) | Low. Replug after about 10 s |
 | 5 | The KUAL USBNetwork menu hides most options on the Kindle 4 (its menu conditions fail on firmware 4) | Edit `usbnet/etc/config` directly |
-| 6 | The stock firmware turns Wi-Fi off when the Kindle sleeps, so SSH sessions drop | Wake the Kindle, or keep it awake while you work |
+| 6 | Revive's own screens cannot draw Arabic; such titles are shown by their file name | Help wanted |
+| 7 | The stock firmware turns Wi-Fi off when the Kindle sleeps, so SSH sessions drop | Wake the Kindle, or keep it awake while you work |
 
 ## Roadmap
 
@@ -48,5 +54,6 @@ Last updated: **22 Dec 2026**, after Plan 3 (Settings, sleep, weather, books).
 flowchart LR
     P1["Plan 1 ✅<br/>foundation, boot,<br/>ways back"] --> P2["Plan 2 ✅<br/>Calendar, Tasks,<br/>keyboard, .ics"]
     P2 --> P3["Plan 3 ✅<br/>Settings, sleep,<br/>weather, books"]
-    P3 --> P4["Next<br/>darker book text,<br/>speed, installer"]
+    P3 --> FIX["Review fixes ✅<br/>darker books, PDF covers,<br/>speed, keys"]
+    FIX --> P4["Next<br/>installer, start-up picture,<br/>Wi-Fi network list"]
 ```
