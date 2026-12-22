@@ -108,9 +108,9 @@ darker. The code is in [`apps/home/src/blueprint`](../revive/apps/home/src/bluep
 
 **Settings → Apps → Chess**, or the line on the home page while a game is waiting.
 
-| Playing | Starting |
-|---|---|
-| ![The board with a bishop picked up](images/chess.png) | ![The page with New game](images/chess-new.png) |
+| Playing | A puzzle | Starting |
+|---|---|---|
+| ![The board with a bishop picked up](images/chess.png) | ![A puzzle: Black to move](images/chess-puzzle.png) | ![The page with New game](images/chess-new.png) |
 
 | Button | What it does |
 |---|---|
@@ -118,7 +118,7 @@ darker. The code is in [`apps/home/src/blueprint`](../revive/apps/home/src/bluep
 | Page buttons | Through all of them, one by one |
 | Select | Pick up, put down |
 | Back | Put the piece back, or leave. The game is saved |
-| Menu | Hint, take back, turn the board, resign, new game |
+| Menu | Hint, take back, turn the board, resign, new game, puzzles |
 
 Dots mark where the piece can go, filled corners what it can take, and brackets the last move.
 
@@ -132,6 +132,25 @@ Dots mark where the piece can go, filled corners what it can take, and brackets 
 All levels also follow every exchange of pieces to its end. In 440 test games on a computer
 each level got 95 % of the points or more against the one below it. How strong they are
 against people is not measured.
+
+**Puzzles** are the last row of the page with New game, and in the menu during a game, which
+waits meanwhile. Left and Right choose the level. The other side has just moved; you find the
+best move, and the other side answers until the puzzle is solved. A wrong move goes back and
+costs nothing. The menu has a hint, which picks up the right piece, and the whole answer.
+Select goes on to the next one. A puzzle you leave in the middle comes again.
+
+| Level | Rating on Lichess |
+|---|---|
+| Beginner | 614 to 1099 |
+| Easy | 1100 to 1499 |
+| Medium | 1500 to 1899 |
+| Hard | 1900 to 2399 |
+
+There are 750 for each level, from easy to hard, in
+[`puzzles.txt`](../revive/crates/revive-chess/puzzles.txt), which is inside the program. They
+come from the [free list of Lichess](https://database.lichess.org/#puzzles) (CC0).
+[`pick-puzzles.py`](../revive/tools/pick-puzzles.py) chose the best liked ones that at least
+1,000 people have tried. How many you have done is in `revive/data/chess-puzzles.txt`.
 
 The game is `revive/data/chess.pgn`. A finished game stays there until the next one starts.
 The Kindle thinks only on its turn; nothing runs when chess is closed. The code is in
@@ -423,6 +442,7 @@ If `home` hangs, it ends itself after 90 seconds and starts again.
 | Hold Back at boot gives the Amazon UI | **Not tested on a device** |
 | Blueprints, languages, fonts: speed and memory | Measured on a Kindle 4 (22 Dec 2026): a small blueprint opens in 0.03 to 0.07 s, 100 KB in 0.12 s, 1 MB in 0.9 s; a page turn takes 0.01 to 0.05 s. The first screen takes 0.05 s, in Japanese 0.1 s, in Chinese 0.16 s |
 | Chess: a game, sleep and restart during it, speed and memory | Works (22 Dec 2026): opens in 0.12 s; a cursor move takes 0.02 s of work; the three easier levels answer in under 0.3 s, Hard in 4 s; Home uses 4.4 MB at most while Hard thinks |
+| Chess puzzles: opening one during a game, hint, answer, the next one, back to the game | Works (22 Dec 2026): a puzzle opens with 0.06 s of work, the next one with 0.07 s; Home uses 2.6 MB at most; the game that waits is unchanged |
 | The KUAL menu entries, calendar files, time zones | **Not tested on a device yet** (covered by tests on the computer) |
 
 ## Known issues
@@ -443,7 +463,7 @@ If `home` hangs, it ends itself after 90 seconds and starts again.
 | Review fixes | 22 Dec 2026 | Darker text in books, PDF covers, faster drawing and restart, keys that act when pressed and repeat, sleep with the USB cable connected |
 | Second review round | 22 Dec 2026 | Installer, boot picture, Remote access, one button rule, Arabic, calendar files, time zones, restart after a hang |
 | Blueprints, languages, fonts | 22 Dec 2026 | Markdown with HTML and CSS as drawings, eight languages, four fonts, own text drawing (`ttf-parser`, `ab_glyph_rasterizer`) |
-| Chess | 22 Dec 2026 | `revive-chess` (game, PGN file, four levels), board in the style of the blueprints |
+| Chess | 22 Dec 2026 | `revive-chess` (game, PGN file, four levels, 3,000 puzzles), board in the style of the blueprints |
 | Next | | [Roadmap](roadmap.md) |
 
 The design and the detailed plans are in [`superpowers/`](superpowers/).

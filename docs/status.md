@@ -18,7 +18,7 @@ fixes from the review that followed it.
 | Settings | Name, location, Wi-Fi with a list of networks, text darkness, clock, restart, turn off. Verified on a Kindle 4 |
 | Weather | Open-Meteo, location guessed from the internet connection. Verified on a Kindle 4 |
 | Blueprints | Markdown with HTML and CSS on full-screen sheets ([doc](revive.md#blueprints)). Tests and drawn screens on the computer |
-| Chess | Against the Kindle on four levels, or with a friend ([doc](revive.md#chess)). Played, slept and restarted on a Kindle 4 |
+| Chess | Against the Kindle on four levels, or with a friend, and 3,000 puzzles ([doc](revive.md#chess)). Played, slept and restarted on a Kindle 4 |
 | Languages and fonts | Eight languages, four fonts ([doc](revive.md#languages-and-fonts)). Tests and drawn screens on the computer |
 | Sleep and wake | The power switch shows a wallpaper; Revive redraws on wake, also with the USB cable connected and inside a book. Verified on a Kindle 4 with short sleeps |
 | Calendar | Month view, day agenda, repeating events (daily, weekly on chosen days, monthly, yearly, end date, "this event only") |
@@ -69,6 +69,6 @@ flowchart LR
     P3 --> FIX["Review fixes ✅<br/>darker books, PDF covers,<br/>speed, keys"]
     FIX --> P4["Second round ✅<br/>installer, start-up picture,<br/>calendars, Arabic,<br/>fast books, Wi-Fi list"]
     P4 --> P5["Third round ✅<br/>blueprints, languages,<br/>fonts"]
-    P5 --> P6["Chess ✅"]
-    P6 --> P7["Next<br/>puzzles, other apps,<br/>calendars"]
+    P5 --> P6["Chess ✅<br/>with puzzles"]
+    P6 --> P7["Next<br/>other apps,<br/>calendars"]
 ```

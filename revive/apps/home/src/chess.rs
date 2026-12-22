@@ -4,10 +4,12 @@
 //! squares it can go to; the page buttons go through all of them. Select picks up and puts
 //! down, Back puts the piece back or leaves, Menu has the rest. The Kindle thinks in a thread
 //! of its own, so the keys keep working. The game is saved after every move.
+//!
+//! Puzzles use the same board and keys. The game waits meanwhile.
 use ink_ui::{fill, lang::turned, tr, Canvas, Fonts, ListRow, ListView, TextStyle, Weight, ROW_H};
 use k4_platform::{GrayFrame, Key, Rect};
 use revive_cal::save_file;
-use revive_chess::{think, Color, End, Game, Level, Limits, Move, Piece, Square};
+use revive_chess::{puzzle, think, Color, End, Game, Level, Limits, Move, Piece, Progress, Puzzle, Square};
 use revive_core::{AppAction, Settings};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,6 +37,7 @@ enum Start {
     Side,
     Against,
     Level,
+    Puzzles,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +47,8 @@ enum Act {
     Turn,
     Resign,
     New,
+    Puzzles,
+    Answer,
 }
 
 enum Over {
@@ -67,9 +72,21 @@ impl Drop for Thinking {
     }
 }
 
+/// The puzzle on the board.
+struct Riddle {
+    puzzle: Puzzle,
+    /// Whether the last move was right.
+    right: Option<bool>,
+    /// The owner looked at the answer.
+    told: bool,
+}
+
 pub struct Chess {
     file: PathBuf,
     game: Game,
+    /// Shown instead of the game and the page with New game.
+    riddle: Option<Riddle>,
+    progress: Progress,
     /// The page with New game, while it is shown instead of the board.
     start: Option<ListView>,
     /// New game was chosen once while another one is running.
@@ -96,6 +113,17 @@ fn load(file: &Path) -> Game {
 /// A game waits in `file`.
 pub fn waits(file: &Path) -> bool {
     load(file).running()
+}
+
+/// Where the number of solved puzzles is kept, beside the game.
+fn progress_file(file: &Path) -> PathBuf {
+    file.with_file_name("chess-puzzles.txt")
+}
+
+/// The next or the previous level, around the ends.
+fn change_level(l: &mut Level, up: bool) {
+    let n = Level::ALL.len();
+    *l = Level::ALL[(*l as usize + if up { 1 } else { n - 1 }) % n];
 }
 
 fn level_name(l: Level) -> &'static str {
@@ -140,8 +168,11 @@ impl Chess {
     /// The board if a game is running, else the page to start one.
     pub fn open(file: PathBuf, settings: &Settings) -> Chess {
         let game = load(&file);
+        let progress = std::fs::read_to_string(progress_file(&file)).map(|t| Progress::from_text(&t)).unwrap_or_default();
         let mut chess = Chess {
             file,
+            riddle: None,
+            progress,
             start: (!game.running()).then(ListView::default),
             sure: false,
             next: (game.you.unwrap_or(Color::White), game.you.is_some(), game.level),
@@ -163,18 +194,30 @@ impl Chess {
         &self.game
     }
 
+    pub fn puzzle(&self) -> Option<&Puzzle> {
+        self.riddle.as_ref().map(|r| &r.puzzle)
+    }
+
+    /// The game that is on the board.
+    fn shown(&self) -> &Game {
+        self.puzzle().map_or(&self.game, |p| &p.game)
+    }
+
     /// The square under the cursor, and the piece picked up.
     pub fn cursor(&self) -> (Square, Option<Square>) {
         (self.cursor, self.picked)
     }
 
     fn owners_turn(&self) -> bool {
+        if let Some(p) = self.puzzle() {
+            return !p.done();
+        }
         self.game.end().is_none() && self.game.you.is_none_or(|c| c == self.game.board().side_to_move())
     }
 
     /// Black below: the owner's side, unless the board was turned.
     fn flipped(&self) -> bool {
-        (self.game.you == Some(Color::Black)) != self.turned
+        (self.shown().you == Some(Color::Black)) != self.turned
     }
 
     /// The squares the cursor can stand on.
@@ -182,12 +225,12 @@ impl Chess {
         match self.picked {
             _ if !self.owners_turn() => Vec::new(),
             Some(from) => {
-                let mut to: Vec<Square> = self.game.moves_from(from).into_iter().map(|m| m.0).collect();
+                let mut to: Vec<Square> = self.shown().moves_from(from).into_iter().map(|m| m.0).collect();
                 to.sort();
                 to.dedup();
                 to
             }
-            None => self.game.movable(),
+            None => self.shown().movable(),
         }
     }
 
@@ -214,7 +257,7 @@ impl Chess {
         self.picked = None;
         self.thinking = None;
         self.settle();
-        if self.start.is_none() && self.game.end().is_none() && !self.owners_turn() {
+        if self.start.is_none() && self.riddle.is_none() && self.game.end().is_none() && !self.owners_turn() {
             self.look(self.game.level.limits(), false);
         }
     }
@@ -229,12 +272,57 @@ impl Chess {
     }
 
     fn save(&mut self) {
-        if let Err(e) = save_file(&self.file, &self.game.to_text()) {
+        self.check(save_file(&self.file, &self.game.to_text()));
+    }
+
+    fn save_progress(&mut self) {
+        self.check(save_file(&progress_file(&self.file), &self.progress.to_text()));
+    }
+
+    fn check(&mut self, saved: std::io::Result<()>) {
+        if let Err(e) = saved {
             self.message = Some(fill("Could not save: {1}", &[&e]));
         }
     }
 
+    /// The first puzzle of the level that is not done.
+    fn open_puzzle(&mut self) -> AppAction {
+        let puzzle = Puzzle::open(self.progress.level, self.progress.done());
+        self.riddle = puzzle.map(|puzzle| Riddle { puzzle, right: None, told: false });
+        self.turned = false;
+        self.go_on();
+        AppAction::Redraw
+    }
+
+    fn close_puzzle(&mut self) -> AppAction {
+        self.riddle = None;
+        self.turned = false;
+        self.go_on();
+        AppAction::Redraw
+    }
+
+    fn try_move(&mut self, m: Move) {
+        let Some(r) = &mut self.riddle else { return };
+        let right = r.puzzle.play(m);
+        r.right = Some(right);
+        self.after_try();
+        if !right {
+            self.cursor = m.from;
+        }
+    }
+
+    fn after_try(&mut self) {
+        if self.puzzle().is_some_and(Puzzle::done) {
+            self.progress.count();
+            self.save_progress();
+        }
+        self.go_on();
+    }
+
     fn play(&mut self, m: Move) {
+        if self.riddle.is_some() {
+            return self.try_move(m);
+        }
         if self.game.play(m) {
             self.save();
         }
@@ -274,7 +362,8 @@ impl Chess {
         if self.thinking.as_ref().is_some_and(|t| t.hint) {
             self.thinking = None;
         }
-        let done = match (self.over.take(), self.start) {
+        let start = self.start.filter(|_| self.riddle.is_none());
+        let done = match (self.over.take(), start) {
             _ if key == Key::Home => return None,
             (Some(Over::Menu { menu, sure }), _) => self.menu_key(menu, sure, key),
             (Some(Over::Become { moves, at }), _) => self.become_key(moves, at, key),
@@ -285,6 +374,7 @@ impl Chess {
                     self.cursor = self.picked.take().unwrap_or(self.cursor);
                     AppAction::RedrawQuiet
                 }
+                Key::Back if self.riddle.is_some() => self.close_puzzle(),
                 Key::Back => return None,
                 Key::Menu => {
                     self.over = Some(Over::Menu { menu: Menu::default(), sure: false });
@@ -332,7 +422,10 @@ impl Chess {
     }
 
     fn select(&mut self) -> AppAction {
-        if self.game.end().is_some() {
+        if self.puzzle().is_some_and(Puzzle::done) {
+            return self.open_puzzle();
+        }
+        if self.shown().end().is_some() {
             return self.open_start();
         }
         if !self.choices().contains(&self.cursor) {
@@ -343,7 +436,7 @@ impl Chess {
             self.settle();
             return AppAction::RedrawQuiet;
         };
-        let moves: Vec<Move> = self.game.moves_from(from).into_iter().filter(|m| m.0 == self.cursor).map(|m| m.1).collect();
+        let moves: Vec<Move> = self.shown().moves_from(from).into_iter().filter(|m| m.0 == self.cursor).map(|m| m.1).collect();
         match moves[..] {
             [m] => self.play(m),
             _ => self.over = Some(Over::Become { moves, at: 0 }),
@@ -370,6 +463,11 @@ impl Chess {
     }
 
     fn acts(&self) -> Vec<Act> {
+        match self.puzzle() {
+            Some(p) if p.done() => return vec![Act::Turn],
+            Some(_) => return vec![Act::Hint, Act::Answer, Act::Turn],
+            None => {}
+        }
         let mut out = vec![Act::TakeBack, Act::Turn];
         if self.game.end().is_none() {
             out.push(Act::Resign);
@@ -377,7 +475,7 @@ impl Chess {
         if self.owners_turn() {
             out.insert(0, Act::Hint);
         }
-        out.push(Act::New);
+        out.extend([Act::New, Act::Puzzles]);
         out
     }
 
@@ -393,7 +491,22 @@ impl Chess {
             }
         };
         match act {
-            Act::Hint => self.look(HINT, true),
+            Act::Hint => match self.puzzle().and_then(Puzzle::wanted) {
+                Some(m) => {
+                    self.cursor = m.from;
+                    self.picked = Some(m.from);
+                    self.settle();
+                }
+                None => self.look(HINT, true),
+            },
+            Act::Answer => {
+                if let Some(r) = &mut self.riddle {
+                    r.puzzle.show();
+                    r.told = true;
+                }
+                self.after_try();
+            }
+            Act::Puzzles => return self.open_puzzle(),
             Act::TakeBack => {
                 self.thinking = None;
                 if self.game.take_back() {
@@ -429,6 +542,7 @@ impl Chess {
         if self.next.1 {
             rows.extend([Start::Side, Start::Level]);
         }
+        rows.push(Start::Puzzles);
         rows
     }
 
@@ -458,6 +572,10 @@ impl Chess {
                 self.save();
                 self.show_board()
             }
+            Key::Select if row == Start::Puzzles => {
+                self.save_progress();
+                self.open_puzzle()
+            }
             Key::Select | Key::Right | Key::Left => self.change(row, key != Key::Left),
             _ => AppAction::None,
         };
@@ -469,10 +587,8 @@ impl Chess {
         match row {
             Start::Side => *side = !*side,
             Start::Against => *kindle = !*kindle,
-            Start::Level => {
-                let (n, at) = (Level::ALL.len(), Level::ALL.iter().position(|l| l == level).unwrap_or(0));
-                *level = Level::ALL[(at + if up { 1 } else { n - 1 }) % n];
-            }
+            Start::Level => change_level(level, up),
+            Start::Puzzles => change_level(&mut self.progress.level, up),
             Start::Continue | Start::New => return AppAction::None,
         }
         AppAction::Redraw
@@ -486,9 +602,13 @@ impl Chess {
 
     /// The line over the board.
     pub fn status(&self) -> String {
-        let turn = self.game.board().side_to_move();
-        if let Some(end) = self.game.end() {
-            let who = match (end.winner(), self.game.you) {
+        let game = self.shown();
+        let turn = game.board().side_to_move();
+        if let Some(r) = self.riddle.as_ref().filter(|r| r.puzzle.done()) {
+            return format!("{} · {}", tr(if r.told { "The answer" } else { "Solved" }), tr("Select: next puzzle"));
+        }
+        if let Some(end) = game.end() {
+            let who = match (end.winner(), game.you) {
                 (None, _) => "Draw",
                 (Some(c), Some(you)) if c == you => "You win",
                 (Some(_), Some(_)) => "The Kindle wins",
@@ -505,23 +625,28 @@ impl Chess {
             };
             return format!("{} · {}", tr(who), tr(why));
         }
-        if let Some(piece) = self.picked.and_then(|s| self.game.board().piece_on(s)) {
+        if let Some(piece) = self.picked.and_then(|s| game.board().piece_on(s)) {
             return format!("{} {}", glyph(piece, turn), tr("Where to?"));
         }
-        let text = match self.game.you {
+        match self.riddle.as_ref().and_then(|r| r.right) {
+            Some(true) => return tr("Right. Go on").into(),
+            Some(false) => return tr("Not the best move. Try again").into(),
+            None => {}
+        }
+        let text = match game.you.filter(|_| self.riddle.is_none()) {
             _ if self.busy() => return tr("Thinking…").into(),
             Some(_) => tr("Your move"),
             None if turn == Color::White => tr("White to move"),
             None => tr("Black to move"),
         };
-        if self.game.board().checkers().is_empty() { text.into() } else { format!("{text} · {}", tr("Check")) }
+        if game.board().checkers().is_empty() { text.into() } else { format!("{text} · {}", tr("Check")) }
     }
 
     pub fn render(&mut self, c: &mut Canvas, f: &Fonts) {
         let mirrored = std::mem::replace(&mut c.mirrored, false);
         match self.start {
-            Some(list) => self.draw_start(c, f, list, mirrored),
-            None => {
+            Some(list) if self.riddle.is_none() => self.draw_start(c, f, list, mirrored),
+            _ => {
                 if self.tiles.is_empty() {
                     self.tiles = draw_tiles(f, self.dark);
                 }
@@ -537,6 +662,8 @@ impl Chess {
                     Act::Turn => action("Turn the board"),
                     Act::Resign => action(if *sure { "Resign? Select again to confirm" } else { "Resign" }),
                     Act::New => action("New game"),
+                    Act::Puzzles => action("Puzzles"),
+                    Act::Answer => action("Show the answer"),
                 };
                 let rows: Vec<ListRow> = self.acts().into_iter().map(row).collect();
                 menu.draw(c, f, Rect { h: INNER.y + INNER.h, ..SCREEN }, &rows, self.dark);
@@ -573,19 +700,31 @@ impl Chess {
             Start::Against => ListRow { detail: choice(if kindle { "Kindle" } else { tr("A friend") }), ..action("Against") },
             Start::Side => ListRow { detail: choice(color_name(side)), ..action("Play as") },
             Start::Level => ListRow { detail: choice(level_name(level)), ..action("Level") },
+            Start::Puzzles => {
+                let Progress { level, .. } = self.progress;
+                ListRow { detail: choice(&format!("{} · {}/{}", level_name(level), self.progress.done(), puzzle::EACH)), ..action("Puzzles") }
+            }
         };
-        let rows: Vec<ListRow> = self.start_rows().into_iter().map(row).collect();
+        let kinds = self.start_rows();
+        let on_puzzles = kinds.get(list.selected) == Some(&Start::Puzzles);
+        let rows: Vec<ListRow> = kinds.into_iter().map(row).collect();
         let at = Rect { h: ROW_H * rows.len() as i32, ..at };
         list.draw(c, f, at, &rows, true, self.dark);
-        if kindle {
-            let note = tr(match level {
+        let note = if on_puzzles {
+            let (low, high) = puzzle::range(self.progress.level);
+            fill("Lichess rating {1} to {2}", &[&low, &high])
+        } else if kindle {
+            tr(match level {
                 Level::Beginner => "Makes many mistakes",
                 Level::Easy => "Makes some mistakes",
                 Level::Medium => "Looks ahead and makes few mistakes",
                 Level::Hard => "Thinks for up to 4 seconds",
-            });
-            f.draw_fit(c, &TextStyle { weight: Weight::Regular, size: 19.0, grey: LOOK.soft }, at.x + 24, at.y + at.h + 34, at.w - 48, note, self.dark);
-        }
+            })
+            .into()
+        } else {
+            String::new()
+        };
+        f.draw_fit(c, &TextStyle { weight: Weight::Regular, size: 19.0, grey: LOOK.soft }, at.x + 24, at.y + at.h + 34, at.w - 48, &note, self.dark);
     }
 
     fn square(&self, s: Square) -> Rect {
@@ -594,13 +733,14 @@ impl Chess {
     }
 
     fn draw_board(&self, c: &mut Canvas, f: &Fonts) {
-        let (dark, board) = (self.dark, self.game.board());
+        let (dark, game) = (self.dark, self.shown());
+        let board = game.board();
         draw_sheet(c, &LOOK);
         let bold = |size| TextStyle { weight: Weight::Bold, size, grey: 0 };
         f.draw_fit(c, &bold(26.0), BOARD.x + 4, BOARD.y - 20, BOARD.w - 8, &self.status(), dark);
 
         let targets = if self.picked.is_some() { self.choices() } else { Vec::new() };
-        let last = self.game.last().filter(|_| self.picked.is_none());
+        let last = game.last().filter(|_| self.picked.is_none());
         for s in Square::ALL {
             let r = self.square(s);
             let hatched = (s.file() as i32 + s.rank() as i32) % 2 == 0 && self.picked != Some(s);
@@ -642,19 +782,39 @@ impl Chess {
             c.fill_rect(Rect { x, y: BOARD.y + BOARD.h, w: 16, h: 1 }, 0);
         }
 
+        let style = TextStyle { weight: Weight::Regular, size: 20.0, grey: 0 };
+        let y = BOARD.y + BOARD.h + 56;
+        debug_assert!(y + 40 < INNER.y + INNER.h - BLOCK_H);
+        if let Some(p) = self.puzzle() {
+            let first = game.history()[0].side_to_move();
+            let moves: Vec<String> = game.names().enumerate().map(|(n, m)| figures(m, if n % 2 == 0 { first } else { !first })).collect();
+            // A whole answer can need both lines.
+            let (above, from) = if p.done() { (None, 0) } else { (Some(tr("Find the best move")), moves.len().saturating_sub(6)) };
+            if let Some(text) = above {
+                f.draw_fit(c, &style, BOARD.x + 4, y, BOARD.w - 8, text, dark);
+            }
+            for (n, line) in f.wrap(&bold(20.0), &moves[from..].join(" "), BOARD.w - 8, 2).iter().enumerate() {
+                f.draw_fit(c, &bold(20.0), BOARD.x + 4, y + 32 * (n as i32 + above.is_some() as i32), BOARD.w - 8, line, dark);
+            }
+            let cells = vec![
+                (130, tr("PROJECT"), tr("Chess").into()),
+                (0, tr("DRAWING"), format!("{} · {}", tr("Puzzles"), level_name(p.level))),
+                (92, tr("RATING"), p.rating.to_string()),
+                (92, tr("SHEET"), (p.number + 1).to_string()),
+            ];
+            return draw_block(c, f, &LOOK, cells, dark);
+        }
+
         // The last moves, the newest in bold.
-        let names: Vec<&str> = self.game.names().collect();
+        let names: Vec<&str> = game.names().collect();
         let line = |(n, pair): (usize, &[&str])| {
             let white = figures(pair[0], Color::White);
             format!("{}. {white} {}", n + 1, pair.get(1).map(|b| figures(b, Color::Black)).unwrap_or_default())
         };
         let lines: Vec<String> = names.chunks(2).enumerate().map(line).collect();
         let (before, now) = lines.split_at(lines.len().saturating_sub(1));
-        let y = BOARD.y + BOARD.h + 56;
-        let style = TextStyle { weight: Weight::Regular, size: 20.0, grey: 0 };
         f.draw_fit(c, &style, BOARD.x + 4, y, BOARD.w - 8, &before[before.len().saturating_sub(3)..].join("    "), dark);
         f.draw_fit(c, &bold(20.0), BOARD.x + 4, y + 32, BOARD.w - 8, &now.concat(), dark);
-        debug_assert!(y + 40 < INNER.y + INNER.h - BLOCK_H);
 
         let against = match self.game.you {
             Some(_) => format!("Kindle · {}", level_name(self.game.level)),
@@ -677,7 +837,7 @@ impl Chess {
         let inner = ink_ui::draw_card(c, Rect { x: (SCREEN.w - w - 32) / 2, y: SCREEN.h / 2 - 70, w: w + 32, h: Q + 32 });
         for (i, &p) in BECOMES.iter().enumerate() {
             let r = Rect { x: (SCREEN.w - w) / 2 + 6 + i as i32 * (Q + 12), y: inner.y + (inner.h - Q) / 2, w: Q, h: Q };
-            c.blit(&self.tiles[tile(Some((p, self.game.board().side_to_move())), false)], r.x, r.y);
+            c.blit(&self.tiles[tile(Some((p, self.shown().board().side_to_move())), false)], r.x, r.y);
             if i == at {
                 c.stroke_rect(r, 5, 0);
             }

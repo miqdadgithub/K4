@@ -281,3 +281,13 @@ MOVE
 TO MOVE
 PLAYED
 WON
+Puzzles
+Find the best move
+Right. Go on
+Not the best move. Try again
+Solved
+The answer
+Select: next puzzle
+Show the answer
+RATING
+Lichess rating {1} to {2}

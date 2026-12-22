@@ -40,8 +40,7 @@ four fonts. Still open:
 
 | App | Why it fits the Kindle 4 | Size of the work |
 |---|---|---|
-| Chess | **Done**: against the Kindle or a friend ([how it works](revive.md#chess)) | |
-| Chess puzzles | A few thousand from [Lichess](https://database.lichess.org/#puzzles) (free of rights, CC0), easy to hard, offline | Small |
+| Chess | **Done**: against the Kindle or a friend, and 3,000 puzzles ([how it works](revive.md#chess)) | |
 | Flashcards | Made from Markdown files (`question :: answer`), so study notes become cards. Shows hard cards more often | Small |
 | Sudoku | Five-way friendly, no network | Small |
 | Dashboard | Clock, weather, next events and tasks on one page that stays on, for a desk stand | Small |

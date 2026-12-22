@@ -53,6 +53,11 @@ impl Game {
         Game { boards: vec![Board::default()], moves: Vec::new(), resigned: None, you, level, before }
     }
 
+    /// Starts in the middle of a game.
+    pub fn from_board(board: Board, you: Color) -> Game {
+        Game { boards: vec![board], ..Game::new(Some(you), Level::default(), (0, 0)) }
+    }
+
     pub fn board(&self) -> &Board {
         &self.boards[self.moves.len()]
     }

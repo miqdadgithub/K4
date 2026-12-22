@@ -76,6 +76,8 @@ screens in the title picture is a drawing.
 
 - Play against the Kindle, as White or Black, on one of four levels, or with a friend on the
   same Kindle. Hint, take back and turn the board are in the menu.
+- 3,000 puzzles from [Lichess](https://lichess.org), 750 for each level, from easy to hard.
+  They need no internet.
 - The arrows jump between the pieces that can move, then between the squares they can go to.
 - The game is saved after every move, as a PGN file that any chess program opens. A line on
   the home page says when a game is waiting.
@@ -253,7 +255,7 @@ rules.
 ## Status
 
 Home, Books, Calendar, Tasks, Settings, weather, sleep and the ways back work,
-with 544 automated tests. [docs/status.md](docs/status.md) lists what was
+with 550 automated tests. [docs/status.md](docs/status.md) lists what was
 checked on a real Kindle, what was not, and the known problems.
 
 | Date | Done |
@@ -263,8 +265,8 @@ checked on a real Kindle, what was not, and the known problems.
 | 22 Dec 2026 | Settings, weather, folders and covers, sleep, PDF covers, darker books, faster drawing and restart |
 | 22 Dec 2026 | Installer, own start-up picture, calendars from Google, Apple and Outlook, Arabic, time zones, Remote access switch, books that open in 3 seconds, list of Wi-Fi networks |
 | 22 Dec 2026 | Blueprints (Markdown with HTML and CSS), eight languages, four fonts |
-| 22 Dec 2026 | Chess |
-| **Next** | Chess puzzles and other small apps, then other calendars. See the [roadmap](docs/roadmap.md) |
+| 22 Dec 2026 | Chess, with puzzles |
+| **Next** | Other small apps, then other calendars. See the [roadmap](docs/roadmap.md) |
 
 ## Documentation
 
@@ -307,6 +309,7 @@ A few parts come from others and keep their own licences:
 | Fonts **[Geist Pixel](https://github.com/vercel/geist-pixel-font)** by Vercel and **[Departure Mono](https://github.com/rektdeckard/departure-mono)** by Helena Zhang | Yes, cut down | SIL Open Font License 1.1 |
 | Rust libraries, such as **ttf-parser**, which reads the fonts, **pulldown-cmark**, which reads Markdown, and **[cozy-chess](https://github.com/analog-hors/cozy-chess)**, which knows the rules of chess | No, downloaded when you build. [Full list](revive/Cargo.lock); the download carries their licence texts | MIT, Apache 2.0, Zlib and similar free licences |
 | **[KOReader](https://koreader.rocks)**, which opens the books and draws PDF covers | No, installed separately | AGPL 3.0 |
+| Chess puzzles by **[Lichess](https://database.lichess.org/#puzzles)** and its players | Yes, [3,000 of 6 million](revive/crates/revive-chess/puzzles.txt) | CC0 (free of rights) |
 | Weather data by **[Open-Meteo.com](https://open-meteo.com)** | No, fetched by the Kindle | [CC BY 4.0](https://open-meteo.com/en/licence); the free service is for non-commercial use |
 | Town lookup by **[ip-api.com](https://ip-api.com)** | No, fetched by the Kindle | The free service is for non-commercial use |
 | Wallpapers | No, only a [list with credits](companion/SOURCES-AND-CREDITS.txt) | Each artist's own |

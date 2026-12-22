@@ -1,7 +1,7 @@
 //! Chess through the whole home screen: opened from Settings, played with the keys, closed.
 use ink_ui::Fonts;
 use k4_platform::{DeviceStatus, Key, System, WifiState};
-use revive_chess::{Color, End, Game, Level, Piece, Square};
+use revive_chess::{Color, End, Game, Level, Move, Piece, Puzzle, Square};
 use revive_core::{AppAction, Gesture, LocalTime, Paths, Settings};
 use revive_home::agenda::Agenda;
 use revive_home::chess::{waits, Chess};
@@ -226,6 +226,73 @@ fn a_new_game_as_black_asks_before_it_ends_the_old_one() {
     assert_eq!(c.cursor().0, Square::E5);
 }
 
+/// Plays the move the puzzle asks for.
+fn solve_one(c: &mut Chess) {
+    let p = c.puzzle().unwrap();
+    let m = p.wanted().unwrap();
+    let to = p.game.moves_from(m.from).into_iter().find(|x| x.1 == m).unwrap().0;
+    play(c, m.from, to);
+    let becomes = [Piece::Queen, Piece::Rook, Piece::Bishop, Piece::Knight];
+    if let Some(at) = m.promotion.and_then(|p| becomes.iter().position(|&b| b == p)) {
+        keys(c, &vec![Key::Right; at]);
+        keys(c, &[Key::Select]);
+    }
+}
+
+#[test]
+fn a_puzzle_is_tried_solved_and_counted() {
+    let folder = Folder::new("puzzle");
+    let mut c = folder.open();
+    // New game, Against, Play as, Level, Puzzles. Right and Left change its level.
+    keys(&mut c, &[Key::Down, Key::Down, Key::Down, Key::Down, Key::Right, Key::Left, Key::Select]);
+    let same = Puzzle::open(Level::Easy, 0).unwrap();
+    assert_eq!(c.puzzle().unwrap().game, same.game);
+    assert!(!c.busy(), "the Kindle does not play here");
+    // Something legal that is not the answer.
+    let game = &same.game;
+    let wrong: (Square, Move) = game.movable().into_iter().flat_map(|s| game.moves_from(s)).find(|x| x.1.from != same.wanted().unwrap().from).unwrap();
+    play(&mut c, wrong.1.from, wrong.0);
+    assert_eq!((c.status().as_str(), c.puzzle().unwrap().game.names().len()), ("Not the best move. Try again", 1));
+    assert_eq!(c.cursor(), (wrong.1.from, None), "back where it was");
+    // The hint picks up the right piece, but does not say where to.
+    keys(&mut c, &[Key::Menu, Key::Select]);
+    assert_eq!(c.cursor().1, Some(same.wanted().unwrap().from));
+    keys(&mut c, &[Key::Back]);
+    let count = folder.file().with_file_name("chess-puzzles.txt");
+    while !c.puzzle().unwrap().done() {
+        solve_one(&mut c);
+    }
+    assert_eq!(c.status(), "Solved · Select: next puzzle");
+    assert_eq!(fs::read_to_string(&count).unwrap(), "2 0 1 0 0\n");
+    keys(&mut c, &[Key::Select]);
+    assert_eq!(c.puzzle().unwrap().game, Puzzle::open(Level::Easy, 1).unwrap().game);
+    // Left in the middle, it is the same one the next time.
+    drop(c);
+    let mut c = folder.open();
+    keys(&mut c, &[Key::Down, Key::Down, Key::Down, Key::Down, Key::Select]);
+    assert_eq!(c.puzzle().unwrap().game, Puzzle::open(Level::Easy, 1).unwrap().game);
+    keys(&mut c, &[Key::Back]);
+    assert!(c.puzzle().is_none());
+    assert_eq!(c.key(Key::Back), None, "from the page with New game out of chess");
+}
+
+#[test]
+fn a_puzzle_in_the_middle_of_a_game_leaves_the_game_alone() {
+    let folder = Folder::new("both");
+    let mut c = folder.game(Some(Color::White), "1. e4 e5 2. Nf3").open();
+    assert!(c.busy());
+    // Menu: Take back, Turn the board, Resign, New game, Puzzles.
+    keys(&mut c, &[Key::Menu, Key::Down, Key::Down, Key::Down, Key::Down, Key::Select]);
+    assert!(c.puzzle().is_some() && !c.busy());
+    // Menu: Hint, Show the answer.
+    keys(&mut c, &[Key::Menu, Key::Down, Key::Select]);
+    assert!(c.puzzle().unwrap().done());
+    assert_eq!(c.status(), "The answer · Select: next puzzle");
+    keys(&mut c, &[Key::Back]);
+    assert_eq!((names(&c), folder.saved().len()), (vec!["e4", "e5", "Nf3"], 3));
+    assert!(c.busy(), "the Kindle goes on thinking about the game");
+}
+
 #[test]
 fn every_screen_can_be_drawn_in_every_state() {
     let folder = Folder::new("draw");
@@ -238,6 +305,13 @@ fn every_screen_can_be_drawn_in_every_state() {
                 c.render(&mut canvas, &fonts);
                 c.key(key);
             }
+            // Puzzles are last on the page with New game.
+            let mut c = folder.game(you, "").open();
+            for key in [Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Select, Key::Menu, Key::Select, Key::Select, Key::Menu, Key::Down, Key::Select, Key::Select] {
+                c.key(key);
+                c.render(&mut canvas, &fonts);
+            }
+            assert!(c.puzzle().is_some());
         }
     }
 }
