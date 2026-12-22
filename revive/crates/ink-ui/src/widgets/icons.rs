@@ -132,6 +132,13 @@ impl Ctx<'_> {
 
 /// Draws `icon` centred in `r` with ink `grey` (0 black .. 255 white).
 pub fn draw_icon(c: &mut Canvas, icon: Icon, r: Rect, grey: u8) {
+    // On a screen laid out from the right an icon moves over but keeps its face.
+    if c.mirrored {
+        c.mirrored = false;
+        draw_icon(c, icon, Rect { x: c.frame.width as i32 - r.x - r.w, ..r }, grey);
+        c.mirrored = true;
+        return;
+    }
     let s = r.w.min(r.h);
     let (x, y) = ((r.x + (r.w - s) / 2) as f32, (r.y + (r.h - s) / 2) as f32);
     let mut g = Ctx { c, x, y, u: s as f32 / 28.0, grey };

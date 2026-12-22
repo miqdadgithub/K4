@@ -11,7 +11,7 @@
 //! skipped), starting on the book: Up/Down answer `RedrawQuiet`, Select opens the book or
 //! ticks or unticks a task (`Redraw`, saved at once); Up past the topmost of them and Back
 //! answer `None` for the layout.
-use ink_ui::{draw_card, draw_icon, Canvas, Fonts, ListRow, RowStyle, TextStyle, Weight, MARGIN};
+use ink_ui::{draw_card, draw_icon, Canvas, Fonts, ListRow, RowStyle, TextStyle, Weight, MARGIN, fill, tr};
 use k4_platform::{Key, Rect};
 use std::path::PathBuf;
 use revive_cal::{now_unix, Date, Time};
@@ -138,7 +138,7 @@ impl TodayApp {
         for o in agenda.on(self.today) {
             let over = o.time.is_some_and(|(s, e)| s <= e && e <= clock);
             let mut detail = match o.time {
-                None => ALL_DAY.to_string(),
+                None => tr(ALL_DAY).to_string(),
                 Some((s, e)) => format!("{}–{}", time_label(s, self.clock_24h), time_label(e, self.clock_24h)),
             };
             if o.repeating {
@@ -149,7 +149,7 @@ impl TodayApp {
         let mut overdue = agenda.tasks.overdue(self.today);
         overdue.sort_by(|a, b| a.due.cmp(&b.due).then_with(|| a.summary.cmp(&b.summary)));
         for t in overdue {
-            let row = ListRow { text: t.summary.clone(), detail: Some(OVERDUE.into()), checkbox: Some(false), ..Default::default() };
+            let row = ListRow { text: t.summary.clone(), detail: Some(tr(OVERDUE).into()), checkbox: Some(false), ..Default::default() };
             out.push((Row::Task { uid: t.uid.clone(), done: false }, row));
         }
         let mut due = agenda.tasks.due_on(self.today);
@@ -159,17 +159,17 @@ impl TodayApp {
             out.push((Row::Task { uid: t.uid.clone(), done: t.done }, row));
         }
         if out.is_empty() {
-            let row = ListRow { text: NOTHING_PLANNED.into(), muted: true, style: RowStyle::Note, ..Default::default() };
+            let row = ListRow { text: tr(NOTHING_PLANNED).into(), muted: true, style: RowStyle::Note, ..Default::default() };
             out.push((Row::Empty, row));
         } else if out.len() > MAX_ROWS {
             let hidden = out.len() - (MAX_ROWS - 1);
             out.truncate(MAX_ROWS - 1);
-            out.push((Row::More, ListRow { text: format!("+{hidden} more"), muted: true, ..Default::default() }));
+            out.push((Row::More, ListRow { text: fill("+{1} more", &[&hidden]), muted: true, ..Default::default() }));
         }
         // Nothing more today: the first event of the coming days, if there is room.
         if let Some(o) = agenda.next(&self.now).filter(|o| o.date != self.today && out.len() < MAX_ROWS) {
             let detail = Some(when(&o, self.clock_24h));
-            out.push((Row::Event, ListRow { text: format!("Next: {}", o.summary), detail, muted: true, ..Default::default() }));
+            out.push((Row::Event, ListRow { text: fill("Next: {1}", &[&o.summary]), detail, muted: true, ..Default::default() }));
         }
         out
     }
@@ -200,12 +200,12 @@ impl TodayApp {
 
     fn toggle(&mut self, uid: &str, done: bool) -> AppAction {
         if self.agenda.borrow().tasks.read_only().is_some() {
-            self.message = Some(READ_ONLY.into());
+            self.message = Some(tr(READ_ONLY).into());
             return AppAction::Redraw;
         }
         let r = self.agenda.borrow_mut().tasks.set_done(uid, !done, now_unix());
         if let Err(e) = r {
-            self.message = Some(format!("Could not save: {e}"));
+            self.message = Some(fill("Could not save: {1}", &[&e]));
         }
         // Same row index if it can still hold the cursor, else the one above.
         let rows = self.rows();
@@ -218,7 +218,7 @@ impl TodayApp {
         match handoff {
             Some(h) => AppAction::Handoff(h),
             None => {
-                self.message = Some(NOT_INSTALLED.into());
+                self.message = Some(tr(NOT_INSTALLED).into());
                 AppAction::Redraw
             }
         }
@@ -338,7 +338,7 @@ fn draw_book(c: &mut Canvas, f: &Fonts, card: Rect, book: &Book, cover: Option<&
     let head = TextStyle { weight: Weight::Bold, size: 16.0, grey: 0 };
     let title = TextStyle { weight: Weight::Bold, size: 25.0, grey: 0 };
     let small = TextStyle { weight: Weight::Regular, size: 18.0, grey: MUTED };
-    f.draw_fit(c, &head, x, card.y + 32, w, CONTINUE_READING, dark);
+    f.draw_fit(c, &head, x, card.y + 32, w, tr(CONTINUE_READING), dark);
     let mut y = card.y + 68;
     for line in f.wrap(&title, &book.title, w, 2) {
         f.draw_fit(c, &title, x, y, w, &line, dark);
@@ -361,7 +361,7 @@ impl App for TodayApp {
     }
 
     fn title(&self) -> &str {
-        "Home"
+        tr("Home")
     }
 
     fn render(&mut self, cx: &mut RenderCx, area: Rect) {
@@ -407,9 +407,9 @@ impl App for TodayApp {
             return;
         }
         let inner = draw_card(cx.canvas, card);
-        f.draw_fit(cx.canvas, &head, inner.x, inner.y + 14, inner.w, "TODAY", dark);
+        f.draw_fit(cx.canvas, &head, inner.x, inner.y + 14, inner.w, tr("TODAY"), dark);
         if empty {
-            f.draw_fit(cx.canvas, &muted, inner.x, inner.y + 14 + 32, inner.w, NOTHING_PLANNED, dark);
+            f.draw_fit(cx.canvas, &muted, inner.x, inner.y + 14 + 32, inner.w, tr(NOTHING_PLANNED), dark);
         } else {
             let cursor = self.cursor();
             for (n, (_, row)) in rows.iter().enumerate() {

@@ -4,7 +4,7 @@
 use crate::clock::LocalTime;
 use crate::fsutil::write_atomic;
 use crate::settings::TempUnit;
-use ink_ui::Icon;
+use ink_ui::{fill, tr, Icon};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::Path;
@@ -150,7 +150,7 @@ fn minute_of(stamp: &str) -> Option<u32> {
     Some(h.parse::<u32>().ok()? * 60 + m.parse::<u32>().ok()?)
 }
 
-/// The word and icon for a WMO weather code.
+/// The English word and icon for a WMO weather code.
 pub fn describe(code: u32) -> (&'static str, Icon) {
     match code {
         0 | 1 => ("Clear", Icon::Sun),
@@ -183,12 +183,12 @@ impl Weather {
     /// `Cloudy · H 14° L 6°`; past 3 h old the age replaces the range:
     /// `Cloudy · 4 h ago` (`2 d ago` from 48 h).
     pub fn line(&self, unit: TempUnit, now_unix: i64, now: &LocalTime) -> String {
-        let (word, _) = describe(self.code);
+        let word = tr(describe(self.code).0);
         let age = now_unix.saturating_sub(self.fetched_unix);
         if age >= 48 * HOUR {
-            format!("{word} · {} d ago", age / (24 * HOUR))
+            format!("{word} · {}", fill("{1} d ago", &[&(age / (24 * HOUR))]))
         } else if age > 3 * HOUR {
-            format!("{word} · {} h ago", age / HOUR)
+            format!("{word} · {}", fill("{1} h ago", &[&(age / HOUR)]))
         } else {
             match self.day(now) {
                 Some(i) => format!("{word} · {}", range(&self.days[i], unit)),
@@ -200,7 +200,7 @@ impl Weather {
     /// `Tomorrow: Rain · H 13° L 7°`, while the forecast reaches that far.
     pub fn tomorrow(&self, unit: TempUnit, now: &LocalTime) -> Option<String> {
         let day = self.days.get(self.day(now)? + 1)?;
-        Some(format!("Tomorrow: {} · {}", describe(day.code).0, range(day, unit)))
+        Some(fill("Tomorrow: {1}", &[&format!("{} · {}", tr(describe(day.code).0), range(day, unit))]))
     }
 
     /// Today's place in `days`.
@@ -211,7 +211,7 @@ impl Weather {
 }
 
 fn range(day: &Day, unit: TempUnit) -> String {
-    format!("H {} L {}", degrees(day.high_c, unit), degrees(day.low_c, unit))
+    fill("H {1} L {2}", &[&degrees(day.high_c, unit), &degrees(day.low_c, unit)])
 }
 
 /// The cached weather; `None` if there is none or it cannot be read (logged).

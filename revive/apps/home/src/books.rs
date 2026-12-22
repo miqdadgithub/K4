@@ -6,7 +6,7 @@
 //! place is kept across a hand-off (`books_place`); the sort order (`books_sort`) and the
 //! view, a list or a grid of covers (`books_view`), are settings. The `Library` is shared
 //! with the Home tab's CONTINUE READING card.
-use ink_ui::{draw_header, Canvas, Fonts, Icon, ListRow, ListView, RowStyle, HEADER_HINT, HEADER_TITLE, MARGIN};
+use ink_ui::{draw_header, Canvas, Fonts, Icon, ListRow, ListView, RowStyle, HEADER_HINT, HEADER_TITLE, MARGIN, tr};
 use k4_platform::{Key, Rect};
 use revive_core::books::{read_folder, scan_books, sort_books, Book, BooksPlace, Folder, DONE_AT};
 use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, RenderCx, Settings};
@@ -97,7 +97,7 @@ impl Library {
 
     /// A folder's name as shown: `Untitled folder` if the fonts cannot draw it.
     pub fn folder_label(&self, name: &str) -> String {
-        if self.drawable(name) { name.into() } else { UNTITLED_FOLDER.into() }
+        if self.drawable(name) { name.into() } else { tr(UNTITLED_FOLDER).into() }
     }
 
     /// The folder KOReader is installed in.
@@ -191,9 +191,9 @@ impl BooksApp {
     }
 
     fn path_parts(&self) -> Vec<String> {
-        let mut parts = vec!["Books".to_string()];
+        let mut parts = vec![tr("Books").to_string()];
         match &self.place {
-            Place::Recent => parts.push(RECENT.into()),
+            Place::Recent => parts.push(tr(RECENT).into()),
             Place::Folder(rel) => {
                 let library = self.library.borrow();
                 parts.extend(rel.components().map(|c| library.folder_label(&c.as_os_str().to_string_lossy())));
@@ -205,13 +205,13 @@ impl BooksApp {
     /// The rows as drawn (a note when the place is empty).
     pub fn rows(&self) -> Vec<ListRow> {
         if self.entries.is_empty() {
-            return vec![ListRow { text: EMPTY_FOLDER.into(), muted: true, style: RowStyle::Note, ..Default::default() }];
+            return vec![ListRow { text: tr(EMPTY_FOLDER).into(), muted: true, style: RowStyle::Note, ..Default::default() }];
         }
         let row = |icon, text: &str, detail: String| ListRow { icon, text: text.into(), detail: Some(detail), ..Default::default() };
         self.entries
             .iter()
             .map(|e| match e {
-                Entry::Recent(n) => row(Some(Icon::Clock), RECENT, n.to_string()),
+                Entry::Recent(n) => row(Some(Icon::Clock), tr(RECENT), n.to_string()),
                 Entry::Folder { label, items, .. } => row(Some(Icon::Folder), label, items.to_string()),
                 Entry::Book(b) => row(None, &b.label(), b.progress()),
             })
@@ -228,11 +228,11 @@ impl BooksApp {
     }
 
     fn menu_rows(&self) -> Vec<ListRow> {
-        let sort = if self.settings.books_by_title { "Title" } else { RECENT };
-        let view = if self.settings.books_covers { "Covers" } else { "List" };
+        let sort = if self.settings.books_by_title { tr("Title") } else { tr(RECENT) };
+        let view = if self.settings.books_covers { tr("Covers") } else { tr("List") };
         vec![
-            ListRow { text: VIEW.into(), detail: Some(view.into()), ..Default::default() },
-            ListRow { text: SORT_BY.into(), detail: Some(sort.into()), ..Default::default() },
+            ListRow { text: tr(VIEW).into(), detail: Some(view.into()), ..Default::default() },
+            ListRow { text: tr(SORT_BY).into(), detail: Some(sort.into()), ..Default::default() },
             action(OPEN_LIBRARY),
         ]
     }
@@ -306,7 +306,7 @@ impl BooksApp {
         match handoff {
             Some(h) => AppAction::Handoff(h),
             None => {
-                self.message = Some(NOT_INSTALLED.into());
+                self.message = Some(tr(NOT_INSTALLED).into());
                 AppAction::Redraw
             }
         }
@@ -403,7 +403,7 @@ impl App for BooksApp {
     }
 
     fn title(&self) -> &str {
-        "Books"
+        tr("Books")
     }
 
     fn render(&mut self, cx: &mut RenderCx, area: Rect) {
@@ -417,7 +417,7 @@ impl App for BooksApp {
         let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
         let page = if self.settings.books_covers { PER_PAGE } else { page_rows(area) };
         // In folders the path gets the room of the hint.
-        let hint = self.list.page_hint(self.entries.len(), page, if top { HINT } else { "" });
+        let hint = self.list.page_hint(self.entries.len(), page, if top { tr(HINT) } else { "" });
         let hint_w = cx.fonts.measure(&HEADER_HINT, &hint);
         let title = fit_path(&parts, |t| cx.fonts.measure(&HEADER_TITLE, t) <= area.w - 2 * MARGIN - hint_w - 12);
         let body = draw_header(cx.canvas, cx.fonts, area, &title, &hint, dark);

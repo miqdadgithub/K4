@@ -1,6 +1,7 @@
 //! The event editor's choice rows: start times, lengths and repeat ends, and their labels.
-use revive_cal::{format_short_date, Date, Time};
-use revive_core::{format_time, LocalTime};
+use ink_ui::fill;
+use revive_cal::{Date, Time};
+use revive_core::{format_short, format_time, LocalTime};
 
 /// Start times offered after `All day`: 06:00 to 22:00 in 30-minute steps (minutes).
 const FIRST_START: u32 = 6 * 60;
@@ -18,6 +19,11 @@ fn time_of(m: u32) -> Time {
     Time { hour: m / 60, minute: m % 60 }
 }
 
+/// `Fri 11 Dec`.
+pub fn format_short_date(d: Date) -> String {
+    format_short(d.weekday(), d.day, d.month)
+}
+
 /// `09:00` or `9:00 AM`, following `clock_24h`.
 pub fn time_label(t: Time, clock_24h: bool) -> String {
     format_time(&LocalTime { year: 1970, month: 1, day: 1, weekday: 4, hour: t.hour, minute: t.minute }, clock_24h)
@@ -26,9 +32,9 @@ pub fn time_label(t: Time, clock_24h: bool) -> String {
 /// `30 min`, `1 h`, `1 h 30`, `2 h`.
 pub fn length_label(m: u32) -> String {
     match (m / 60, m % 60) {
-        (0, m) => format!("{m} min"),
-        (h, 0) => format!("{h} h"),
-        (h, m) => format!("{h} h {m:02}"),
+        (0, m) => fill("{1} min", &[&m]),
+        (h, 0) => fill("{1} h", &[&h]),
+        (h, m) => fill("{1} h {2}", &[&h, &m]),
     }
 }
 

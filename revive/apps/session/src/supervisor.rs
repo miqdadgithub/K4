@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use k4_platform::System;
 use revive_core::zones::tz_string;
-use revive_core::{load_settings, take_handoff, write_atomic, Handoff, Paths};
+use revive_core::{load_settings, take_handoff, write_atomic, Handoff, Paths, Settings};
 
 use crate::log::Logger;
 use crate::power::{Front, PowerWatcher};
@@ -126,13 +126,16 @@ fn notice_after(ok: bool, opened: bool, book: bool, ran: Duration) -> Option<&'s
     }
 }
 
-/// An external app (KOReader) started from a hand-off, with the clock rule of the zone chosen
-/// in Settings (`time_zone`), if any.
-pub(crate) fn external(program: &Path, args: &[String], time_zone: &str) -> Command {
+/// An external app (KOReader) started from a hand-off, with the clock rule and the language
+/// chosen in Settings. KOReader's own language setting, if there is one, comes first.
+pub(crate) fn external(program: &Path, args: &[String], s: &Settings) -> Command {
     let mut cmd = Command::new(program);
     cmd.args(args).env(LAUNCHED_ENV, "1");
-    if let Some(tz) = tz_string(time_zone) {
+    if let Some(tz) = tz_string(&s.time_zone) {
         cmd.env("TZ", tz);
+    }
+    if s.language != Default::default() {
+        cmd.env("LANGUAGE", s.language.koreader());
     }
     cmd
 }
@@ -265,12 +268,12 @@ pub fn run(paths: &Paths) -> i32 {
         if stopping() {
             return stop(paths, &log, &power);
         }
-        let zone = load_settings(&paths.settings()).time_zone;
-        if !ready.as_mut().is_some_and(|r| r.usable(&zone)) {
+        let settings = load_settings(&paths.settings());
+        if !ready.as_mut().is_some_and(|r| r.usable(&settings)) {
             if let Some(old) = ready.take() {
                 old.end();
             }
-            ready = Ready::start(&paths.koreader_dir(), paths.next_book(), &zone);
+            ready = Ready::start(&paths.koreader_dir(), paths.next_book(), &settings);
         }
         let status = match spawn(home_command(&home)) {
             Ok(child) => match in_front(&power, Front::Home(child.id()), || wait_or_stop(child, &log)) {
@@ -293,13 +296,13 @@ pub fn run(paths: &Paths) -> i32 {
         match take_handoff(&paths.handoff()) {
             Some(Handoff::LaunchExternal { program, args, handles_power }) => {
                 log.log(&format!("launching {program} {args:?}"));
-                let zone = load_settings(&paths.settings()).time_zone;
+                let settings = load_settings(&paths.settings());
                 // KOReader's own library is opened without a book.
                 let book = args.last().filter(|a| Path::new(a).starts_with(paths.documents_dir()));
                 loop {
                     let _ = fs::remove_file(paths.book_opened());
                     let waiting = ready.take().and_then(|r| match book {
-                        Some(book) => r.open(book, &zone),
+                        Some(book) => r.open(book, &settings),
                         None => {
                             r.end();
                             None
@@ -307,7 +310,7 @@ pub fn run(paths: &Paths) -> i32 {
                     });
                     let was_waiting = waiting.is_some();
                     let (since, mut code) = (Instant::now(), None);
-                    match waiting.map_or_else(|| spawn(external(Path::new(&program), &args, &zone)), Ok) {
+                    match waiting.map_or_else(|| spawn(external(Path::new(&program), &args, &settings)), Ok) {
                         Ok(child) => match in_front(&power, Front::App { program: program.clone(), handles_power }, || wait_or_stop(child, &log)) {
                             Some(st) => {
                                 log.log(&format!("{program} exited: {}", describe(&st)));
@@ -397,11 +400,11 @@ mod tests {
 
     #[test]
     fn external_apps_know_revive_started_them() {
-        let c = external(Path::new("/mnt/us/koreader/koreader.sh"), &["/mnt/us/documents/a.epub".into()], "Europe/Rome");
+        let c = external(Path::new("/mnt/us/koreader/koreader.sh"), &["/mnt/us/documents/a.epub".into()], &Settings { time_zone: "Europe/Rome".into(), language: ink_ui::Language::Italian, ..Default::default() });
         let env: Vec<_> = c.get_envs().collect();
         let set = |name: &'static str, value: &'static str| (std::ffi::OsStr::new(name), Some(std::ffi::OsStr::new(value)));
-        assert_eq!(env, [set(LAUNCHED_ENV, "1"), set("TZ", "CET-1CEST,M3.5.0,M10.5.0/3")]);
-        assert_eq!(external(Path::new("k"), &[], "").get_envs().count(), 1, "no zone chosen: the system's own");
+        assert_eq!(env, [set("LANGUAGE", "it_IT"), set(LAUNCHED_ENV, "1"), set("TZ", "CET-1CEST,M3.5.0,M10.5.0/3")]);
+        assert_eq!(external(Path::new("k"), &[], &Settings::default()).get_envs().count(), 1, "no zone chosen: the system's own");
         assert_eq!(LAUNCHED_ENV, "REVIVE_LAUNCHED");
         assert_eq!(c.get_args().collect::<Vec<_>>(), ["/mnt/us/documents/a.epub"]);
     }

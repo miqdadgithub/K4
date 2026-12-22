@@ -1,6 +1,7 @@
 //! Host-only tool: renders a screen to a PNG so layouts can be checked without a Kindle.
-//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-arabic|today-book|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|sleep|sleep-text|boot|shutdown> --out <file.png>
-use ink_ui::{TextStyle, Weight, draw_tab_bar, Keyboard, KEYBOARD_H, draw_header, ListRow, ListView, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
+//! Usage: revive-preview [--language it] [--font "Geist Pixel"] [--koreader <folder>] --screen <topbar|tabbar|today|today-empty|today-arabic|today-book|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-language|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|sleep|sleep-text|boot|shutdown> --out <file.png>
+use ink_ui::lang::turned;
+use ink_ui::{Family, Language, TextStyle, Weight, draw_tab_bar, Keyboard, KEYBOARD_H, draw_header, ListRow, ListView, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
 use k4_platform::{DeviceStatus, System, WifiState};
 use k4_platform::Key;
 use revive_cal::{Date, Event, Freq, Rule, Task, Time};
@@ -11,9 +12,24 @@ use revive_home::shell::Shell;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::sync::OnceLock;
 
 /// Same as the `text_darkness` default.
 const DARKNESS: u8 = 9;
+
+/// `--language`, `--font` and `--koreader` (its folder, for Japanese and Chinese letters).
+static LOOK: OnceLock<(Language, Family, Option<PathBuf>)> = OnceLock::new();
+
+/// The default settings in the language and font asked for.
+fn chosen() -> Settings {
+    let (language, font, _) = LOOK.get().cloned().unwrap_or_default();
+    Settings { language, font, ..Settings::default() }
+}
+
+/// `n` times Down, then `keys`.
+fn downs(n: usize, keys: &[Key]) -> Vec<Key> {
+    [vec![Key::Down; n], keys.to_vec()].concat()
+}
 
 /// The fixed moment of the shell screens: 14:32, Sunday 6 December 2026.
 const NOW: LocalTime = LocalTime { year: 2026, month: 12, day: 6, weekday: 0, hour: 14, minute: 32 };
@@ -24,6 +40,9 @@ impl SampleRoot {
     fn new() -> SampleRoot {
         let p = std::env::temp_dir().join(format!("revive-preview-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&p);
+        if let Some(koreader) = LOOK.get().and_then(|l| l.2.as_ref()) {
+            let _ = std::fs::create_dir_all(&p).and_then(|()| std::os::unix::fs::symlink(koreader, p.join("koreader")));
+        }
         SampleRoot(p)
     }
     fn paths(&self) -> Paths {
@@ -65,11 +84,11 @@ fn tasks_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
     let agenda = root.agenda();
     sample_tasks(&agenda)?;
     let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
-    let mut shell = Shell::new(f, Settings::default(), &[], NOW, status, agenda, &root.paths(), System::unavailable());
+    let mut shell = Shell::new(f, chosen(), &[], NOW, status, agenda, &root.paths(), System::unavailable());
     shell.weather = Some(sample_weather());
     shell.render();
     for &k in [Key::Right, Key::Right, Key::Right, Key::Down].iter().chain(keys) {
-        shell.on_gesture(Gesture::Tap(k));
+        shell.on_gesture(Gesture::Tap(turned(k)));
     }
     shell.render();
     Ok(shell.canvas)
@@ -108,11 +127,11 @@ fn calendar_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
     let agenda = root.agenda();
     sample_calendar(&agenda)?;
     let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
-    let mut shell = Shell::new(f, Settings::default(), &[], CAL_NOW, status, agenda, &root.paths(), System::unavailable());
+    let mut shell = Shell::new(f, chosen(), &[], CAL_NOW, status, agenda, &root.paths(), System::unavailable());
     shell.weather = Some(sample_weather());
     shell.render();
     for &k in [Key::Right, Key::Right, Key::Down].iter().chain(keys) {
-        shell.on_gesture(Gesture::Tap(k));
+        shell.on_gesture(Gesture::Tap(turned(k)));
     }
     shell.render();
     Ok(shell.canvas)
@@ -291,12 +310,12 @@ fn books_shell_view(f: Fonts, keys: &[Key], covers: bool) -> Result<Canvas, Stri
     sample_books(&paths)?;
     store_covers(&f, &paths);
     let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
-    let settings = Settings { books_covers: covers, ..Settings::default() };
+    let settings = Settings { books_covers: covers, ..chosen() };
     let mut shell = Shell::new(f, settings, &[koreader()], NOW, status, root.agenda(), &paths, System::unavailable());
     shell.weather = Some(sample_weather());
     shell.render();
     for &k in [Key::Right, Key::Down].iter().chain(keys) {
-        shell.on_gesture(Gesture::Tap(k));
+        shell.on_gesture(Gesture::Tap(turned(k)));
         shell.render();
     }
     let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -335,7 +354,7 @@ fn today_shell_with(f: Fonts, fill: fn(&SharedAgenda) -> Result<(), String>, boo
         sample_books(&root.paths())?;
         store_covers(&f, &root.paths());
     }
-    let settings = Settings { user_name: "Alex".into(), ..Settings::default() };
+    let settings = Settings { user_name: "Alex".into(), ..chosen() };
     let mut shell = Shell::new(f, settings, &[koreader()], NOW, status, agenda, &root.paths(), System::unavailable());
     shell.weather = Some(sample_weather());
     shell.render();
@@ -397,7 +416,7 @@ fn settings_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
         weather_lon: Some(7.68682),
         text_darkness: 9,
         time_zone: "Europe/Rome".into(),
-        ..Settings::default()
+        ..chosen()
     };
     let chess = AppManifest {
         id: "chess".into(),
@@ -413,7 +432,7 @@ fn settings_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
     shell.weather = Some(sample_weather());
     shell.render();
     for &k in [Key::Left, Key::Down].iter().chain(keys) {
-        shell.on_gesture(Gesture::Tap(k));
+        shell.on_gesture(Gesture::Tap(turned(k)));
         shell.tick(true);
     }
     shell.render();
@@ -484,7 +503,7 @@ fn render(screen: &str) -> Result<Canvas, String> {
         "today-focused" => {
             let mut shell = today_shell_with(f, sample_today, false)?;
             for k in [Key::Down, Key::Down] {
-                shell.on_gesture(Gesture::Tap(k));
+                shell.on_gesture(Gesture::Tap(turned(k)));
             }
             shell.render();
             return Ok(shell.canvas);
@@ -493,7 +512,7 @@ fn render(screen: &str) -> Result<Canvas, String> {
         "today-crowded" => {
             let mut shell = today_shell_with(f, sample_crowded, false)?;
             for k in [Key::Down, Key::Down, Key::Down] {
-                shell.on_gesture(Gesture::Tap(k));
+                shell.on_gesture(Gesture::Tap(turned(k)));
             }
             shell.render();
             return Ok(shell.canvas);
@@ -527,16 +546,18 @@ fn render(screen: &str) -> Result<Canvas, String> {
             return calendar_shell(f, &[Key::Select, Key::Down, Key::Select, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down])
         }
         // Settings for "Alex", Wi-Fi on, the cursor on Text darkness.
-        "settings" => return settings_shell(f, &[Key::Down; 6]),
+        "settings" => return settings_shell(f, &downs(3, &[])),
         // Settings → Time zone, the cursor on the zone in use.
-        "settings-zones" => return settings_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Select]),
+        "settings-zones" => return settings_shell(f, &downs(8, &[Key::Select])),
+        // Settings → Language.
+        "settings-language" => return settings_shell(f, &downs(1, &[Key::Select])),
         // Settings → Wi-Fi: the networks around, then typing the password of one.
-        "settings-wifi" => return settings_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Select, Key::Down, Key::Down]),
+        "settings-wifi" => return settings_shell(f, &downs(6, &[Key::Select, Key::Down, Key::Down])),
         "settings-wifi-password" => {
-            return settings_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Select, Key::Down, Key::Down, Key::Down, Key::Down, Key::Select])
+            return settings_shell(f, &downs(6, &[Key::Select, Key::Down, Key::Down, Key::Down, Key::Down, Key::Select]))
         }
         // Settings → Advanced, the cursor on the Amazon interface.
-        "settings-advanced" => return settings_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Select]),
+        "settings-advanced" => return settings_shell(f, &downs(13, &[Key::Select])),
         // The Books tab's top level with the sample books, the cursor on "Want to Read".
         "books" => return books_shell(f, &[Key::Down, Key::Down, Key::Down]),
         // Inside "Want to Read", the cursor on "Confessions".
@@ -571,11 +592,15 @@ fn render(screen: &str) -> Result<Canvas, String> {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (mut screen, mut out) = (None, None);
+    let mut look = (Language::English, Family::Sans, None);
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--screen" => screen = args.get(i + 1).cloned(),
             "--out" => out = args.get(i + 1).cloned(),
+            "--language" => look.0 = Language::parse(args.get(i + 1).map_or("", String::as_str)),
+            "--font" => look.1 = Family::parse(args.get(i + 1).map_or("", String::as_str)),
+            "--koreader" => look.2 = args.get(i + 1).map(PathBuf::from),
             other => {
                 eprintln!("unexpected argument '{other}'");
                 return ExitCode::from(2);
@@ -584,9 +609,10 @@ fn main() -> ExitCode {
         i += 2;
     }
     let (Some(screen), Some(out)) = (screen, out) else {
-        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-arabic|today-book|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|sleep|sleep-text|shutdown> --out <file.png>");
+        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-arabic|today-book|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-language|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|sleep|sleep-text|shutdown> --out <file.png> [--language it] [--font \"Geist Pixel\"] [--koreader <folder>]");
         return ExitCode::from(2);
     };
+    let _ = LOOK.set(look);
     match render(&screen) {
         Ok(c) => match save_png(&c.frame, Path::new(&out)) {
             Ok(()) => ExitCode::SUCCESS,

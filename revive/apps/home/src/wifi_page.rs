@@ -1,5 +1,6 @@
 //! The network list of Settings → Wi-Fi: looks for networks, connects, and says how it went.
 //! The Kindle's Wi-Fi service does the work; `poll` (once a second) asks it for the result.
+use ink_ui::{fill, tr};
 use k4_platform::{Network, System};
 use std::time::{Duration, Instant};
 
@@ -53,18 +54,18 @@ impl WifiPage {
             _ if n.secured => "Needs a password",
             _ => "Open",
         };
-        Some(text.into())
+        Some(tr(text).into())
     }
 
     /// The line shown in place of the list.
     pub fn note(&self) -> &'static str {
-        if self.networks.is_none() { "Looking for networks…" } else { "No networks found" }
+        tr(if self.networks.is_none() { "Looking for networks…" } else { "No networks found" })
     }
 
     pub fn select(&mut self, i: usize, now: Instant) -> Choice {
         let Some(n) = self.networks().get(i).cloned() else { return Choice::Connecting };
         if self.current.as_ref() == Some(&n.name) && self.joining.is_none() {
-            return Choice::Say(format!("Connected to {}", n.name));
+            return Choice::Say(fill("Connected to {1}", &[&n.name]));
         }
         if self.failed.as_ref() == Some(&n.name) || (n.secured && !n.known) {
             return Choice::Password;
@@ -78,7 +79,7 @@ impl WifiPage {
         let new = password.is_some() || !n.known;
         let started = if new { self.system.wifi_save(&n.name, password) } else { Ok(()) }.and_then(|()| self.system.wifi_connect(&n.name));
         if let Err(e) = started {
-            return Choice::Say(format!("Could not connect: {e}"));
+            return Choice::Say(fill("Could not connect: {1}", &[&e]));
         }
         self.failed = None;
         self.joining = Some((n.name, new));
@@ -120,19 +121,19 @@ impl WifiPage {
             None => false,
         };
         if joined {
-            return Some(Some(format!("Connected to {name}")));
+            return Some(Some(fill("Connected to {1}", &[&name])));
         }
         if new {
             // A wrong password must not stay saved.
             let _ = self.system.wifi_forget(&name);
         }
         Some(Some(match (secured, new) {
-            (true, true) => "No connection. Is the password right?".into(),
+            (true, true) => tr("No connection. Is the password right?").into(),
             (true, false) => {
                 self.failed = Some(name);
-                "No connection. Select it again to type a new password.".into()
+                tr("No connection. Select it again to type a new password.").into()
             }
-            _ => format!("No connection to {name}"),
+            _ => fill("No connection to {1}", &[&name]),
         }))
     }
 }

@@ -1,5 +1,6 @@
 //! The books in the documents folder, with KOReader's reading progress from its sidecar
 //! files (`<book without extension>.sdr/metadata.<ext>.lua`, written by its dump.lua).
+use ink_ui::{fill, tr};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::fs;
@@ -40,9 +41,9 @@ impl Book {
     /// `42 %`, `done`, or `new` (never opened, or no progress saved).
     pub fn progress(&self) -> String {
         match self.percent {
-            Some(p) if p >= DONE_AT => "done".into(),
+            Some(p) if p >= DONE_AT => tr("done").into(),
             Some(p) => format!("{} %", (p * 100.0).round() as u32),
-            None => "new".into(),
+            None => tr("new").into(),
         }
     }
 }
@@ -139,7 +140,7 @@ fn book(dir: &Path, name: &str, title_ok: &impl Fn(&str) -> bool) -> Book {
     let file_title = stem.replace('_', " ").trim().to_string();
     let title = title
         .or_else(|| Some(file_title).filter(|t| !t.is_empty() && title_ok(t)))
-        .unwrap_or_else(|| format!("Untitled ({})", ext.to_ascii_lowercase()));
+        .unwrap_or_else(|| fill("Untitled ({1})", &[&ext.to_ascii_lowercase()]));
     Book { path: dir.join(name), title, author, ext: ext.into(), percent, last_opened }
 }
 

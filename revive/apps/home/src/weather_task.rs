@@ -14,6 +14,7 @@
 //! changes) is looked up once, and a city that is not found is marked in Settings and not
 //! tried again until it changes or home restarts. Answers for location settings the owner
 //! has changed since are dropped.
+use ink_ui::tr;
 use k4_platform::WifiState;
 use revive_core::weather::{forecast_url, geocode_url, load_weather, parse_forecast, parse_geocode, parse_ip_api, save_weather, Place, Weather, IP_API_URL};
 use revive_core::zones::tz_string;
@@ -184,7 +185,7 @@ impl WeatherTask {
                 eprintln!("home: weather: {NOT_FOUND}: {name}");
                 shell.set_location_not_found(Some(&name));
                 self.not_found = Some(name);
-                shell.tell_shown("settings", NOT_FOUND);
+                shell.tell_shown("settings", tr(NOT_FOUND));
                 true
             }
             Reply::Weather { mode, name, weather: mut w } if current(shell, mode, &name) => {

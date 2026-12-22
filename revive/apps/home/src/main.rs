@@ -122,7 +122,7 @@ fn run() -> std::io::Result<()> {
     let _ = std::fs::remove_file(paths.ui_state());
     if let Ok(text) = std::fs::read_to_string(paths.notice()) {
         let _ = std::fs::remove_file(paths.notice());
-        shell.tell(text);
+        shell.tell(ink_ui::lang::known(&text));
     }
     let mut weather = WeatherTask::start(paths.weather_cache(), &mut shell, |url: &str| http_get(url, WGET_TIMEOUT_S));
 

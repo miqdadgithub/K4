@@ -1,6 +1,6 @@
 //! The home screen as a whole: the five tabs, the layout, and getting frames onto the
 //! e-ink panel with as little refreshing as possible.
-use ink_ui::{draw_card, Canvas, Fonts, TextStyle, Weight, RefreshPolicy, MARGIN, SCREEN_H, SCREEN_W, TAB_BAR_H};
+use ink_ui::{draw_card, Canvas, Fonts, TextStyle, Weight, RefreshPolicy, MARGIN, SCREEN_H, SCREEN_W, TAB_BAR_H, fill, lang::turned, set_language, tr, Language};
 use k4_platform::{DeviceStatus, Display, GrayFrame, Key, Rect, Refresh, System, UpdateMode};
 use revive_core::layout::CONTENT;
 use revive_core::weather::Weather;
@@ -38,6 +38,14 @@ pub fn build_apps(manifests: &[AppManifest], agenda: SharedAgenda, settings: &Se
     ]
 }
 
+/// Puts on the chosen language and font.
+fn dress(s: &Settings, fonts: &Fonts, canvas: &mut Canvas) {
+    fonts.set_family(s.font);
+    let language = if s.language.drawable(fonts) { s.language } else { Language::English };
+    set_language(language);
+    canvas.mirrored = language.from_right();
+}
+
 pub struct Shell {
     apps: Vec<Box<dyn App>>,
     layout: TodayTabsLayout,
@@ -73,6 +81,9 @@ impl Shell {
         system: System,
     ) -> Self {
         let fonts = Rc::new(fonts);
+        fonts.set_library(paths.koreader_dir().join("fonts"));
+        let mut canvas = Canvas::new(SCREEN_W as u32, SCREEN_H as u32);
+        dress(&settings, &fonts, &mut canvas);
         let mut shell = Shell {
             apps: build_apps(manifests, agenda.clone(), &settings, paths, system.clone(), &fonts),
             layout: TodayTabsLayout::new(),
@@ -84,7 +95,7 @@ impl Shell {
             now,
             status,
             weather: None,
-            canvas: Canvas::new(SCREEN_W as u32, SCREEN_H as u32),
+            canvas,
             system,
             names: manifests.iter().map(|m| (m.exec.to_string_lossy().into_owned(), m.id.clone(), m.name.clone())).collect(),
         };
@@ -114,6 +125,7 @@ impl Shell {
             return Ok(());
         }
         self.settings = settings;
+        dress(&self.settings, &self.fonts, &mut self.canvas);
         for app in &mut self.apps {
             app.settings_changed(&self.settings);
         }
@@ -204,14 +216,14 @@ impl Shell {
     /// The text shown while home exits for a hand-off.
     pub fn handoff_message(&self, h: &Handoff) -> String {
         match h {
-            Handoff::ReturnToStock => "Starting the Amazon UI\u{2026}".into(),
+            Handoff::ReturnToStock => tr("Starting the Amazon interface…").into(),
             Handoff::LaunchExternal { program, .. } => {
-                let name = self.names.iter().find(|(exec, _, _)| exec == program).map(|(_, _, n)| n.as_str()).unwrap_or("the app");
-                format!("Opening {name}\u{2026}")
+                let name = self.names.iter().find(|(exec, _, _)| exec == program).map(|(_, _, n)| n.as_str()).unwrap_or(tr("the app"));
+                fill("Opening {1}…", &[&name])
             }
             Handoff::Launch { app_id } => {
-                let name = self.names.iter().find(|(_, id, _)| id == app_id).map(|(_, _, n)| n.as_str()).unwrap_or("the app");
-                format!("Opening {name}\u{2026}")
+                let name = self.names.iter().find(|(_, id, _)| id == app_id).map(|(_, _, n)| n.as_str()).unwrap_or(tr("the app"));
+                fill("Opening {1}…", &[&name])
             }
         }
     }
@@ -260,27 +272,31 @@ impl Shell {
     /// then asks the system to restart or turn off. Errors (screen or command) come back;
     /// a failed command is also told to the current tab.
     pub fn power<D: Display>(&mut self, presenter: &mut Presenter, d: &mut D, p: Power) -> io::Result<()> {
-        self.draw_screen_message(match p {
-            Power::Restart => "Restarting\u{2026}",
-            Power::Off => "Turning off\u{2026}",
-        });
+        self.draw_screen_message(tr(match p {
+            Power::Restart => "Restarting…",
+            Power::Off => "Turning off…",
+        }));
         presenter.present(d, &self.canvas.frame, true)?;
         let (r, failed) = match p {
-            Power::Restart => (self.system.restart(), "Could not restart"),
-            Power::Off => (self.system.power_off(), "Could not turn off"),
+            Power::Restart => (self.system.restart(), "Could not restart: {1}"),
+            Power::Off => (self.system.power_off(), "Could not turn off: {1}"),
         };
         if let Err(e) = &r {
-            self.tell(format!("{failed}: {e}"));
+            self.tell(fill(failed, &[e]));
         }
         r
     }
 
     pub fn on_gesture(&mut self, g: Gesture) -> AppAction {
+        let g = match g {
+            Gesture::Tap(key) => Gesture::Tap(turned(key)),
+            hold => hold,
+        };
         match self.layout.on_gesture(g, &mut self.apps, &mut self.selected) {
             // From the Settings tab; everything is drawn with them from now on.
             AppAction::SettingsChanged(s) => {
                 if let Err(e) = self.set_settings(s) {
-                    self.tell(format!("Could not save: {e}"));
+                    self.tell(fill("Could not save: {1}", &[&e]));
                 }
                 AppAction::Redraw
             }

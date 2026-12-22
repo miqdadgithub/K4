@@ -18,12 +18,6 @@ pub fn now_unix() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
-const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const MONTHS: [&str; 12] = [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September",
-    "October", "November", "December",
-];
-
 fn is_leap(year: i32) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
@@ -148,16 +142,6 @@ pub fn utc_stamp(unix_secs: i64) -> String {
     format!("{}T{:02}{:02}{:02}Z", d.to_ymd(), s / 3600, s % 3600 / 60, s % 60)
 }
 
-/// `"Fri 11 Dec"`.
-pub fn format_short_date(d: Date) -> String {
-    format!("{} {} {}", WEEKDAYS[d.weekday() as usize], d.day, &MONTHS[(d.month as usize - 1) % 12][..3])
-}
-
-/// `"December 2026"`.
-pub fn format_month(year: i32, month: u32) -> String {
-    format!("{} {}", MONTHS[(month as usize).clamp(1, 12) - 1], year)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,6 +153,5 @@ mod tests {
     #[test] fn grid_december_2026() { let g = month_grid(2026, 12); assert_eq!(g.len(), 5); assert_eq!(g[0][0], None); assert_eq!(g[0][1], Date::new(2026,12,1)); assert_eq!(g[4][3], Date::new(2026,12,31)); }
     #[test] fn ymd_roundtrip() { assert_eq!(Date::parse_ymd("20261211"), Date::new(2026,12,11)); assert_eq!(Date::parse_ymd("2026121"), None); assert_eq!(Date::parse_ymd("20261332"), None); }
     #[test] fn stamps() { assert_eq!(utc_stamp(0), "19700101T000000Z"); assert_eq!(utc_stamp(1_797_000_000), "20261211T144000Z"); }
-    #[test] fn wording() { assert_eq!(format_short_date(Date::new(2026,12,11).unwrap()), "Fri 11 Dec"); assert_eq!(format_month(2026,12), "December 2026"); }
     #[test] fn time_wraps() { assert_eq!(Time::new(23,30).unwrap().add_minutes(60), Time::new(0,30).unwrap()); assert_eq!(Time::new(14,30).unwrap().to_hms(), "143000"); }
 }

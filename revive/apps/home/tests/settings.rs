@@ -1,4 +1,4 @@
-use ink_ui::{Canvas, Fonts};
+use ink_ui::{set_language, Canvas, Family, Fonts, Language};
 use k4_platform::{DeviceStatus, Display, GrayFrame, Key, Rect, Refresh, System, WifiState};
 use revive_core::layout::CONTENT;
 use revive_core::{load_settings, App, AppAction, AppManifest, Gesture, Handoff, LocalTime, LocationMode, Paths, Placement, Power, RenderCx, Settings, TempUnit};
@@ -104,6 +104,7 @@ fn settings_shell(root: &TempRoot, sys: System) -> Shell {
     assert!(shell.focused());
     shell
 }
+const TO_TEMPERATURE: [Key; 6] = [Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Right];
 fn shell_tap(shell: &mut Shell, keys: &[Key]) -> AppAction {
     keys.iter().map(|&k| shell.on_gesture(Gesture::Tap(k))).last().unwrap()
 }
@@ -131,8 +132,8 @@ fn rows_in_order() {
     assert_eq!(
         a.labels(),
         [
-            "Your name", "Location", "Not found yet", "Temperature", "Wi-Fi", "Clock", "Time zone", "Text darkness", SAMPLE, "Full refresh every",
-            "Apps", "Restart Kindle", "Turn off", "Advanced", "About",
+            "Your name", "Language", "Font", "Text darkness", SAMPLE, "Location", "Not found yet", "Temperature", "Wi-Fi", "Clock", "Time zone",
+            "Full refresh every", "Apps", "Restart Kindle", "Turn off", "Advanced", "About",
         ]
     );
     assert_eq!(a.selected_label(), "Your name");
@@ -257,13 +258,13 @@ fn each_change_is_handed_to_the_shell() {
     let root = TempRoot::new("change");
     let (sys, _) = fake_system(Some("1"));
     let mut a = focused(&root, Settings::default(), vec![], sys);
+    go(&mut a, "Text darkness");
+    assert_eq!(changed(tap(&mut a, Key::Left)).text_darkness, 9);
+    assert_eq!(detail(&mut a, "Text darkness").as_deref(), Some("‹ 9 ›"));
     go(&mut a, "Temperature");
     assert_eq!(changed(tap(&mut a, Key::Right)).temp_unit, TempUnit::F);
     go(&mut a, "Clock");
     assert!(!changed(tap(&mut a, Key::Left)).clock_24h);
-    go(&mut a, "Text darkness");
-    assert_eq!(changed(tap(&mut a, Key::Left)).text_darkness, 9);
-    assert_eq!(detail(&mut a, "Text darkness").as_deref(), Some("‹ 9 ›"));
     go(&mut a, "Full refresh every");
     assert_eq!(changed(tap(&mut a, Key::Right)).full_refresh_every, 12);
     assert_eq!(detail(&mut a, "Full refresh every").as_deref(), Some("‹ 12 updates ›"));
@@ -281,8 +282,8 @@ fn shell_saves_changes_without_losing_newer_values() {
     let found = Settings { location_name: "Torino".into(), weather_lat: Some(45.1), weather_lon: Some(7.8), ..shell.settings().clone() };
     shell.set_settings(found).unwrap();
     assert_eq!(load_settings(&path).location_name, "Torino");
-    // Temperature is two rows down (the place line is skipped).
-    assert_eq!(shell_tap(&mut shell, &[Key::Down, Key::Down, Key::Right]), AppAction::Redraw);
+    // Temperature is five rows down (the sample and the place line are skipped).
+    assert_eq!(shell_tap(&mut shell, &TO_TEMPERATURE), AppAction::Redraw);
     let s = shell.settings().clone();
     assert_eq!((s.temp_unit, s.location_name.as_str(), s.weather_lat, s.weather_lon), (TempUnit::F, "Torino", Some(45.1), Some(7.8)));
     assert_eq!(load_settings(&path), s);
@@ -300,7 +301,7 @@ fn failed_save_keeps_the_change_and_says_so() {
     let (sys, _) = fake_system(Some("1"));
     let mut shell = settings_shell(&root, sys);
     assert!(!strip_has_ink(&mut shell));
-    assert_eq!(shell_tap(&mut shell, &[Key::Down, Key::Down, Key::Right]), AppAction::Redraw);
+    assert_eq!(shell_tap(&mut shell, &TO_TEMPERATURE), AppAction::Redraw);
     assert_eq!(shell.settings().temp_unit, TempUnit::F);
     assert!(strip_has_ink(&mut shell), "Could not save is shown");
 }
@@ -408,7 +409,7 @@ fn darkness_change_redraws_the_sample_and_everything_else() {
     let root = TempRoot::new("dark");
     let (sys, _) = fake_system(Some("1"));
     let mut shell = settings_shell(&root, sys);
-    for _ in 0..6 {
+    for _ in 0..3 {
         shell.on_gesture(Gesture::Tap(Key::Down));
     }
     shell.render();
@@ -418,7 +419,7 @@ fn darkness_change_redraws_the_sample_and_everything_else() {
     shell.render();
     let differs = |y0: i32, y1: i32| (y0..y1).any(|y| (0..600).any(|x| before.get(x, y as u32) != shell.canvas.frame.get(x, y as u32)));
     // The sample row sits under the Text darkness row: header 52, rows of 56.
-    let sample_y = CONTENT.y + 52 + 8 * 56;
+    let sample_y = CONTENT.y + 52 + 4 * 56;
     assert!(differs(sample_y, sample_y + 56), "sample redrawn");
     assert!(differs(0, 44), "top bar redrawn too");
     assert_eq!(load_settings(&root.paths().settings()).text_darkness, 9);
@@ -647,4 +648,62 @@ fn holding_left_or_right_repeats_only_where_it_moves() {
     shell_tap(&mut shell, &[Key::Left, Key::Left, Key::Down]);
     assert_eq!(shell.tab_titles()[shell.selected()], "Calendar");
     assert!(shell.focused() && shell.repeats(Key::Left));
+}
+
+#[test]
+fn language_and_font_change_every_screen_at_once() {
+    let root = TempRoot::new("language");
+    let (sys, _) = fake_system(Some("1"));
+    let mut shell = settings_shell(&root, sys);
+    let look = |shell: &mut Shell| {
+        shell.render();
+        shell.canvas.frame.pixels.clone()
+    };
+    let english = look(&mut shell);
+    // Language: a list with each language in its own words. Italian is the second.
+    shell_tap(&mut shell, &[Key::Down, Key::Select, Key::Down, Key::Select]);
+    assert_eq!(shell.settings().language, Language::Italian);
+    assert_eq!(shell.tab_titles(), ["Home", "Libri", "Calendario", "Attività", "Opzioni"]);
+    let italian = look(&mut shell);
+    assert!(italian != english);
+    // The next row is the font; it goes around.
+    shell_tap(&mut shell, &[Key::Down, Key::Left]);
+    assert_eq!(shell.settings().font, Family::Terminal);
+    assert!(look(&mut shell) != italian);
+    let saved = load_settings(&root.paths().settings());
+    assert_eq!((saved.language, saved.font), (Language::Italian, Family::Terminal));
+    set_language(Language::English);
+}
+
+#[test]
+fn arabic_starts_at_the_right_and_keys_point_where_they_go() {
+    let root = TempRoot::new("arabic");
+    let (sys, _) = fake_system(Some("1"));
+    let mut shell = settings_shell(&root, sys);
+    shell.set_settings(Settings { language: Language::Arabic, ..Settings::default() }).unwrap();
+    shell.render();
+    // The cursor row is black; its text starts at the right.
+    let y0 = CONTENT.y + 52;
+    let ink = |x0: u32, x1: u32| (y0 + 10..y0 + 50).any(|y| (x0..x1).any(|x| shell.canvas.frame.get(x, y as u32) > 128));
+    assert!(ink(540, 580) && !ink(580, 600));
+    // Home is the rightmost tab: Left goes to the next one.
+    shell_tap(&mut shell, &[Key::Home, Key::Left]);
+    assert_eq!(shell.selected(), 1);
+    shell_tap(&mut shell, &[Key::Right, Key::Right]);
+    assert_eq!(shell.selected(), 4);
+    set_language(Language::English);
+}
+
+#[test]
+fn japanese_needs_koreaders_letters() {
+    let root = TempRoot::new("japanese");
+    let (sys, _) = fake_system(Some("1"));
+    let mut a = focused(&root, Settings::default(), vec![], sys);
+    go(&mut a, "Language");
+    tap(&mut a, Key::Select);
+    go(&mut a, "日本語");
+    render(&mut a, &Settings::default());
+    assert_eq!(tap(&mut a, Key::Select), AppAction::Redraw);
+    assert!(a.message().unwrap().starts_with("KOReader has the letters"));
+    assert_eq!(a.settings().language, Language::English);
 }

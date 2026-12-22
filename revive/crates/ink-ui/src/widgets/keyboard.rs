@@ -2,6 +2,7 @@
 //! buttons type a space (next) and delete (previous) from anywhere.
 use crate::text::{TextStyle, Weight};
 use crate::widgets::draw_card;
+use crate::lang::{language, tr, turned, Language};
 use crate::{Canvas, Fonts};
 use k4_platform::{Key, Rect};
 
@@ -15,6 +16,14 @@ const ROWS_TOP: i32 = FIELD_H + 14;
 
 const LETTERS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-"];
 const SYMBOLS: [&str; 4] = ["1234567890", "!@#$%&*()/", ":;\"?+=_'.\\", "[]{}<>~^|`"];
+const ACCENTS: [&str; 4] = ["àáâäãåæçčć", "èéêëęìíîïı", "ñńòóôöõøœł", "ùúûüßşšğžż"];
+const ARABIC: [&str; 4] = ["ضصثقفغعهخح", "جدشسيبلاتن", "مكطذئءؤرىة", "وزظأإآ،؟.-"];
+
+/// The pages the `?123` key goes through, each with the text that key then shows.
+type Page = ([&'static str; 4], &'static str);
+const LATIN_PAGES: [Page; 3] = [(LETTERS, "abc"), (SYMBOLS, "?123"), (ACCENTS, "àéü")];
+// shortcut: no Japanese or Chinese typing (it needs a dictionary), until somebody asks for it.
+const ARABIC_PAGES: [Page; 3] = [(LETTERS, "abc"), (SYMBOLS, "?123"), (ARABIC, "ابت")];
 
 /// Bottom row: (start, width) in key-column units; total 10.
 const BOTTOM: [(f32, f32); 5] = [(0.0, 1.5), (1.5, 1.5), (3.0, 4.0), (7.0, 1.5), (8.5, 1.5)];
@@ -48,7 +57,8 @@ pub struct Keyboard {
     pub text: String,
     row: usize,
     col: usize,
-    symbols: bool,
+    /// Which of `pages`.
+    page: usize,
     shift: bool,
     caps: Caps,
 }
@@ -61,7 +71,10 @@ impl Keyboard {
 
     pub fn with_caps(initial: &str, caps: Caps) -> Self {
         let text = initial.chars().take(MAX_CHARS).collect();
-        let mut k = Keyboard { text, row: 1, col: 0, symbols: false, shift: false, caps };
+        let mut k = Keyboard { text, row: 1, col: 0, page: 0, shift: false, caps };
+        if language() == Language::Arabic && caps != Caps::None {
+            k.page = ARABIC_PAGES.len() - 1;
+        }
         k.auto_shift();
         k
     }
@@ -83,11 +96,21 @@ impl Keyboard {
         KeyboardEvent::Changed
     }
 
+    fn pages() -> &'static [Page; 3] {
+        if language() == Language::Arabic { &ARABIC_PAGES } else { &LATIN_PAGES }
+    }
+
     fn page(&self) -> &'static [&'static str; 4] {
-        if self.symbols {
-            &SYMBOLS
-        } else {
-            &LETTERS
+        &Self::pages()[self.page].0
+    }
+
+    /// The letter on the key, a capital after Shift (`ß` has none).
+    fn letter(&self, row: usize, col: usize) -> char {
+        let ch = self.page()[row].chars().nth(col).unwrap_or(' ');
+        let mut upper = ch.to_uppercase();
+        match (self.shift, upper.next(), upper.next()) {
+            (true, Some(big), None) => big,
+            _ => ch,
         }
     }
 
@@ -125,7 +148,7 @@ impl Keyboard {
         }
         self.text.push(ch);
         // Shift is for the next letter only; digits, symbols and space keep it.
-        if ch.is_ascii_alphabetic() {
+        if ch.is_alphabetic() {
             self.shift = false;
         }
         self.auto_shift();
@@ -133,19 +156,21 @@ impl Keyboard {
     }
 
     pub fn on_key(&mut self, key: Key) -> KeyboardEvent {
-        match key {
+        // The keyboard itself is never laid out from the right.
+        match turned(key) {
             Key::Menu => KeyboardEvent::Done,
             Key::Back => KeyboardEvent::Cancel,
             Key::LeftNext | Key::RightNext => self.type_char(' '),
             Key::LeftPrev | Key::RightPrev => self.delete(),
             Key::Keyboard => {
-                self.symbols = !self.symbols;
+                self.page = (self.page + 1) % Self::pages().len();
                 self.shift = false;
+                self.auto_shift();
                 KeyboardEvent::Changed
             }
-            Key::Left | Key::Right => {
+            k @ (Key::Left | Key::Right) => {
                 let n = Self::row_len(self.row);
-                self.col = if key == Key::Left { (self.col + n - 1) % n } else { (self.col + 1) % n };
+                self.col = if k == Key::Left { (self.col + n - 1) % n } else { (self.col + 1) % n };
                 KeyboardEvent::Changed
             }
             Key::Up | Key::Down => {
@@ -156,12 +181,10 @@ impl Keyboard {
             }
             Key::Select => {
                 if self.row != BOTTOM_ROW {
-                    let ch = self.page()[self.row].chars().nth(self.col).unwrap_or(' ');
-                    let ch = if self.shift && ch.is_ascii_lowercase() { ch.to_ascii_uppercase() } else { ch };
-                    return self.type_char(ch);
+                    return self.type_char(self.letter(self.row, self.col));
                 }
                 match self.col {
-                    B_SHIFT if !self.symbols => {
+                    B_SHIFT if self.page() != &SYMBOLS => {
                         self.shift = !self.shift;
                         KeyboardEvent::Changed
                     }
@@ -191,15 +214,14 @@ impl Keyboard {
 
     fn label(&self, row: usize, col: usize) -> String {
         if row != BOTTOM_ROW {
-            let ch = self.page()[row].chars().nth(col).unwrap_or(' ');
-            return if self.shift && ch.is_ascii_lowercase() { ch.to_ascii_uppercase() } else { ch }.to_string();
+            return self.letter(row, col).to_string();
         }
         match col {
-            B_SHIFT => "Shift".into(),
-            B_PAGE => if self.symbols { "abc" } else { "?123" }.into(),
+            B_SHIFT => tr("Shift").into(),
+            B_PAGE => Self::pages()[(self.page + 1) % Self::pages().len()].1.into(),
             B_SPACE => String::new(),
-            B_DEL => "Del".into(),
-            _ => "Done".into(),
+            B_DEL => tr("Del").into(),
+            _ => tr("OK").into(),
         }
     }
 
@@ -207,6 +229,12 @@ impl Keyboard {
     /// the bounding box of pixels that differ from the previous frame, so a cursor move
     /// still costs a small partial update; no key-only draw path is needed.
     pub fn draw(&self, c: &mut Canvas, f: &Fonts, area: Rect, darkness: u8) {
+        let mirrored = std::mem::replace(&mut c.mirrored, false);
+        self.draw_as_is(c, f, area, darkness);
+        c.mirrored = mirrored;
+    }
+
+    fn draw_as_is(&self, c: &mut Canvas, f: &Fonts, area: Rect, darkness: u8) {
         c.fill_rect(area, 255);
         let area_bottom = area.y + area.h;
         if area.h < FIELD_H || area.w < 40 {
@@ -246,8 +274,8 @@ impl Keyboard {
                     // Space bar: a thin rule instead of a label.
                     c.fill_rect(Rect { x: r.x + r.w / 2 - 40, y: r.y + KEY_H / 2 + 6, w: 80, h: 2 }, ink);
                 } else {
-                    let w = f.measure(&ks, &label);
-                    f.draw(c, &ks, r.x + (r.w - w) / 2, r.y + 34, &label, darkness);
+                    let w = f.measure(&ks, &label).min(r.w - 4);
+                    f.draw_fit(c, &ks, r.x + (r.w - w) / 2, r.y + 34, w, &label, darkness);
                 }
             }
         }
@@ -411,6 +439,29 @@ mod tests {
         let mut k = Keyboard::new("");
         press(&mut k, &[Key::Down, Key::Down, Key::Down, Key::Left]);
         assert_eq!(k.on_key(Key::Select), KeyboardEvent::Done);
+    }
+
+    #[test]
+    fn accents_and_arabic_letters_are_one_page_away() {
+        let mut k = Keyboard::with_caps("", Caps::First);
+        k.on_key(Key::Keyboard);
+        k.on_key(Key::Keyboard);
+        k.on_key(Key::Select);
+        assert_eq!(k.text, "È", "Shift works there too");
+        k.on_key(Key::Keyboard);
+        assert_eq!(k.page(), &LETTERS);
+        crate::set_language(Language::Arabic);
+        let mut k = Keyboard::with_caps("", Caps::First);
+        k.on_key(Key::Select);
+        // The shell has already turned the keys: this is the right-hand side.
+        k.on_key(Key::Left);
+        k.on_key(Key::Select);
+        assert_eq!(k.text, "جد");
+        assert_eq!(Keyboard::new("").page(), &LETTERS, "a password starts with Latin letters");
+        crate::set_language(Language::English);
+        for page in LATIN_PAGES.iter().chain(&ARABIC_PAGES) {
+            assert!(page.0.iter().all(|row| row.chars().count() == 10));
+        }
     }
 
     #[test]

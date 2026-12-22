@@ -1,4 +1,5 @@
 //! The Settings tab's rows: what each one is called, shows and hints at.
+use ink_ui::{fill, tr, Language};
 use k4_platform::DeviceStatus;
 use revive_core::zones::{city, ZONES};
 use revive_core::{AppManifest, LocationMode, Paths, Settings, TempUnit};
@@ -11,6 +12,8 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Row {
     Name,
+    Language,
+    Font,
     Location,
     /// The place found or typed, under Location.
     Place,
@@ -29,6 +32,8 @@ pub(crate) enum Row {
     App(usize),
     /// A city of `ZONES`.
     City(usize),
+    /// One of `Language::ALL`.
+    Speak(usize),
     NoApps,
     /// A network of the Wi-Fi page.
     Net(usize),
@@ -53,6 +58,9 @@ impl Row {
     pub(crate) fn label(self, s: &Settings, plugins: &[AppManifest]) -> String {
         let text = match self {
             Row::Name => "Your name",
+            Row::Language => "Language",
+            Row::Font => "Font",
+            Row::Speak(i) => return Language::ALL[i].name().into(),
             Row::Location => "Location",
             Row::Place => return place(s),
             Row::Temperature => "Temperature",
@@ -71,7 +79,7 @@ impl Row {
             Row::City(i) => return city(ZONES[i].0),
             Row::NoApps => "No apps installed",
             // Named by the page itself.
-            Row::Net(_) | Row::NetNote => "",
+            Row::Net(_) | Row::NetNote => return String::new(),
             Row::Remote => "Remote access",
             Row::RemoteNote => "Lets a computer with your key log in (SSH)",
             Row::Amazon => "Start the Amazon interface (until restart)",
@@ -81,30 +89,33 @@ impl Row {
             Row::Enable => "Enable Revive",
             Row::EnableNote => "Every restart then starts Revive",
         };
-        text.to_string()
+        tr(text).to_string()
     }
 
     /// The value at the right (`‹ … ›` for choices); `wifi` is `None` when not known.
     pub(crate) fn value(self, s: &Settings, plugins: &[AppManifest], wifi: Option<bool>, status: &DeviceStatus, paths: &Paths) -> Option<String> {
         let choice = |v: &str| Some(format!("‹ {v} ›"));
         match self {
-            Row::Name if s.user_name.trim().is_empty() => Some("Not set".into()),
+            Row::Name if s.user_name.trim().is_empty() => Some(tr("Not set").into()),
             Row::Name => Some(s.user_name.trim().to_string()),
-            Row::Location => choice(if s.location_mode == LocationMode::Manual { "Manual" } else { "Automatic" }),
+            Row::Language => Some(format!("{} ›", s.language.name())),
+            Row::Font => choice(s.font.name()),
+            Row::Speak(i) if Language::ALL[i] == s.language => Some(tr("Chosen").into()),
+            Row::Location => choice(if s.location_mode == LocationMode::Manual { tr("Manual") } else { tr("Automatic") }),
             Row::Temperature => choice(if s.temp_unit == TempUnit::F { "°F" } else { "°C" }),
             Row::Wifi => match wifi {
-                Some(on) => choice(if on { "On" } else { "Off" }),
-                None => Some("Unknown".into()),
+                Some(on) => choice(if on { tr("On") } else { tr("Off") }),
+                None => Some(tr("Unknown").into()),
             },
-            Row::Clock => choice(if s.clock_24h { "24-hour" } else { "12-hour" }),
-            Row::Zone if s.time_zone.is_empty() => Some("Not set ›".into()),
+            Row::Clock => choice(if s.clock_24h { tr("24-hour") } else { tr("12-hour") }),
+            Row::Zone if s.time_zone.is_empty() => Some(format!("{} ›", tr("Not set"))),
             Row::Zone => Some(format!("{} ›", city(&s.time_zone))),
-            Row::City(i) if ZONES[i].0 == s.time_zone => Some("Chosen".into()),
+            Row::City(i) if ZONES[i].0 == s.time_zone => Some(tr("Chosen").into()),
             Row::Darkness => choice(&s.text_darkness.to_string()),
-            Row::Refresh => choice(&format!("{} updates", s.full_refresh_every)),
+            Row::Refresh => choice(&fill("{1} updates", &[&s.full_refresh_every])),
             Row::Apps => Some(format!("{} ›", plugins.len())),
             Row::Advanced => Some("›".into()),
-            Row::Remote => Some(if s.remote_access { "On" } else { "Off" }.into()),
+            Row::Remote => Some(if s.remote_access { tr("On") } else { tr("Off") }.into()),
             Row::About => Some(format!("Revive {VERSION} · {} % · {}", status.battery_pct, free_space(paths))),
             _ => None,
         }
@@ -112,21 +123,22 @@ impl Row {
 
     /// The header hint while the cursor is on the row.
     pub(crate) fn hint(self) -> &'static str {
-        match self {
+        let hint = match self {
             Row::Name => "Select: edit",
             Row::Location => "Left/Right: mode · Select: city",
             Row::Wifi => "Left/Right: on, off · Select: networks",
             Row::Net(_) => "Select: connect",
-            Row::Temperature | Row::Clock | Row::Darkness | Row::Refresh => "Left/Right: change",
-            Row::Zone | Row::Apps | Row::Advanced | Row::App(_) => "Select: open",
-            Row::City(_) => "Select: choose",
+            Row::Font | Row::Temperature | Row::Clock | Row::Darkness | Row::Refresh => "Left/Right: change",
+            Row::Language | Row::Zone | Row::Apps | Row::Advanced | Row::App(_) => "Select: open",
+            Row::City(_) | Row::Speak(_) => "Select: choose",
             Row::Remote => "Select: change",
             Row::Restart | Row::TurnOff | Row::Amazon | Row::Disable | Row::Enable => "Hold Select",
-            _ => "",
-        }
+            _ => return "",
+        };
+        tr(hint)
     }
 
-    /// What a tap says on rows that act only on a held Select.
+    /// What a tap says (in English) on rows that act only on a held Select.
     pub(crate) fn hold_hint(self) -> Option<&'static str> {
         match self {
             Row::Restart => Some("Hold Select to restart the Kindle"),
@@ -142,8 +154,8 @@ impl Row {
 /// `Torino`, or what to do when no place is known.
 fn place(s: &Settings) -> String {
     match (s.location_name.trim(), s.location_mode) {
-        ("", LocationMode::Auto) => "Not found yet".into(),
-        ("", LocationMode::Manual) => "Select to type a city".into(),
+        ("", LocationMode::Auto) => tr("Not found yet").into(),
+        ("", LocationMode::Manual) => tr("Select to type a city").into(),
         (name, _) => name.to_string(),
     }
 }
@@ -153,7 +165,7 @@ fn place(s: &Settings) -> String {
 fn free_space(paths: &Paths) -> String {
     let dir = paths.us.parent().unwrap_or(Path::new("/mnt/us"));
     match free_bytes(dir) {
-        Some(b) => format!("{} free", format_size(b)),
+        Some(b) => fill("{1} free", &[&format_size(b)]),
         None => "—".into(),
     }
 }

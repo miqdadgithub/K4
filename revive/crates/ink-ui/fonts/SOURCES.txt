@@ -1,17 +1,28 @@
-Noto Sans Medium and Bold (static, hinted with ttfautohint), SIL Open Font License 1.1, subset to Latin.
-Upstream: https://github.com/notofonts/latin-greek-cyrillic
-Obtained from the Arch Linux package noto-fonts 1:2026.12.01-1 (built from the official notofonts releases):
-  /usr/share/fonts/noto/NotoSans-Medium.ttf, /usr/share/fonts/noto/NotoSans-Bold.ttf  (font version 2.015)
-Subset by tools/subset-fonts.sh (uvx --from fonttools pyftsubset, --layout-features=kern), unicodes:
-  U+0020-007E,U+00A0-017F,U+2010-2027,U+2030-203A,U+20AC,U+2122,U+2190-2194,U+21BB,U+2212,U+00B0
-Noto Sans Arabic Medium and Bold (static, hinting removed), SIL Open Font License 1.1, subset to the
-ready-joined Arabic and Persian letters, digits and signs that crates/ink-ui/src/rtl.rs uses.
-Upstream: https://github.com/notofonts/arabic (font version 2.013), from the same Arch package.
+All fonts here are under the SIL Open Font License 1.1 (OFL.txt), cut down to the letters Revive shows by
+tools/subset-fonts.sh. None has a reserved font name.
+
+Noto Sans and Noto Serif (Medium, Bold; version 2.015), Noto Sans Mono (Medium; 2.014)
+  https://github.com/notofonts/latin-greek-cyrillic
+Noto Sans Arabic (Medium, Bold; 2.013), only the ready-joined letters that ../src/rtl.rs uses
+  https://github.com/notofonts/arabic
+  All Noto files from the Arch Linux package noto-fonts 1:2026.12.01-1 (built from the official releases).
+Geist Pixel Square (1.000), from the npm package geist 1.10.0
+  https://github.com/vercel/geist-pixel-font
+Departure Mono (1.500), from the release v1.500
+  https://github.com/rektdeckard/departure-mono
+
+Greek, Cyrillic, Chinese, Japanese and Korean letters are not here: Revive reads them from the fonts of the
+KOReader on the Kindle.
+
 SHA-256:
-  2b212c0e300c9ae1a08b63df653774e1b20f474ee1900e66ee078ad248cef466  NotoSans-Medium.ttf
-  086d2d57b96c9af5f05b29c9b41623ff632ca5f69f5575a493d7ae3cc4e3f8c0  NotoSans-Bold.ttf
-  14bef6bb536e66403b38df8f86fceff586af66e17a127a67b8a4c551c42c1f1d  NotoSansArabic-Medium.ttf
+  4e3a4aa088622e48dbba97168a6211b03d2a2af2dbbafde0b9b45beb652ca52f  DepartureMono-Regular.ttf
+  195ef667f35d60025b5779cf86d6e17c8acfcaf85dadf89a80e9f13030f3b76d  GeistPixel-Square.ttf
   6d847620ddc8b5742c155f6639c408af35de144457093fa9f2f01c6158ad4035  NotoSansArabic-Bold.ttf
-OFL.txt: the package's /usr/share/licenses/noto-fonts/LICENSE is Apache-2.0 (not the font licence; the package
-metadata says OFL-1.1-no-RFN). OFL.txt here is the OFL 1.1 text from /usr/share/doc/systemd/LICENSES/OFL-1.1.txt
-(SPDX template) with the copyright lines taken from the fonts' own name tables.
+  14bef6bb536e66403b38df8f86fceff586af66e17a127a67b8a4c551c42c1f1d  NotoSansArabic-Medium.ttf
+  3cf928bc518fa013dc2dd0ccdcbb006762000e999fc04b5b5c588dc0546d7ee5  NotoSans-Bold.ttf
+  99beec068acb02a4e13486f8ab649899ab9781e95501a9854b15fcfd6a82a0c4  NotoSans-Medium.ttf
+  9e25ed9d1472f28f9faeaedacdd57c5e4b18c702b0f939a0c544b97e4dd788d0  NotoSansMono-Medium.ttf
+  b61d607c5f27599afa82c27660aa97ce14aab336726a576699765247edb09542  NotoSerif-Bold.ttf
+  a71937fd8fe8e1a3feb3e91cea04d77ff5555d6c2c9bd96db10da0d0d2055fd8  NotoSerif-Medium.ttf
+
+OFL.txt is the OFL 1.1 text (SPDX) with the copyright lines from the fonts' own name tables and licence files.

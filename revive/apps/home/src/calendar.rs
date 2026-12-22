@@ -8,14 +8,14 @@
 //!
 //! Cursor moves answer `RedrawQuiet`; opening or closing the editor, month changes, saves,
 //! deletes and ticks answer `Redraw`. Leaving the tab keeps an open editor.
-use ink_ui::{draw_header, ListRow, ListView, TextStyle, Weight, MARGIN};
+use ink_ui::{draw_header, ListRow, ListView, TextStyle, Weight, MARGIN, fill, tr};
 use k4_platform::{Key, Rect};
-use revive_cal::{now_unix, format_month, format_short_date, month_grid, Date};
-use revive_core::{App, AppAction, Gesture, LocalTime, RenderCx};
+use revive_cal::{now_unix, month_grid, Date};
+use revive_core::{format_month, App, AppAction, Gesture, LocalTime, RenderCx};
 
 use crate::agenda::{Agenda, SharedAgenda};
 use crate::editor::draw_message;
-use crate::event_choices::time_label;
+use crate::event_choices::{format_short_date, time_label};
 use crate::event_editor::{EventEditor, EventOutcome, ALL_DAY, NEW_EVENT, WEEKDAY_LETTERS};
 use crate::menu::{action, Menu, MenuEvent, HINT};
 use crate::tasks::READ_ONLY as TASKS_READ_ONLY;
@@ -58,7 +58,7 @@ pub struct CalendarApp {
 }
 
 fn could_not_save(e: std::io::Error) -> String {
-    format!("Could not save: {e}")
+    fill("Could not save: {1}", &[&e])
 }
 
 impl CalendarApp {
@@ -114,7 +114,7 @@ impl CalendarApp {
     pub fn message(&self) -> Option<&str> {
         match &self.message {
             Some(m) => Some(m),
-            None if self.agenda.borrow().calendar.read_only().is_some() => Some(READ_ONLY),
+            None if self.agenda.borrow().calendar.read_only().is_some() => Some(tr(READ_ONLY)),
             None => None,
         }
     }
@@ -124,7 +124,7 @@ impl CalendarApp {
         let mut out = Vec::new();
         for o in agenda.on(day) {
             let mut detail = match o.time {
-                None => ALL_DAY.to_string(),
+                None => tr(ALL_DAY).to_string(),
                 Some((s, e)) => format!("{}–{}", time_label(s, self.clock_24h), time_label(e, self.clock_24h)),
             };
             if o.repeating {
@@ -214,7 +214,7 @@ impl CalendarApp {
                     match event {
                         Some(e) => self.open(EventEditor::edit(&e, self.selected)),
                         None => {
-                            self.message = Some(OTHER_CALENDAR.into());
+                            self.message = Some(tr(OTHER_CALENDAR).into());
                             AppAction::Redraw
                         }
                     }
@@ -256,7 +256,7 @@ impl CalendarApp {
 
     fn open(&mut self, editor: EventEditor) -> AppAction {
         if self.agenda.borrow().calendar.read_only().is_some() {
-            self.message = Some(READ_ONLY.into());
+            self.message = Some(tr(READ_ONLY).into());
         } else {
             self.editor = Some(editor);
         }
@@ -328,7 +328,7 @@ impl CalendarApp {
         let (c, f) = (&mut *cx.canvas, cx.fonts);
         let x0 = area.x + (area.w - 7 * CELL_W) / 2;
         let head = TextStyle { weight: Weight::Bold, size: 16.0, grey: MUTED };
-        for (i, l) in WEEKDAY_LETTERS.iter().enumerate() {
+        for (i, l) in tr(WEEKDAY_LETTERS).split(' ').enumerate() {
             let w = f.measure(&head, l);
             f.draw(c, &head, x0 + i as i32 * CELL_W + (CELL_W - w) / 2, area.y + 21, l, dark);
         }
@@ -375,7 +375,7 @@ impl App for CalendarApp {
     }
 
     fn title(&self) -> &str {
-        "Calendar"
+        tr("Calendar")
     }
 
     fn render(&mut self, cx: &mut RenderCx, area: Rect) {
@@ -387,7 +387,7 @@ impl App for CalendarApp {
             editor.draw(cx.canvas, cx.fonts, area, message.as_deref(), self.clock_24h, dark);
             return;
         }
-        let body = draw_header(cx.canvas, cx.fonts, area, &self.header(), HINT, dark);
+        let body = draw_header(cx.canvas, cx.fonts, area, &self.header(), tr(HINT), dark);
         let body = draw_message(cx.canvas, cx.fonts, body, message.as_deref(), dark);
         let below = self.draw_grid(cx, body);
         if below.h < DAY_LABEL_H {

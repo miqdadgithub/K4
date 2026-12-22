@@ -1,21 +1,25 @@
-//! Text rendering with the embedded Noto Sans (Medium as `Regular`, and Bold); Arabic, in
-//! Noto Sans Arabic, is joined and turned right to left by `rtl`.
+//! Text rendering in the font the owner chose. A letter it lacks comes from Noto Sans, then
+//! from KOReader's fonts (Greek, Cyrillic, Chinese, Japanese, Korean). Arabic, in Noto Sans
+//! Arabic, is joined and turned right to left by `rtl`.
 //!
 //! Blending rule: for a pixel with glyph coverage `c` (0..=255), `a = (c/255)^g` with
 //! `g = 1.0 + (5 - darkness) * 0.12` (darkness clamped to 0..=10), and the pixel becomes
 //! `existing + (ink - existing) * a`. Higher darkness means a smaller exponent, so partial
 //! coverage gets more ink. Over white this is exactly `coverage_to_grey`.
+use crate::face::{Bitmap, Face};
 use crate::rtl;
 use crate::Canvas;
-use fontdue::{Font, FontSettings, Metrics};
-use k4_platform::Rect;
-use std::cell::{OnceCell, RefCell};
+use k4_platform::{map_file, Rect};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Weight {
     Regular,
     Bold,
+    /// Every letter equally wide, whatever font is chosen (code, drawings made of letters).
+    Code,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -26,14 +30,80 @@ pub struct TextStyle {
     pub grey: u8,
 }
 
+/// The fonts the owner can choose from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Family {
+    #[default]
+    Sans,
+    Serif,
+    /// Geist Pixel, made of squares.
+    Pixel,
+    /// Departure Mono, like an old terminal.
+    Terminal,
+}
+
+impl Family {
+    pub const ALL: [Family; 4] = [Family::Sans, Family::Serif, Family::Pixel, Family::Terminal];
+
+    /// The font's own name, also its name in the settings file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Family::Sans => "Noto Sans",
+            Family::Serif => "Noto Serif",
+            Family::Pixel => "Geist Pixel",
+            Family::Terminal => "Departure Mono",
+        }
+    }
+
+    /// Unknown names mean the default.
+    pub fn parse(name: &str) -> Family {
+        Family::ALL.into_iter().find(|f| f.name() == name).unwrap_or_default()
+    }
+
+    /// Its file for normal and for bold text; one file for both is made bolder here.
+    fn files(self) -> [usize; 2] {
+        match self {
+            Family::Sans => [0, 1],
+            Family::Serif => [2, 3],
+            Family::Pixel => [4, 4],
+            Family::Terminal => [5, 5],
+        }
+    }
+}
+
+const FILES: [&[u8]; 9] = [
+    include_bytes!("../fonts/NotoSans-Medium.ttf"),
+    include_bytes!("../fonts/NotoSans-Bold.ttf"),
+    include_bytes!("../fonts/NotoSerif-Medium.ttf"),
+    include_bytes!("../fonts/NotoSerif-Bold.ttf"),
+    include_bytes!("../fonts/GeistPixel-Square.ttf"),
+    include_bytes!("../fonts/DepartureMono-Regular.ttf"),
+    include_bytes!("../fonts/NotoSansMono-Medium.ttf"),
+    include_bytes!("../fonts/NotoSansArabic-Medium.ttf"),
+    include_bytes!("../fonts/NotoSansArabic-Bold.ttf"),
+];
+const CODE: usize = 6;
+const ARABIC: usize = 7;
+/// Files of KOReader's font folder, tried for letters none of ours has.
+const LIBRARY: [&str; 2] = ["noto/NotoSans-Regular.ttf", "noto/NotoSansCJKsc-Regular.otf"];
+
+/// Letters kept ready; a long Chinese text would otherwise fill the memory.
+const CACHED: usize = 4000;
+
 type GlyphKey = (char, Weight, u32);
 
+struct Glyph {
+    advance: f32,
+    /// Built when it is first drawn: much text is only measured.
+    bitmap: OnceCell<Bitmap>,
+}
+
 pub struct Fonts {
-    regular: Font, // Noto Sans Medium
-    bold: Font,
-    /// Medium and Bold, read when the first Arabic letter is drawn.
-    arabic: OnceCell<[Font; 2]>,
-    cache: RefCell<HashMap<GlyphKey, (Metrics, Vec<u8>)>>,
+    family: Cell<Family>,
+    /// `FILES`, then `LIBRARY`: each read when its first letter is needed.
+    faces: [OnceCell<Option<Face>>; FILES.len() + LIBRARY.len()],
+    library: RefCell<PathBuf>,
+    cache: RefCell<HashMap<GlyphKey, Glyph>>,
     shades: RefCell<Shades>,
 }
 
@@ -67,70 +137,83 @@ pub fn coverage_to_grey(coverage: u8, ink: u8, darkness: u8) -> u8 {
     v.round().clamp(0.0, 255.0) as u8
 }
 
-fn load(font: &[u8]) -> Font {
-    Font::from_bytes(font, FontSettings::default()).expect("embedded font is valid")
-}
-
 impl Fonts {
     pub fn embedded() -> Fonts {
         Fonts {
-            regular: load(include_bytes!("../fonts/NotoSans-Medium.ttf")),
-            bold: load(include_bytes!("../fonts/NotoSans-Bold.ttf")),
-            arabic: OnceCell::new(),
+            family: Cell::default(),
+            faces: std::array::from_fn(|_| OnceCell::new()),
+            library: RefCell::default(),
             cache: RefCell::new(HashMap::new()),
             shades: RefCell::new(Shades::new(10)),
         }
     }
 
-    fn font(&self, w: Weight, c: char) -> &Font {
+    /// Letters that none of our fonts has come from KOReader's `fonts` folder.
+    pub fn set_library(&self, koreader_fonts: PathBuf) {
+        self.library.replace(koreader_fonts);
+    }
+
+    pub fn set_family(&self, family: Family) {
+        if self.family.replace(family) != family {
+            self.cache.borrow_mut().clear();
+        }
+    }
+
+    fn face(&self, i: usize) -> Option<&Face> {
+        let load = || match FILES.get(i) {
+            Some(file) => Face::parse(file),
+            None => Face::parse(map_file(&self.library.borrow().join(LIBRARY[i - FILES.len()])).ok()?),
+        };
+        self.faces[i].get_or_init(load).as_ref()
+    }
+
+    /// The font for `c`, and whether to make its strokes bolder; `None` if no font has it.
+    fn pick(&self, weight: Weight, c: char) -> Option<(&Face, bool)> {
+        let bold = weight == Weight::Bold;
         if rtl::arabic(c) {
-            let fonts = self.arabic.get_or_init(|| {
-                [load(include_bytes!("../fonts/NotoSansArabic-Medium.ttf")), load(include_bytes!("../fonts/NotoSansArabic-Bold.ttf"))]
-            });
-            return &fonts[(w == Weight::Bold) as usize];
+            return self.face(ARABIC + bold as usize).map(|f| (f, false));
         }
-        match w {
-            Weight::Regular => &self.regular,
-            Weight::Bold => &self.bold,
-        }
+        let own = self.family.get().files();
+        let first = if weight == Weight::Code { CODE } else { own[bold as usize] };
+        // The font for code also has arrows, ticks and lines for drawings.
+        let ours = [(first, bold && own[0] == own[1]), (bold as usize, false), (CODE, bold)];
+        let theirs = (FILES.len()..self.faces.len()).map(|i| (i, bold));
+        ours.into_iter().chain(theirs).find_map(|(i, bolder)| self.face(i).filter(|f| f.has(c)).map(|f| (f, bolder)))
     }
 
-    /// Metrics and coverage bitmap of `c`: from the font, or drawn here for the few marks
-    /// the embedded fonts lack (`↻`).
-    fn rasterize(&self, c: char, weight: Weight, size: f32) -> (Metrics, Vec<u8>) {
-        let f = self.font(weight, c);
-        if c == REPEAT_MARK && !f.has_glyph(c) {
-            return repeat_glyph(size, weight == Weight::Bold);
+    /// Runs `f` on the letter, from the cache or read from its font. The few marks that no
+    /// font has (`↻`) are drawn here.
+    fn glyph<R>(&self, style: &TextStyle, c: char, f: impl FnOnce(&Glyph) -> R) -> R {
+        let mut cache = self.cache.borrow_mut();
+        if cache.len() > CACHED {
+            cache.clear();
         }
-        f.rasterize(c, size)
+        f(cache.entry((c, style.weight, style.size.to_bits())).or_insert_with(|| {
+            let advance = match self.pick(style.weight, c) {
+                Some((face, _)) => face.advance(c, style.size),
+                None if c == REPEAT_MARK => repeat_advance(style.size),
+                None => self.face(0).map_or(0.0, |f| f.advance(c, style.size)),
+            };
+            Glyph { advance, bitmap: OnceCell::new() }
+        }))
     }
 
-    fn advance(&self, style: &TextStyle, c: char, next: Option<char>) -> f32 {
-        let f = self.font(style.weight, c);
-        if c == REPEAT_MARK && !f.has_glyph(c) {
-            return repeat_advance(style.size);
+    fn rasterize(&self, style: &TextStyle, c: char) -> Bitmap {
+        match self.pick(style.weight, c) {
+            Some((face, true)) => face.draw(c, style.size).bolder((style.size / 24.0).round().max(1.0) as usize),
+            Some((face, false)) => face.draw(c, style.size),
+            None if c == REPEAT_MARK => repeat_glyph(style.size, style.weight == Weight::Bold),
+            None => self.face(0).map_or_else(Bitmap::default, |f| f.draw(c, style.size)),
         }
-        let mut a = f.metrics(c, style.size).advance_width;
-        // Kerning pairs are of one font.
-        if let Some(n) = next.filter(|&n| rtl::arabic(n) == rtl::arabic(c)) {
-            a += f.horizontal_kern(c, n, style.size).unwrap_or(0.0);
-        }
-        a
     }
 
     fn width_f(&self, style: &TextStyle, text: &str) -> f32 {
-        let text = rtl::visual(text);
-        let mut it = text.chars().peekable();
-        let mut w = 0.0;
-        while let Some(c) = it.next() {
-            w += self.advance(style, c, it.peek().copied());
-        }
-        w
+        rtl::visual(text).chars().map(|c| self.glyph(style, c, |g| g.advance)).sum()
     }
 
-    /// True if the embedded fonts can draw `c` (they are cut to Latin and Arabic).
+    /// True if there is a font that can draw `c`.
     pub fn has_glyph(&self, c: char) -> bool {
-        rtl::known(c) || self.font(Weight::Regular, c).has_glyph(c)
+        rtl::known(c) || self.pick(Weight::Regular, c).is_some()
     }
 
     /// `text` broken at spaces into lines of at most `max_w` pixels, at most `max_lines` of
@@ -157,47 +240,51 @@ impl Fonts {
     }
 
     /// Draws `text` with its left edge at `x` and baseline at `baseline`; nothing is
-    /// drawn at or beyond `clip_x` (exclusive). Returns the measured width.
+    /// drawn at or beyond `clip_x` (exclusive). Returns the measured width. On a mirrored
+    /// canvas the text stands at the mirrored place, itself unmirrored.
     fn run(&self, canvas: &mut Canvas, style: &TextStyle, x: i32, baseline: i32, text: &str, darkness: u8, clip_x: i32) -> i32 {
         let text = rtl::visual(text);
+        let width: f32 = text.chars().map(|c| self.glyph(style, c, |g| g.advance)).sum();
+        let (x, clip) = match canvas.mirrored {
+            true => {
+                let w = canvas.frame.width as i32;
+                (w - x - width.round() as i32, w.saturating_sub(clip_x)..i32::MAX)
+            }
+            false => (x, i32::MIN..clip_x),
+        };
         let mut pen = x as f32;
-        let mut it = text.chars().peekable();
         let mut touched: Option<Rect> = None;
         let mut shades = self.shades.borrow_mut();
         if shades.darkness != darkness {
             *shades = Shades::new(darkness);
         }
-        while let Some(c) = it.next() {
-            let key = (c, style.weight, style.size.to_bits());
-            let mut cache = self.cache.borrow_mut();
-            let (m, bitmap) = cache
-                .entry(key)
-                .or_insert_with(|| self.rasterize(c, style.weight, style.size));
-            let gx = (pen.round() as i32).saturating_add(m.xmin);
-            let gy = baseline.saturating_sub(m.height as i32).saturating_sub(m.ymin);
-            for row in 0..m.height {
-                for col in 0..m.width {
-                    let cov = bitmap[row * m.width + col];
-                    let px = gx.saturating_add(col as i32);
-                    if cov == 0 || px >= clip_x {
-                        continue;
+        for c in text.chars() {
+            pen += self.glyph(style, c, |g| {
+                let m = g.bitmap.get_or_init(|| self.rasterize(style, c));
+                let gx = (pen.round() as i32).saturating_add(m.xmin);
+                let gy = baseline.saturating_sub(m.height as i32).saturating_sub(m.ymin);
+                for (row, line) in m.coverage.chunks_exact(m.width.max(1)).enumerate() {
+                    for (col, &cov) in line.iter().enumerate() {
+                        let px = gx.saturating_add(col as i32);
+                        if cov != 0 && clip.contains(&px) {
+                            canvas.blend_seen(px, gy.saturating_add(row as i32), style.grey, shades.alpha[cov as usize]);
+                        }
                     }
-                    canvas.blend_pixel(px, gy.saturating_add(row as i32), style.grey, shades.alpha[cov as usize]);
                 }
-            }
-            if m.width > 0 && m.height > 0 {
-                let r = Rect { x: gx, y: gy, w: (m.width as i32).min(clip_x.saturating_sub(gx)), h: m.height as i32 };
-                if r.w > 0 {
-                    touched = Some(touched.map_or(r, |t| t.union(r)));
+                if m.width > 0 && m.height > 0 {
+                    let left = gx.max(clip.start);
+                    let r = Rect { x: left, y: gy, w: gx.saturating_add(m.width as i32).min(clip.end).saturating_sub(left), h: m.height as i32 };
+                    if r.w > 0 {
+                        touched = Some(touched.map_or(r, |t| t.union(r)));
+                    }
                 }
-            }
-            drop(cache);
-            pen += self.advance(style, c, it.peek().copied());
+                g.advance
+            });
         }
         if let Some(r) = touched {
-            canvas.mark_dirty(r);
+            canvas.mark_seen(r);
         }
-        (pen - x as f32).round() as i32
+        width.round() as i32
     }
 
     /// Draws text; returns the width drawn (equal to `measure`).
@@ -246,7 +333,7 @@ thread_local! {
 
 /// A clockwise open circle arrow about cap height, standing on the baseline: a ring open
 /// at the top with an arrowhead on its upper-left end. Coverage by 4×4 supersampling.
-fn repeat_glyph(size: f32, bold: bool) -> (Metrics, Vec<u8>) {
+fn repeat_glyph(size: f32, bold: bool) -> Bitmap {
     use std::f32::consts::PI;
     #[cfg(test)]
     REPEAT_BUILDS.with(|n| n.set(n.get() + 1));
@@ -289,15 +376,7 @@ fn repeat_glyph(size: f32, bold: bool) -> (Metrics, Vec<u8>) {
             bitmap[y * n + x] = (hits * 255 / 16) as u8;
         }
     }
-    let metrics = Metrics {
-        xmin: (size * 0.06).round() as i32,
-        ymin: -1,
-        width: n,
-        height: n,
-        advance_width: repeat_advance(size),
-        ..Metrics::default()
-    };
-    (metrics, bitmap)
+    Bitmap { xmin: (size * 0.06).round() as i32, ymin: -1, width: n, height: n, coverage: bitmap }
 }
 
 #[cfg(test)]
@@ -320,6 +399,51 @@ mod tests {
         assert!("Les Misérables · Œuvre – ½".chars().all(|c| f.has_glyph(c)));
         assert!("كتاب الأدب، ١٢ گ".chars().filter(|c| *c != ' ').all(|c| f.has_glyph(c)));
         assert!(!f.has_glyph('書'));
+    }
+
+    #[test]
+    fn letters_none_of_ours_has_come_from_the_library() {
+        let dir = std::env::temp_dir().join(format!("revive-library-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("noto")).unwrap();
+        std::fs::write(dir.join(LIBRARY[0]), include_bytes!("../tests/omega.ttf")).unwrap();
+        assert!(!Fonts::embedded().has_glyph('Ω'));
+        let f = Fonts::embedded();
+        f.set_library(dir.clone());
+        assert!(f.has_glyph('Ω') && !f.has_glyph('書'));
+        assert!(f.measure(&reg(), "Ω") > 10);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn every_family_draws_european_text_and_has_a_bold() {
+        let f = Fonts::embedded();
+        let ink = |weight| {
+            let mut c = Canvas::new(300, 40);
+            f.draw(&mut c, &TextStyle { weight, ..reg() }, 4, 30, "Perché è così? Œuvre", 6);
+            c.frame.pixels.iter().map(|&p| 255 - p as u32).sum::<u32>()
+        };
+        let mut seen = Vec::new();
+        for family in Family::ALL {
+            f.set_family(family);
+            assert_eq!(Family::parse(family.name()), family);
+            let face = f.face(family.files()[0]).unwrap();
+            assert!("ÀàÇçÈéÎïÑñÖöŒœÜüßŞşĞğŁłŘř…–—‹›«»·°€−“”".chars().all(|c| face.has(c)), "{}", family.name());
+            assert!(ink(Weight::Bold) > ink(Weight::Regular) * 11 / 10, "{}", family.name());
+            assert!(!seen.contains(&ink(Weight::Regular)), "a font of its own");
+            seen.push(ink(Weight::Regular));
+        }
+        assert_eq!(Family::parse("Comic Sans"), Family::Sans);
+    }
+
+    #[test]
+    fn mirrored_text_stands_at_the_other_side_and_still_reads() {
+        let f = Fonts::embedded();
+        let (mut plain, mut mirrored) = (Canvas::new(300, 40), Canvas::new(300, 40));
+        mirrored.mirrored = true;
+        let w = f.draw(&mut plain, &reg(), 300 - 10 - f.measure(&reg(), "Tasks 12"), 30, "Tasks 12", 6);
+        assert_eq!(f.draw_fit(&mut mirrored, &reg(), 10, 30, 200, "Tasks 12", 6), w);
+        assert!(plain.frame.pixels == mirrored.frame.pixels);
+        assert_eq!(plain.take_dirty(), mirrored.take_dirty());
     }
 
     #[test]

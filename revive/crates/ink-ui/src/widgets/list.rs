@@ -1,7 +1,7 @@
 //! Scrolling list of rows with an optional checkbox and right-aligned detail.
 use crate::text::{TextStyle, Weight};
 use crate::widgets::{draw_icon, Icon, MARGIN, MUTED};
-use crate::{Canvas, Fonts};
+use crate::{fill, Canvas, Fonts};
 use k4_platform::Rect;
 
 pub const ROW_H: i32 = 56;
@@ -75,7 +75,7 @@ impl ListView {
         if len <= visible {
             return hint.into();
         }
-        let page = format!("Page {} of {}", self.selected.min(len - 1) / visible + 1, len.div_ceil(visible));
+        let page = fill("Page {1} of {2}", &[&(self.selected.min(len - 1) / visible + 1), &len.div_ceil(visible)]);
         if hint.is_empty() { page } else { format!("{page} · {hint}") }
     }
 

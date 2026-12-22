@@ -50,9 +50,11 @@ pub fn draw_header(c: &mut Canvas, f: &Fonts, area: Rect, title: &str, hint: &st
     c.fill_rect(Rect { x: area.x, y: area.y, w: area.w, h: HEADER_H }, 255);
     let hs = HEADER_HINT;
     let right = area.x + area.w - MARGIN;
-    let hw = if hint.is_empty() { 0 } else { f.measure(&hs, hint) };
+    // The title first: a hint too long for the rest (in some languages) is cut.
+    let room = area.w - 2 * MARGIN - 12 - f.measure(&HEADER_TITLE, title).min(area.w / 2);
+    let hw = if hint.is_empty() { 0 } else { f.measure(&hs, hint).min(room) };
     if hw > 0 {
-        f.draw(c, &hs, right - hw, area.y + 32, hint, darkness);
+        f.draw_fit(c, &hs, right - hw, area.y + 32, hw, hint, darkness);
     }
     let gap = if hw > 0 { hw + 12 } else { 0 };
     f.draw_fit(c, &HEADER_TITLE, area.x + MARGIN, area.y + 36, area.w - 2 * MARGIN - gap, title, darkness);

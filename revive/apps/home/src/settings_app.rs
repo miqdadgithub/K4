@@ -11,19 +11,20 @@
 //! Revive act only on a held Select while the list is focused (a tap only says to hold),
 //! and focus always enters on the top row. Cursor moves answer `RedrawQuiet`, changes
 //! `Redraw`.
-use ink_ui::{draw_header, ListRow, ListView, RowStyle, TextStyle, Weight, MARGIN};
+use ink_ui::{draw_header, ListRow, ListView, RowStyle, TextStyle, Weight, MARGIN, fill, tr};
 use k4_platform::{DeviceStatus, Key, Rect, System};
 use revive_core::zones::ZONES;
 use revive_core::{write_atomic, App, AppAction, AppManifest, Gesture, Handoff, LocationMode, Paths, Power, RenderCx, Settings, TempUnit};
 
 use crate::editor::{draw_message, page_rows, TextInput, KEYBOARD_HINT};
-use ink_ui::Caps;
+use ink_ui::{Caps, Family, Language};
 use crate::settings_rows::Row;
 pub use crate::settings_rows::SAMPLE;
 use crate::today::MUTED;
 use crate::wifi_page::{Choice, WifiPage};
 use std::time::Instant;
 
+const NEEDS_FONTS: &str = "KOReader has the letters for this language; install it first";
 pub const DISABLED: &str = "Revive is off from the next restart";
 pub const ENABLED: &str = "Revive is on again";
 const REFRESH_CHOICES: [u32; 4] = [4, 8, 12, 16];
@@ -32,6 +33,7 @@ const REFRESH_CHOICES: [u32; 4] = [4, 8, 12, 16];
 enum Page {
     Main,
     Zones,
+    Languages,
     Apps,
     Wifi,
     Advanced,
@@ -66,6 +68,8 @@ pub struct SettingsApp {
     message: Option<String>,
     /// The typed city the weather could not find.
     not_found: Option<String>,
+    /// There is a font with Japanese and Chinese letters.
+    draws_all: bool,
 }
 
 impl SettingsApp {
@@ -88,6 +92,7 @@ impl SettingsApp {
             networks: None,
             message: None,
             not_found: None,
+            draws_all: true,
         }
     }
 
@@ -139,9 +144,10 @@ impl SettingsApp {
         use Row::*;
         match self.page {
             Page::Main => {
-                vec![Name, Location, Place, Temperature, Wifi, Clock, Zone, Darkness, Sample, Refresh, Apps, Restart, TurnOff, Advanced, About]
+                vec![Name, Language, Font, Darkness, Sample, Location, Place, Temperature, Wifi, Clock, Zone, Refresh, Apps, Restart, TurnOff, Advanced, About]
             }
             Page::Zones => (0..ZONES.len()).map(City).collect(),
+            Page::Languages => (0..ink_ui::Language::ALL.len()).map(Speak).collect(),
             Page::Wifi => match self.networks.as_ref().map_or(0, |p| p.networks().len()) {
                 0 => vec![NetNote],
                 n => (0..n).map(Net).collect(),
@@ -169,7 +175,7 @@ impl SettingsApp {
         let s = &self.settings;
         let name = s.location_name.trim();
         if row == Row::Place && s.location_mode == LocationMode::Manual && self.not_found.as_deref() == Some(name) {
-            return format!("{name} · not found");
+            return fill("{1} · not found", &[&name]);
         }
         row.label(s, &self.plugins)
     }
@@ -221,7 +227,7 @@ impl SettingsApp {
             }
             Err(e) => {
                 self.wifi = None;
-                self.message = Some(format!("Could not switch Wi-Fi: {e}"));
+                self.message = Some(fill("Could not switch Wi-Fi: {1}", &[&e]));
             }
         }
         AppAction::Redraw
@@ -275,6 +281,15 @@ impl SettingsApp {
                     Some(&n) => self.update(|s| s.full_refresh_every = n),
                     None => AppAction::RedrawQuiet,
                 }
+            }
+            Row::Font => self.update(|s| {
+                let (n, at) = (Family::ALL.len(), Family::ALL.iter().position(|&f| f == s.font).unwrap_or(0));
+                s.font = Family::ALL[(at + if up { 1 } else { n - 1 }) % n];
+            }),
+            Row::Language if up => {
+                let a = self.open(Page::Languages);
+                self.list.selected = Language::ALL.iter().position(|&l| l == self.settings.language).unwrap_or(0);
+                a
             }
             Row::Zone if up => {
                 let a = self.open(Page::Zones);
@@ -356,9 +371,15 @@ impl SettingsApp {
                 let choice = page.select(i, Instant::now());
                 return self.chosen(choice);
             }
-            Row::Temperature | Row::Clock | Row::Zone | Row::Apps | Row::Advanced => return self.change(row, true),
+            Row::Language | Row::Font | Row::Temperature | Row::Clock | Row::Zone | Row::Apps | Row::Advanced => return self.change(row, true),
             // Select only: a second Right after opening the page must not let anybody in.
             Row::Remote => return self.toggle_remote(),
+            Row::Speak(i) if !self.draws_all && matches!(Language::ALL[i], Language::Japanese | Language::Chinese) => NEEDS_FONTS,
+            Row::Speak(i) => {
+                let a = self.update(|s| s.language = Language::ALL[i]);
+                self.close_page();
+                return if a == AppAction::RedrawQuiet { AppAction::Redraw } else { a };
+            }
             Row::City(i) => {
                 let a = self.update(|s| s.time_zone = ZONES[i].0.into());
                 self.close_page();
@@ -380,7 +401,7 @@ impl SettingsApp {
                 None => return AppAction::None,
             },
         };
-        self.message = Some(hold.into());
+        self.message = Some(tr(hold).into());
         AppAction::Redraw
     }
 
@@ -391,16 +412,16 @@ impl SettingsApp {
             Row::Amazon => AppAction::Handoff(Handoff::ReturnToStock),
             Row::Disable => {
                 self.message = Some(match std::fs::remove_file(self.paths.enabled_flag()) {
-                    Ok(()) => DISABLED.into(),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => DISABLED.into(),
-                    Err(e) => format!("Could not switch Revive off: {e}"),
+                    Ok(()) => tr(DISABLED).into(),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => tr(DISABLED).into(),
+                    Err(e) => fill("Could not switch Revive off: {1}", &[&e]),
                 });
                 AppAction::Redraw
             }
             Row::Enable => {
                 self.message = Some(match write_atomic(&self.paths.enabled_flag(), b"") {
-                    Ok(()) => ENABLED.into(),
-                    Err(e) => format!("Could not switch Revive on: {e}"),
+                    Ok(()) => tr(ENABLED).into(),
+                    Err(e) => fill("Could not switch Revive on: {1}", &[&e]),
                 });
                 AppAction::Redraw
             }
@@ -438,18 +459,18 @@ impl App for SettingsApp {
     }
 
     fn title(&self) -> &str {
-        "Settings"
+        tr("Settings")
     }
 
     fn render(&mut self, cx: &mut RenderCx, area: Rect) {
         let dark = cx.settings.text_darkness;
         if self.input.is_open() {
             let (title, note) = match self.typing {
-                Typing::Name => ("Your name", "Shown in the greeting on Home".into()),
-                Typing::City => ("City", "The weather is shown for this place".into()),
-                Typing::Password => ("Wi-Fi password", format!("For {}", self.selected_label())),
+                Typing::Name => ("Your name", tr("Shown in the greeting on Home").into()),
+                Typing::City => ("City", tr("The weather is shown for this place").into()),
+                Typing::Password => ("Wi-Fi password", fill("For {1}", &[&self.selected_label()])),
             };
-            let body = draw_header(cx.canvas, cx.fonts, area, title, KEYBOARD_HINT, dark);
+            let body = draw_header(cx.canvas, cx.fonts, area, tr(title), tr(KEYBOARD_HINT), dark);
             let style = TextStyle { weight: Weight::Regular, size: 19.0, grey: MUTED };
             cx.fonts.draw_fit(cx.canvas, &style, body.x + MARGIN, body.y + 36, body.w - 2 * MARGIN, &note, dark);
             self.input.draw(cx.canvas, cx.fonts, area, dark);
@@ -458,14 +479,16 @@ impl App for SettingsApp {
         let title = match self.page {
             Page::Main => "Settings",
             Page::Zones => "Time zone",
+            Page::Languages => "Language",
             Page::Apps => "Apps",
             Page::Wifi => "Wi-Fi networks",
             Page::Advanced => "Advanced",
         };
+        self.draws_all = Language::Japanese.drawable(cx.fonts);
         let kinds = self.kinds();
         self.settle(&kinds);
         let hint = self.list.page_hint(kinds.len(), page_rows(area), self.hint());
-        let body = draw_header(cx.canvas, cx.fonts, area, title, &hint, dark);
+        let body = draw_header(cx.canvas, cx.fonts, area, tr(title), &hint, dark);
         let body = draw_message(cx.canvas, cx.fonts, body, self.message.as_deref(), dark);
         self.shown = ListView::visible(body);
         let shown = self.rows(cx.status);

@@ -294,7 +294,7 @@ fn handoff_draws_a_message_as_partial_update() {
     p.present(&mut d, &shell.canvas.frame, true).unwrap();
     let launch = Handoff::LaunchExternal { program: "/mnt/us/koreader/run.sh".into(), args: vec![], handles_power: true };
     assert_eq!(shell.handoff_message(&launch), "Opening koreader app\u{2026}");
-    assert_eq!(shell.handoff_message(&Handoff::ReturnToStock), "Starting the Amazon UI\u{2026}");
+    assert_eq!(shell.handoff_message(&Handoff::ReturnToStock), "Starting the Amazon interface…");
     let before = shell.canvas.frame.clone();
     shell.announce_handoff(&mut p, &mut d, &launch).unwrap();
     assert_ne!(shell.canvas.frame.pixels, before.pixels);

@@ -1,9 +1,11 @@
 //! Editor plumbing shared by the Tasks (and later Calendar) editors: the on-screen keyboard
 //! for a text field, the date choice row, the one-line message strip, delete confirmation,
 //! and the task editor itself.
-use ink_ui::{draw_form, draw_header, Canvas, Caps, Fonts, FormRow, Keyboard, KeyboardEvent, ListView, TextStyle, Weight, HEADER_H, KEYBOARD_H, MARGIN};
+use ink_ui::{draw_form, draw_header, Canvas, Caps, Fonts, FormRow, Keyboard, KeyboardEvent, ListView, TextStyle, Weight, HEADER_H, KEYBOARD_H, MARGIN, fill, tr};
 use k4_platform::{Key, Rect};
-use revive_cal::{format_short_date, Date, Task};
+use revive_cal::{Date, Task};
+
+use crate::event_choices::format_short_date;
 
 pub const DELETE_CONFIRM: &str = "Delete? Select again to confirm";
 pub const TITLE_EMPTY: &str = "Title is empty";
@@ -47,9 +49,9 @@ pub fn draw_message(c: &mut Canvas, f: &Fonts, area: Rect, message: Option<&str>
 /// `None`, `Today · Fri 11 Dec`, `Tomorrow · Sat 12 Dec`, or `Mon 14 Dec`.
 pub fn due_label(due: Option<Date>, today: Date) -> String {
     match due {
-        None => "None".into(),
-        Some(d) if d == today => format!("Today · {}", format_short_date(d)),
-        Some(d) if d == today.add_days(1) => format!("Tomorrow · {}", format_short_date(d)),
+        None => tr("None").into(),
+        Some(d) if d == today => fill("Today · {1}", &[&format_short_date(d)]),
+        Some(d) if d == today.add_days(1) => fill("Tomorrow · {1}", &[&format_short_date(d)]),
         Some(d) => format_short_date(d),
     }
 }
@@ -129,7 +131,7 @@ impl TextInput {
             kb.draw(c, f, area, darkness);
             if self.asking {
                 let strip = Rect { x: content.x, y: area.y - MESSAGE_H, w: content.w, h: MESSAGE_H };
-                draw_message(c, f, strip, Some(DISCARD_CONFIRM), darkness);
+                draw_message(c, f, strip, Some(tr(DISCARD_CONFIRM)), darkness);
             }
         }
     }
@@ -206,7 +208,7 @@ impl TaskEditor {
         match key {
             Key::Back if self.changed() && !discard => {
                 self.confirm_discard = true;
-                *message = Some(DISCARD_CONFIRM.into());
+                *message = Some(tr(DISCARD_CONFIRM).into());
             }
             Key::Back => return EditorOutcome::Discard,
             Key::Up => self.row = self.row.saturating_sub(1),
@@ -220,14 +222,14 @@ impl TaskEditor {
                     return EditorOutcome::Redraw;
                 }
                 Field::Due => {}
-                Field::Save if self.title.trim().is_empty() => *message = Some(TITLE_EMPTY.into()),
+                Field::Save if self.title.trim().is_empty() => *message = Some(tr(TITLE_EMPTY).into()),
                 Field::Save => return EditorOutcome::Save(self.task()),
                 Field::Delete if armed => {
                     return EditorOutcome::Delete(self.original.as_ref().map(|t| t.uid.clone()).unwrap_or_default());
                 }
                 Field::Delete => {
                     self.confirm_delete = true;
-                    *message = Some(DELETE_CONFIRM.into());
+                    *message = Some(tr(DELETE_CONFIRM).into());
                 }
             },
             _ => {}
@@ -252,8 +254,8 @@ impl TaskEditor {
     /// Header, message strip, the form, and the keyboard while the title is edited, all
     /// inside `area`.
     pub fn draw(&self, c: &mut Canvas, f: &Fonts, area: Rect, today: Date, message: Option<&str>, darkness: u8) {
-        let title = if self.is_new() { NEW_TASK } else { EDIT_TASK };
-        let hint = if self.input.is_open() { KEYBOARD_HINT } else { FORM_HINT };
+        let title = if self.is_new() { tr(NEW_TASK) } else { tr(EDIT_TASK) };
+        let hint = if self.input.is_open() { tr(KEYBOARD_HINT) } else { tr(FORM_HINT) };
         let body = draw_header(c, f, area, title, hint, darkness);
         let mut form = draw_message(c, f, body, message, darkness);
         if self.input.is_open() {
@@ -264,10 +266,10 @@ impl TaskEditor {
             .fields()
             .iter()
             .map(|field| match field {
-                Field::Title => FormRow { label: "Title".into(), value: self.title.clone(), choice: false },
-                Field::Due => FormRow { label: "Due".into(), value: due_label(self.due, today), choice: true },
-                Field::Save => FormRow { label: String::new(), value: SAVE.into(), choice: false },
-                Field::Delete => FormRow { label: String::new(), value: DELETE.into(), choice: false },
+                Field::Title => FormRow { label: tr("Title").into(), value: self.title.clone(), choice: false },
+                Field::Due => FormRow { label: tr("Due").into(), value: due_label(self.due, today), choice: true },
+                Field::Save => FormRow { label: String::new(), value: tr(SAVE).into(), choice: false },
+                Field::Delete => FormRow { label: String::new(), value: tr(DELETE).into(), choice: false },
             })
             .collect();
         draw_form(c, f, form, &rows, self.row, darkness);

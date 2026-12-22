@@ -7,13 +7,14 @@
 //! Cursor moves and typing answer `RedrawQuiet` (no periodic full-screen flash); opening or
 //! closing the editor or keyboard and ticking answer `Redraw`. Leaving the tab keeps an
 //! open editor (and what was typed) for when the owner comes back.
-use ink_ui::{draw_header, ListRow, ListView, RowStyle};
+use ink_ui::{draw_header, ListRow, ListView, RowStyle, fill, tr};
 use k4_platform::{Key, Rect};
-use revive_cal::{now_unix, format_short_date, Date, Task};
+use revive_cal::{now_unix, Date, Task};
 use revive_core::{App, AppAction, Gesture, LocalTime, RenderCx};
 
 use crate::agenda::{Agenda, SharedAgenda};
 use crate::editor::{draw_message, page_rows, EditorOutcome, TaskEditor, EDIT_TASK, NEW_TASK};
+use crate::event_choices::format_short_date;
 use crate::menu::{action, Menu, MenuEvent, HINT};
 
 pub const NO_TASKS: &str = "No tasks";
@@ -44,7 +45,7 @@ pub struct TasksApp {
 }
 
 fn could_not_save(e: std::io::Error) -> String {
-    format!("Could not save: {e}")
+    fill("Could not save: {1}", &[&e])
 }
 
 impl TasksApp {
@@ -77,7 +78,7 @@ impl TasksApp {
     pub fn message(&self) -> Option<&str> {
         match &self.message {
             Some(m) => Some(m),
-            None if self.agenda.borrow().tasks.read_only().is_some() => Some(READ_ONLY),
+            None if self.agenda.borrow().tasks.read_only().is_some() => Some(tr(READ_ONLY)),
             None => None,
         }
     }
@@ -89,21 +90,21 @@ impl TasksApp {
     fn rows(&self) -> (Vec<Row>, Vec<ListRow>) {
         let agenda = self.agenda.borrow();
         let mut rows = vec![Row::New];
-        let mut shown = vec![ListRow { text: NEW_TASK.into(), ..Default::default() }];
+        let mut shown = vec![ListRow { text: tr(NEW_TASK).into(), ..Default::default() }];
         let open = agenda.tasks.open_sorted();
         if open.is_empty() {
             rows.push(Row::Note);
-            shown.push(ListRow { text: NO_TASKS.into(), muted: true, style: RowStyle::Note, ..Default::default() });
+            shown.push(ListRow { text: tr(NO_TASKS).into(), muted: true, style: RowStyle::Note, ..Default::default() });
         }
         for t in open {
-            let detail = t.due.map(|d| if d < self.today { OVERDUE.to_string() } else { format_short_date(d) });
+            let detail = t.due.map(|d| if d < self.today { tr(OVERDUE).to_string() } else { format_short_date(d) });
             rows.push(Row::Task { uid: t.uid.clone(), done: false });
             shown.push(ListRow { text: t.summary.clone(), detail, checkbox: Some(false), ..Default::default() });
         }
         let done = agenda.tasks.recently_done(DONE_SHOWN);
         if !done.is_empty() {
             rows.push(Row::Note);
-            shown.push(ListRow { text: DONE.into(), style: RowStyle::Heading, ..Default::default() });
+            shown.push(ListRow { text: tr(DONE).into(), style: RowStyle::Heading, ..Default::default() });
         }
         for t in done {
             rows.push(Row::Task { uid: t.uid.clone(), done: true });
@@ -150,7 +151,7 @@ impl TasksApp {
 
     fn open_editor(&mut self, editor: TaskEditor) -> AppAction {
         if self.read_only() {
-            self.message = Some(READ_ONLY.into());
+            self.message = Some(tr(READ_ONLY).into());
         } else {
             self.editor = Some(editor);
         }
@@ -159,7 +160,7 @@ impl TasksApp {
 
     fn toggle(&mut self, uid: &str, done: bool) -> AppAction {
         if self.read_only() {
-            self.message = Some(READ_ONLY.into());
+            self.message = Some(tr(READ_ONLY).into());
             return AppAction::Redraw;
         }
         let r = self.agenda.borrow_mut().tasks.set_done(uid, !done, now_unix());
@@ -281,7 +282,7 @@ impl App for TasksApp {
     }
 
     fn title(&self) -> &str {
-        "Tasks"
+        tr("Tasks")
     }
 
     fn render(&mut self, cx: &mut RenderCx, area: Rect) {
@@ -292,8 +293,8 @@ impl App for TasksApp {
             editor.draw(cx.canvas, cx.fonts, area, self.today, message.as_deref(), dark);
             return;
         }
-        let hint = self.list.page_hint(self.rows().0.len(), page_rows(area), HINT);
-        let body = draw_header(cx.canvas, cx.fonts, area, "Tasks", &hint, dark);
+        let hint = self.list.page_hint(self.rows().0.len(), page_rows(area), tr(HINT));
+        let body = draw_header(cx.canvas, cx.fonts, area, tr("Tasks"), &hint, dark);
         let body = draw_message(cx.canvas, cx.fonts, body, message.as_deref(), dark);
         let (_, shown) = self.rows();
         self.page = ListView::visible(body);

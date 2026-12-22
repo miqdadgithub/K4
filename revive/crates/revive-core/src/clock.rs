@@ -1,4 +1,6 @@
 //! Local wall-clock time and the UI's date/time/greeting wording.
+use ink_ui::lang::{fill, tr, word};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocalTime {
     pub year: i32,
@@ -14,11 +16,10 @@ impl LocalTime {
     pub const EPOCH: LocalTime = LocalTime { year: 1970, month: 1, day: 1, weekday: 4, hour: 0, minute: 0 };
 }
 
-const WEEKDAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS: [&str; 12] = [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
-    "December",
-];
+const WEEKDAYS: &str = "Monday Tuesday Wednesday Thursday Friday Saturday Sunday";
+const SHORT_WEEKDAYS: &str = "Mon Tue Wed Thu Fri Sat Sun";
+const MONTHS: &str = "January February March April May June July August September October November December";
+const SHORT_MONTHS: &str = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec";
 
 extern "C" {
     // Not exported by the `libc` crate for Linux targets; present in both glibc and musl.
@@ -82,27 +83,38 @@ pub fn local_at(unix: i64) -> LocalTime {
 
 /// `Good morning` 05–11, `Good afternoon` 12–16, `Good evening` 17–21, else `Good night`.
 pub fn greeting(hour: u32) -> &'static str {
-    match hour {
+    tr(match hour {
         5..=11 => "Good morning",
         12..=16 => "Good afternoon",
         17..=21 => "Good evening",
         _ => "Good night",
-    }
+    })
 }
 
 /// `Good evening, Alex` with a name (trimmed), else just `Good evening`.
 pub fn greeting_line(hour: u32, name: &str) -> String {
     match name.trim() {
         "" => greeting(hour).to_string(),
-        name => format!("{}, {name}", greeting(hour)),
+        name => fill("{1}, {2}", &[&greeting(hour), &name]),
     }
 }
 
 /// `Sunday, 6 December`. Out-of-range fields are wrapped/clamped rather than panicking.
 pub fn format_date(t: &LocalTime) -> String {
-    let wd = WEEKDAYS[(t.weekday % 7) as usize];
-    let mon = MONTHS[(t.month.clamp(1, 12) - 1) as usize];
-    format!("{wd}, {} {mon}", t.day)
+    let month = word(MONTHS, (t.month.clamp(1, 12) - 1) as usize);
+    fill("{1}, {2} {3}", &[&word(WEEKDAYS, (t.weekday as usize + 6) % 7), &t.day, &month])
+}
+
+/// `Fri 11 Dec`; `weekday` from 0 = Monday.
+pub fn format_short(weekday: u32, day: u32, month: u32) -> String {
+    let month = word(SHORT_MONTHS, (month.clamp(1, 12) - 1) as usize);
+    fill("{1} {2} {3}", &[&word(SHORT_WEEKDAYS, weekday as usize % 7), &day, &month])
+}
+
+/// `December 2026`.
+pub fn format_month(year: i32, month: u32) -> String {
+    let month = word(MONTHS, (month.clamp(1, 12) - 1) as usize);
+    fill("{1} {2}", &[&month, &year])
 }
 
 /// `14:32` (24-hour, zero-padded hour) or `2:32 PM` (12-hour).
@@ -112,7 +124,7 @@ pub fn format_time(t: &LocalTime, h24: bool) -> String {
         format!("{h:02}:{m:02}")
     } else {
         let h12 = if h % 12 == 0 { 12 } else { h % 12 };
-        format!("{h12}:{m:02} {}", if h < 12 { "AM" } else { "PM" })
+        format!("{h12}:{m:02} {}", tr(if h < 12 { "AM" } else { "PM" }))
     }
 }
 
@@ -128,6 +140,13 @@ mod tests {
         assert_eq!(greeting_line(9, "   "), "Good morning");
     }
     #[test] fn date_and_time_format() { let t = LocalTime{year:2026,month:12,day:6,weekday:0,hour:14,minute:32}; assert_eq!(format_date(&t), "Sunday, 6 December"); assert_eq!(format_time(&t,true), "14:32"); assert_eq!(format_time(&t,false), "2:32 PM"); }
+    #[test] fn short_dates_and_months() { assert_eq!(format_short(4, 11, 12), "Fri 11 Dec"); assert_eq!(format_month(2026, 12), "December 2026"); }
+    #[test] fn dates_in_another_language() {
+        ink_ui::set_language(ink_ui::Language::Japanese);
+        let t = LocalTime{year:2026,month:12,day:6,weekday:0,hour:14,minute:32};
+        assert_eq!((format_date(&t), format_short(6, 6, 12), format_month(2026, 12)), ("12月6日 日曜日".into(), "12月6日(日)".into(), "2026年12月".into()));
+        ink_ui::set_language(ink_ui::Language::English);
+    }
     #[test] fn twelve_hour_edges() {
         let t = |hour, minute| LocalTime{year:2026,month:1,day:1,weekday:4,hour,minute};
         assert_eq!(format_time(&t(0, 5), false), "12:05 AM"); assert_eq!(format_time(&t(12, 0), false), "12:00 PM");

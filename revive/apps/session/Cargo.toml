@@ -19,3 +19,4 @@ revive-core = { path = "../../crates/revive-core" }
 
 [dev-dependencies]
 libc = "0.2"
+ink-ui = { path = "../../crates/ink-ui" }

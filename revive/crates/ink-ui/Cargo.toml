@@ -8,6 +8,7 @@ license = "MIT"
 host = ["dep:png"]
 
 [dependencies]
-fontdue = "0.9.5"
+ab_glyph_rasterizer = "0.1.10"
 k4-platform = { path = "../k4-platform" }
 png = { version = "0.18", optional = true }
+ttf-parser = "0.25.1"

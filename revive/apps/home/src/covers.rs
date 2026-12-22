@@ -1,6 +1,6 @@
 //! The Books tab's cover view: the covers cache (built by a low-priority worker thread,
 //! one cover at a time and only while the owner is idle) and the tiles of the grid.
-use ink_ui::{draw_icon, Canvas, Fonts, Icon, TextStyle, Weight};
+use ink_ui::{draw_icon, Canvas, Fonts, Icon, TextStyle, Weight, fill, tr};
 use k4_platform::{GrayFrame, Rect};
 use revive_core::books::Book;
 use revive_core::covers::{build_cover, build_pdf_cover, cached_cover, Cached, COVER_H, COVER_W};
@@ -255,7 +255,7 @@ fn icon_tile(c: &mut Canvas, f: &Fonts, r: Rect, icon: Icon, count: usize, dark:
     draw_icon(c, icon, Rect { x: r.x + r.w / 2 - 40, y: r.y + 34, w: 80, h: 80 }, 0);
     let text = Rect { x: r.x + 10, w: r.w - 20, ..r };
     let cs = TextStyle { weight: Weight::Regular, size: 16.0, grey: 34 };
-    let n = if count == 1 { "1 item".to_string() } else { format!("{count} items") };
+    let n = if count == 1 { tr("1 item").to_string() } else { fill("{1} items", &[&count]) };
     centred(c, f, Rect { y: r.y + 146, ..text }, 0, &cs, &[n], dark);
 }
 

@@ -2,7 +2,7 @@
 //! (the Kindle goes to sleep), SIGUSR2 (it wakes, or a shutdown was given up) and SIGHUP
 //! (powerd is about to restart or turn it off). `Sleeper` draws what each one needs and
 //! keeps the keys away from the tabs until the Kindle is awake again.
-use ink_ui::{Canvas, Fonts, TextStyle, Weight, MARGIN, SCREEN_H, SCREEN_W};
+use ink_ui::{Canvas, Fonts, TextStyle, Weight, MARGIN, SCREEN_H, SCREEN_W, tr};
 use k4_platform::{DeviceStatus, Display, GrayFrame, Rect, System};
 use revive_cal::Date;
 use revive_core::covers::decode_png;
@@ -168,7 +168,7 @@ impl Sleeper {
 
 /// `Sleeping · 21:14 · 89 %`.
 pub fn strip_text(now: &LocalTime, h24: bool, battery_pct: u8) -> String {
-    format!("Sleeping \u{b7} {} \u{b7} {battery_pct} %", format_time(now, h24))
+    format!("{} · {} · {battery_pct} %", tr("Sleeping"), format_time(now, h24))
 }
 
 /// Today's PNG in `dir` (any case of `.png`): the next one in name order each day.
@@ -246,7 +246,7 @@ pub fn draw_sleep_screen(c: &mut Canvas, f: &Fonts, wallpaper: Option<&GrayFrame
 pub fn draw_shutdown_screen(c: &mut Canvas, f: &Fonts, dark: u8) {
     let screen = Rect { x: 0, y: 0, w: SCREEN_W, h: SCREEN_H };
     c.fill_rect(screen, 255);
-    centred(c, f, &TextStyle { weight: Weight::Bold, size: 32.0, grey: 0 }, SCREEN_H / 2 + 11, "Shutting down\u{2026}", dark);
+    centred(c, f, &TextStyle { weight: Weight::Bold, size: 32.0, grey: 0 }, SCREEN_H / 2 + 11, tr("Turning off…"), dark);
     centred(c, f, &TextStyle { weight: Weight::Bold, size: 20.0, grey: 0 }, SCREEN_H / 2 + 60, PRODUCT_NAME, dark);
     c.mark_dirty(screen);
 }

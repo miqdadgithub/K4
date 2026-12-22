@@ -1,6 +1,6 @@
 //! The actions card that Menu opens over a tab: one look and one set of keys everywhere.
 //! Up/Down move, Select chooses, Back or Menu closes.
-use ink_ui::{draw_card, Canvas, Fonts, ListRow, ListView, ROW_H};
+use ink_ui::{draw_card, Canvas, Fonts, ListRow, ListView, ROW_H, tr};
 use k4_platform::{Key, Rect};
 
 /// The header hint of every tab with a menu.
@@ -43,9 +43,9 @@ impl Menu {
     }
 }
 
-/// A plain action row.
-pub fn action(text: &str) -> ListRow {
-    ListRow { text: text.into(), ..Default::default() }
+/// A plain action row; `text` in English.
+pub fn action(text: &'static str) -> ListRow {
+    ListRow { text: tr(text).into(), ..Default::default() }
 }
 
 #[cfg(test)]

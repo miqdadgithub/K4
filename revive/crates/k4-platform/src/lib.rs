@@ -25,6 +25,22 @@ pub use status::{read_status, wifi_state_from_cm, DeviceStatus, WifiState};
 pub use system::{Runner, System};
 pub use wifi::Network;
 
+/// A file as memory: only the parts that are read take any. It stays mapped until the
+/// program ends, so use it for files that nothing changes meanwhile (fonts).
+pub fn map_file(path: &std::path::Path) -> std::io::Result<&'static [u8]> {
+    use std::os::fd::AsRawFd;
+    let file = std::fs::File::open(path)?;
+    let len = file.metadata()?.len() as usize;
+    // SAFETY: a private read-only mapping of an open file, never unmapped.
+    unsafe {
+        let at = libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_PRIVATE, file.as_raw_fd(), 0);
+        if at == libc::MAP_FAILED {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(std::slice::from_raw_parts(at.cast(), len))
+    }
+}
+
 /// The signals revive-session sends home for powerd's events: sleep, wake, shutdown pending.
 pub const POWER_SIGNALS: [libc::c_int; 3] = [libc::SIGUSR1, libc::SIGUSR2, libc::SIGHUP];
 

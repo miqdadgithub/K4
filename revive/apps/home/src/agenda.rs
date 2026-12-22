@@ -1,6 +1,6 @@
 //! The calendar and task stores, loaded once and shared by the Home, Calendar and Tasks
 //! tabs, with the events of other programs' calendar files (read-only) next to them.
-use revive_cal::{format_short_date, import_events, sort_day, CalendarStore, Date, Occurrence, TaskStore, Time};
+use revive_cal::{import_events, sort_day, CalendarStore, Date, Occurrence, TaskStore, Time};
 use revive_core::{local_at, local_now, LocalTime, Paths};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::SystemTime;
 
-use crate::event_choices::time_label;
+use crate::event_choices::{format_short_date, time_label};
 
 /// shortcut: other calendars are laid out for a year back and two ahead of the day they are
 /// read; make it follow the month shown if someone needs more.

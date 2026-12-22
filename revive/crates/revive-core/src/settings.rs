@@ -2,6 +2,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use ink_ui::{Family, Language};
 use toml_edit::{value, DocumentMut};
 
 use crate::fsutil::write_atomic;
@@ -68,6 +69,9 @@ pub struct Settings {
     pub books_covers: bool,
     /// A computer with the owner's key can log in over Wi-Fi (SSH).
     pub remote_access: bool,
+    pub language: Language,
+    /// Revive's own screens; books have their font in KOReader.
+    pub font: Family,
 }
 
 impl Default for Settings {
@@ -89,6 +93,8 @@ impl Default for Settings {
             books_by_title: false,
             books_covers: false,
             remote_access: false,
+            language: Language::English,
+            font: Family::Sans,
         }
     }
 }
@@ -198,6 +204,8 @@ pub fn load_settings(path: &Path) -> Settings {
         books_by_title: get_str(&doc, "books_sort").as_deref() == Some("title"),
         books_covers: get_str(&doc, "books_view").as_deref() == Some("covers"),
         remote_access: get_bool(&doc, "remote_access", d.remote_access),
+        language: get_str(&doc, "language").map_or(d.language, |code| Language::parse(&code)),
+        font: get_str(&doc, "font").map_or(d.font, |name| Family::parse(&name)),
     }
 }
 
@@ -236,6 +244,8 @@ pub fn save_settings(path: &Path, s: &Settings) -> io::Result<()> {
     doc["books_sort"] = value(if s.books_by_title { "title" } else { "recent" });
     doc["books_view"] = value(if s.books_covers { "covers" } else { "list" });
     doc["remote_access"] = value(s.remote_access);
+    doc["language"] = value(s.language.code());
+    doc["font"] = value(s.font.name());
     if let Some(dir) = path.parent() {
         if !dir.as_os_str().is_empty() {
             fs::create_dir_all(dir)?;
@@ -287,6 +297,17 @@ mod tests {
         let s = load_from_str("full_refresh_every = 5\nweather_lat = 45.07\n");
         assert_eq!(s.full_refresh_every, 5);
         assert_eq!(s.weather_lat, Some(45.07));
+    }
+
+    #[test]
+    fn language_and_font_come_back() {
+        let d = tmpdir();
+        let f = d.join("settings.toml");
+        save_settings(&f, &Settings { language: Language::Arabic, font: Family::Pixel, ..Settings::default() }).unwrap();
+        let s = load_settings(&f);
+        fs::remove_dir_all(&d).ok();
+        assert_eq!((s.language, s.font), (Language::Arabic, Family::Pixel));
+        assert_eq!(load_from_str("language = \"tlh\"\nfont = \"Papyrus\"\n"), Settings::default());
     }
 
     #[test]

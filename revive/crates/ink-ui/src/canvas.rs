@@ -4,6 +4,9 @@ use k4_platform::{GrayFrame, Rect};
 pub struct Canvas {
     pub frame: GrayFrame,
     dirty: Option<Rect>,
+    /// Everything is placed from the right instead of the left, for languages that are read
+    /// that way. Text and pictures themselves stay as they are.
+    pub mirrored: bool,
 }
 
 /// Is the point inside the rounded rectangle (x0,y0)-(x1,y1) with corner radius `r`?
@@ -20,11 +23,16 @@ fn in_round(px: f32, py: f32, x0: f32, y0: f32, x1: f32, y1: f32, r: f32) -> boo
 impl Canvas {
     /// A white canvas.
     pub fn new(w: u32, h: u32) -> Self {
-        Canvas { frame: GrayFrame::new(w, h, 255), dirty: None }
+        Canvas { frame: GrayFrame::new(w, h, 255), dirty: None, mirrored: false }
     }
 
     fn bounds(&self) -> Rect {
         Rect { x: 0, y: 0, w: self.frame.width as i32, h: self.frame.height as i32 }
+    }
+
+    /// Where `r` is on the screen.
+    fn seen(&self, r: Rect) -> Rect {
+        if self.mirrored { Rect { x: (self.frame.width as i32).saturating_sub(r.x).saturating_sub(r.w), ..r } } else { r }
     }
 
     fn mark(&mut self, r: Rect) {
@@ -36,7 +44,8 @@ impl Canvas {
 
     /// Copies `img` with its top-left corner at (`x`, `y`), clipped to the canvas.
     pub fn blit(&mut self, img: &GrayFrame, x: i32, y: i32) {
-        let r = Rect { x, y, w: img.width as i32, h: img.height as i32 };
+        let r = self.seen(Rect { x, y, w: img.width as i32, h: img.height as i32 });
+        let x = r.x;
         let Some(c) = r.intersect(self.bounds()) else { return };
         let (iw, fw, w) = (img.width as usize, self.frame.width as usize, c.w as usize);
         for row in c.y..c.y + c.h {
@@ -49,6 +58,10 @@ impl Canvas {
 
     /// Extends the dirty area (for callers that plot pixels directly).
     pub fn mark_dirty(&mut self, r: Rect) {
+        self.mark_seen(self.seen(r));
+    }
+
+    pub(crate) fn mark_seen(&mut self, r: Rect) {
         if let Some(c) = r.intersect(self.bounds()) {
             self.mark(c);
         }
@@ -57,6 +70,11 @@ impl Canvas {
     /// Moves the pixel at (x, y) toward `ink` by `alpha` (0..=1). Clipped to the frame;
     /// does not mark the dirty area (use `mark_dirty` once per run).
     pub fn blend_pixel(&mut self, x: i32, y: i32, ink: u8, alpha: f32) {
+        self.blend_seen(self.seen(Rect { x, y, w: 1, h: 1 }).x, y, ink, alpha);
+    }
+
+    /// `blend_pixel` with `x` as it is on the screen.
+    pub(crate) fn blend_seen(&mut self, x: i32, y: i32, ink: u8, alpha: f32) {
         if x < 0 || y < 0 || x >= self.frame.width as i32 || y >= self.frame.height as i32 {
             return;
         }
@@ -71,7 +89,7 @@ impl Canvas {
     }
 
     pub fn fill_rect(&mut self, r: Rect, grey: u8) {
-        let Some(c) = r.intersect(self.bounds()) else { return };
+        let Some(c) = self.seen(r).intersect(self.bounds()) else { return };
         for row in self.frame.pixels.chunks_exact_mut(self.frame.width as usize).skip(c.y as usize).take(c.h as usize) {
             row[c.x as usize..(c.x + c.w) as usize].fill(grey);
         }
@@ -98,6 +116,7 @@ impl Canvas {
     /// Rounded rectangle with optional fill and inner stroke; corners are anti-aliased
     /// by 4x4 supersampling and blended over the existing pixels.
     pub fn rounded_rect(&mut self, r: Rect, radius: i32, fill: Option<u8>, stroke: Option<(i32, u8)>) {
+        let r = self.seen(r);
         let Some(c) = r.intersect(self.bounds()) else { return };
         if r.w <= 0 || r.h <= 0 || (fill.is_none() && stroke.is_none()) {
             return;
@@ -185,6 +204,26 @@ mod tests {
         assert_eq!(c.frame.get(2, 2), 0); assert_eq!(c.frame.get(3, 6), 0); assert_eq!(c.frame.get(11, 11), 0);
         assert_eq!(c.frame.get(6, 6), 255); assert_eq!(c.frame.get(12, 12), 255); assert_eq!(c.frame.get(1, 1), 255);
         assert_eq!(c.take_dirty(), Some(Rect{x:2,y:2,w:10,h:10}));
+    }
+    #[test] fn mirrored_things_stand_on_the_other_side() {
+        let (mut left, mut right) = (Canvas::new(40, 20), Canvas::new(40, 20));
+        right.mirrored = true;
+        let mut img = GrayFrame::new(2, 1, 0);
+        img.pixels[1] = 99;
+        for c in [&mut left, &mut right] {
+            c.fill_rect(Rect { x: 1, y: 1, w: 3, h: 2 }, 0);
+            c.rounded_rect(Rect { x: 6, y: 4, w: 9, h: 9 }, 4, Some(0), None);
+            c.blend_pixel(0, 0, 0, 1.0);
+        }
+        for y in 0..20 {
+            for x in 0..40 {
+                assert_eq!(left.frame.get(x, y), right.frame.get(39 - x, y), "{x},{y}");
+            }
+        }
+        right.take_dirty();
+        right.blit(&img, 0, 19);
+        assert_eq!((right.frame.get(38, 19), right.frame.get(39, 19)), (0, 99), "a picture keeps its left and right");
+        assert_eq!(right.take_dirty(), Some(Rect { x: 38, y: 19, w: 2, h: 1 }));
     }
     #[test] fn offscreen_draw_marks_nothing() { let mut c = Canvas::new(10, 10); c.fill_rect(Rect{x:20,y:20,w:5,h:5}, 0); assert_eq!(c.take_dirty(), None); }
 

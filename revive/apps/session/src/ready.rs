@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::time::{Duration, Instant};
 
+use revive_core::Settings;
+
 use crate::supervisor::{external, spawn, stopping};
 
 /// In KOReader's folder; comes with the Kindle Companion plugin.
@@ -22,13 +24,14 @@ const LOG_MAX: u64 = 500_000;
 pub struct Ready {
     child: Child,
     pipe: PathBuf,
-    time_zone: String,
+    /// It was started with these.
+    settings: Settings,
 }
 
 impl Ready {
     /// Starts loading the KOReader in folder `koreader`. `None` if it cannot wait: without the
     /// plugin, or when the pipe cannot be made.
-    pub fn start(koreader: &Path, pipe: PathBuf, time_zone: &str) -> Option<Ready> {
+    pub fn start(koreader: &Path, pipe: PathBuf, settings: &Settings) -> Option<Ready> {
         if !koreader.join(SCRIPT).exists() {
             return None;
         }
@@ -44,7 +47,7 @@ impl Ready {
                 fs::remove_file(&log)?;
             }
             let log = OpenOptions::new().create(true).append(true).open(log)?;
-            let mut cmd = external(&koreader.join("luajit"), &[SCRIPT.into(), pipe.to_string_lossy().into()], time_zone);
+            let mut cmd = external(&koreader.join("luajit"), &[SCRIPT.into(), pipe.to_string_lossy().into()], settings);
             // The variables koreader.sh sets.
             cmd.current_dir(koreader)
                 .env("LC_ALL", "en_US.UTF-8")
@@ -64,18 +67,18 @@ impl Ready {
             }
             spawn(cmd)
         };
-        Some(Ready { child: load().ok()?, pipe, time_zone: time_zone.to_string() })
+        Some(Ready { child: load().ok()?, pipe, settings: settings.clone() })
     }
 
-    /// Still there, and with the right clock.
-    pub fn usable(&mut self, time_zone: &str) -> bool {
-        self.time_zone == time_zone && matches!(self.child.try_wait(), Ok(None))
+    /// Still there, and with the right clock and language.
+    pub fn usable(&mut self, s: &Settings) -> bool {
+        (&self.settings.time_zone, self.settings.language) == (&s.time_zone, s.language) && matches!(self.child.try_wait(), Ok(None))
     }
 
     /// Hands it the book; from then on it is a KOReader like any other. `None`: use koreader.sh.
-    pub fn open(mut self, book: &str, time_zone: &str) -> Option<Child> {
+    pub fn open(mut self, book: &str, s: &Settings) -> Option<Child> {
         let end = Instant::now() + LOADS_WITHIN;
-        while self.usable(time_zone) && Instant::now() < end && !stopping() {
+        while self.usable(s) && Instant::now() < end && !stopping() {
             // Opening the pipe fails until KOReader reads from it.
             if let Ok(mut pipe) = OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(&self.pipe) {
                 unsafe { libc::setpriority(libc::PRIO_PROCESS as _, self.child.id(), 0) };
@@ -115,9 +118,9 @@ mod tests {
     fn a_waiting_koreader_gets_the_book() {
         let d = koreader("book", r#"sleep 0.2; read -r book < "$2"; echo "$1 $REVIVE_LAUNCHED $book""#);
         fs::write(d.join("crash.log"), "x".repeat(LOG_MAX as usize + 1)).unwrap();
-        let mut ready = Ready::start(&d, d.join("pipe"), "").unwrap();
-        assert!(ready.usable(""));
-        let mut child = ready.open("/mnt/us/documents/A book (it's \"new\").pdf", "").unwrap();
+        let mut ready = Ready::start(&d, d.join("pipe"), &Settings::default()).unwrap();
+        assert!(ready.usable(&Settings::default()));
+        let mut child = ready.open("/mnt/us/documents/A book (it's \"new\").pdf", &Settings::default()).unwrap();
         assert!(child.wait().unwrap().success());
         let log = fs::read_to_string(d.join("crash.log")).unwrap();
         assert_eq!(log, format!("{SCRIPT} 1 /mnt/us/documents/A book (it's \"new\").pdf\n"), "and a long log starts again");
@@ -127,14 +130,14 @@ mod tests {
     #[test]
     fn otherwise_koreader_starts_the_normal_way() {
         let d = koreader("gone", "exit 1");
-        assert!(Ready::start(&d, d.join("pipe"), "").unwrap().open("b", "").is_none(), "it ended by itself");
+        assert!(Ready::start(&d, d.join("pipe"), &Settings::default()).unwrap().open("b", &Settings::default()).is_none(), "it ended by itself");
         let d2 = koreader("zone", r#"read -r book < "$2""#);
-        let ready = Ready::start(&d2, d2.join("pipe"), "Europe/Rome").unwrap();
+        let ready = Ready::start(&d2, d2.join("pipe"), &Settings::default()).unwrap();
         let pid = ready.child.id();
-        assert!(ready.open("b", "Europe/London").is_none(), "its clock is wrong");
+        assert!(ready.open("b", &Settings { time_zone: "Europe/London".into(), ..Default::default() }).is_none(), "its clock is wrong");
         assert!(!Path::new(&format!("/proc/{pid}")).exists());
         fs::remove_file(d.join(SCRIPT)).unwrap();
-        assert!(Ready::start(&d, d.join("pipe"), "").is_none(), "an older plugin");
+        assert!(Ready::start(&d, d.join("pipe"), &Settings::default()).is_none(), "an older plugin");
         let _ = fs::remove_dir_all(&d);
         let _ = fs::remove_dir_all(&d2);
     }

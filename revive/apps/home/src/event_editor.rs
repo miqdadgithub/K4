@@ -6,13 +6,13 @@
 //! event only" it is the date of the new single event; for "All events in the series" it
 //! is the new series start, and only if the owner changed it: otherwise the series keeps
 //! its original start. "This event only" ignores changes to Repeats, On and Ends.
-use ink_ui::{draw_form, draw_header, Canvas, Caps, Fonts, FormRow, ListRow, ListView, TextStyle, Weight, FORM_ROW_H};
+use ink_ui::{draw_form, draw_header, Canvas, Caps, Fonts, FormRow, ListRow, ListView, TextStyle, Weight, FORM_ROW_H, tr};
 use k4_platform::{Key, Rect};
-use revive_cal::{format_short_date, Date, Event, Freq, Rule, Time};
+use revive_cal::{Date, Event, Freq, Rule, Time};
 use revive_core::LocalTime;
 
 use crate::editor::{draw_message, keyboard_area, TextInput, DELETE, DELETE_CONFIRM, DISCARD_CONFIRM, KEYBOARD_HINT, SAVE, TITLE_EMPTY};
-use crate::event_choices::{length_label, minutes, step_length, step_start, step_until, time_label, until_label, DAY_MINUTES};
+use crate::event_choices::{format_short_date, length_label, minutes, step_length, step_start, step_until, time_label, until_label, DAY_MINUTES};
 
 pub const NEW_EVENT: &str = "New event";
 pub const EDIT_EVENT: &str = "Edit event";
@@ -22,7 +22,7 @@ pub const ALL_EVENTS: &str = "All events in the series";
 pub const NEVER: &str = "Never";
 const FORM_HINT: &str = "Back: discard";
 const QUESTION_HINT: &str = "Back: cancel";
-pub const WEEKDAY_LETTERS: [&str; 7] = ["M", "T", "W", "T", "F", "S", "S"];
+pub const WEEKDAY_LETTERS: &str = "M T W T F S S";
 
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -38,13 +38,13 @@ const REPEATS: [Repeat; 5] = [Repeat::Never, Repeat::Daily, Repeat::Weekly, Repe
 
 impl Repeat {
     pub fn label(self) -> &'static str {
-        match self {
+        tr(match self {
             Repeat::Never => NEVER,
             Repeat::Daily => "Daily",
             Repeat::Weekly => "Weekly",
             Repeat::Monthly => "Monthly",
             Repeat::Yearly => "Yearly",
-        }
+        })
     }
 }
 
@@ -227,7 +227,7 @@ impl EventEditor {
         match (key, self.field) {
             (Key::Back, _) if !discard && self.before.as_ref() != Some(&self.form_event(self.date)) => {
                 self.confirm_discard = true;
-                *message = Some(DISCARD_CONFIRM.into());
+                *message = Some(tr(DISCARD_CONFIRM).into());
             }
             (Key::Back, _) => return EventOutcome::Discard,
             (Key::Up, _) => self.field = fields[row.saturating_sub(1)],
@@ -258,7 +258,7 @@ impl EventEditor {
                 return EventOutcome::Redraw;
             }
             (Key::Select, Field::On) => self.days[self.day_cursor] = !self.days[self.day_cursor],
-            (Key::Select, Field::Save) if self.title.trim().is_empty() => *message = Some(TITLE_EMPTY.into()),
+            (Key::Select, Field::Save) if self.title.trim().is_empty() => *message = Some(tr(TITLE_EMPTY).into()),
             (Key::Select, Field::Save) if self.is_series() => return self.ask(Question::Save),
             (Key::Select, Field::Save) => {
                 let e = self.form_event(self.date);
@@ -271,7 +271,7 @@ impl EventEditor {
             (Key::Select, Field::Delete) if armed => return EventOutcome::DeleteAll(self.uid()),
             (Key::Select, Field::Delete) => {
                 self.confirm_delete = true;
-                *message = Some(DELETE_CONFIRM.into());
+                *message = Some(tr(DELETE_CONFIRM).into());
             }
             _ => {}
         }
@@ -368,19 +368,19 @@ impl EventEditor {
     }
 
     fn form_rows(&self, fields: &[Field], clock_24h: bool) -> Vec<FormRow> {
-        let choice = |label: &str, value: String| FormRow { label: label.into(), value, choice: true };
+        let choice = |label: &'static str, value: String| FormRow { label: tr(label).into(), value, choice: true };
         fields
             .iter()
             .map(|field| match field {
-                Field::Title => FormRow { label: "Title".into(), value: self.title.clone(), choice: false },
+                Field::Title => FormRow { label: tr("Title").into(), value: self.title.clone(), choice: false },
                 Field::Date => choice("Date", format_short_date(self.date)),
-                Field::Time => choice("Time", self.start.map_or(ALL_DAY.into(), |t| time_label(t, clock_24h))),
+                Field::Time => choice("Time", self.start.map_or(tr(ALL_DAY).into(), |t| time_label(t, clock_24h))),
                 Field::Length => choice("Length", length_label(self.length)),
                 Field::Repeats => choice("Repeats", self.repeat.label().into()),
-                Field::On => FormRow { label: "On".into(), value: String::new(), choice: false },
-                Field::Ends => choice("Ends", self.until.map_or(NEVER.into(), until_label(self.date))),
-                Field::Save => FormRow { label: String::new(), value: SAVE.into(), choice: false },
-                Field::Delete => FormRow { label: String::new(), value: DELETE.into(), choice: false },
+                Field::On => FormRow { label: tr("Days").into(), value: String::new(), choice: false },
+                Field::Ends => choice("Ends", self.until.map_or(tr(NEVER).into(), until_label(self.date))),
+                Field::Save => FormRow { label: String::new(), value: tr(SAVE).into(), choice: false },
+                Field::Delete => FormRow { label: String::new(), value: tr(DELETE).into(), choice: false },
             })
             .collect()
     }
@@ -389,16 +389,16 @@ impl EventEditor {
     /// or the two-row question, all inside `area`.
     pub fn draw(&self, c: &mut Canvas, f: &Fonts, area: Rect, message: Option<&str>, clock_24h: bool, darkness: u8) {
         if let Some(asking) = &self.asking {
-            let title = if asking.question == Question::Save { SAVE } else { DELETE };
-            let body = draw_header(c, f, area, title, QUESTION_HINT, darkness);
+            let title = if asking.question == Question::Save { tr(SAVE) } else { tr(DELETE) };
+            let body = draw_header(c, f, area, title, tr(QUESTION_HINT), darkness);
             let body = draw_message(c, f, body, message, darkness);
-            let rows = [THIS_ONLY, ALL_EVENTS].map(|t| ListRow { text: t.into(), ..Default::default() });
+            let rows = [THIS_ONLY, ALL_EVENTS].map(|t| ListRow { text: tr(t).into(), ..Default::default() });
             let mut list = asking.list;
             list.draw(c, f, body, &rows, true, darkness);
             return;
         }
-        let title = if self.is_new() { NEW_EVENT } else { EDIT_EVENT };
-        let hint = if self.input.is_open() { KEYBOARD_HINT } else { FORM_HINT };
+        let title = if self.is_new() { tr(NEW_EVENT) } else { tr(EDIT_EVENT) };
+        let hint = if self.input.is_open() { tr(KEYBOARD_HINT) } else { tr(FORM_HINT) };
         let body = draw_header(c, f, area, title, hint, darkness);
         let mut form = draw_message(c, f, body, message, darkness);
         if self.input.is_open() {
@@ -426,7 +426,7 @@ impl EventEditor {
         let (fg, bg) = if selected { (255, 0) } else { (0, 255) };
         let x0 = r.x + 70;
         let y = r.y + 20;
-        for (i, letter) in WEEKDAY_LETTERS.iter().enumerate() {
+        for (i, letter) in tr(WEEKDAY_LETTERS).split(' ').enumerate() {
             let b = Rect { x: x0 + i as i32 * (BOX_W + GAP), y, w: BOX_W, h: BOX_H };
             if b.x + b.w > r.x + r.w {
                 break;

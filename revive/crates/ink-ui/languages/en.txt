@@ -1,0 +1,214 @@
+# Every text Revive shows. To add a language, copy this file, write ` = ` and your words
+# after each line, and add the language to `Language` in ../src/lang.rs.
+# {1} {2} {3} stand for a number, a name or a date; you may put them in another order.
+# Lines that start with # are notes. Keep the words short: the screen is 600 dots wide.
+
+# The five tabs
+Home
+Books
+Calendar
+Tasks
+Settings
+
+# Home. "{1}, {2}" is a greeting and a name: Good evening, Alex
+Good morning
+Good afternoon
+Good evening
+Good night
+{1}, {2}
+CONTINUE READING
+TODAY
+Nothing planned today
++{1} more
+Next: {1}
+overdue
+
+# Weather. H and L are the highest and lowest temperature of the day
+Clear
+Partly cloudy
+Cloudy
+Fog
+Drizzle
+Rain
+Showers
+Snow
+Thunder
+H {1} L {2}
+Tomorrow: {1}
+{1} h ago
+{1} d ago
+Location not found
+
+# Dates: keep the same number of words, with one space between them
+Monday Tuesday Wednesday Thursday Friday Saturday Sunday
+Mon Tue Wed Thu Fri Sat Sun
+M T W T F S S
+January February March April May June July August September October November December
+Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec
+# weekday, day, month: Sunday, 6 December
+{1}, {2} {3}
+# weekday, day, month: Sun 6 Dec
+{1} {2} {3}
+# month, year: December 2026
+{1} {2}
+AM
+PM
+
+# Books
+KOReader is not installed
+Open KOReader library
+No books here
+Recent
+Untitled folder
+Untitled ({1})
+View
+Covers
+List
+Sort by
+Title
+1 item
+{1} items
+done
+new
+
+# Calendar, tasks and their forms
+Menu: options
+Page {1} of {2}
+Go to today
+calendar.ics could not be read; editing is off
+tasks.ics could not be read; editing is off
+From another calendar: change it there
+Could not save: {1}
+No tasks
+Done
+New task
+Edit task
+New event
+Edit event
+Save
+Delete
+Delete? Select again to confirm
+Title is empty
+Not saved. Back again: throw it away
+Back: discard
+Back: cancel
+Page: space, delete · Menu: done
+Due
+None
+Today · {1}
+Tomorrow · {1}
+Date
+Time
+All day
+Length
+{1} min
+{1} h
+{1} h {2}
+Repeats
+Never
+Daily
+Weekly
+Monthly
+Yearly
+Days
+Ends
+This event only
+All events in the series
+
+# Keys of the on-screen keyboard: very short
+Shift
+Del
+OK
+
+# Settings
+Language
+KOReader has the letters for this language; install it first
+Font
+Your name
+Not set
+Shown in the greeting on Home
+Location
+Automatic
+Manual
+Not found yet
+{1} · not found
+Select to type a city
+City
+The weather is shown for this place
+Temperature
+Wi-Fi
+On
+Off
+Unknown
+Clock
+24-hour
+12-hour
+Time zone
+Chosen
+Text darkness
+The quick brown fox · 14:32
+Full refresh every
+{1} updates
+Apps
+No apps installed
+Restart Kindle
+Turn off
+Advanced
+About
+{1} free
+Remote access
+Lets a computer with your key log in (SSH)
+Start the Amazon interface (until restart)
+Revive comes back at the next restart
+Disable Revive
+Every restart then starts the Amazon interface
+Enable Revive
+Every restart then starts Revive
+Revive is off from the next restart
+Revive is on again
+Select: edit
+Select: open
+Select: choose
+Select: change
+Select: connect
+Left/Right: change
+Left/Right: mode · Select: city
+Left/Right: on, off · Select: networks
+Hold Select
+Hold Select to restart the Kindle
+Hold Select to turn the Kindle off
+Hold Select to start the Amazon interface
+Hold Select to switch Revive off
+Hold Select to switch Revive on
+Could not switch Revive off: {1}
+Could not switch Revive on: {1}
+Could not switch Wi-Fi: {1}
+Could not restart: {1}
+Could not turn off: {1}
+
+# Wi-Fi networks. "Open" is a network without a password
+Wi-Fi networks
+Wi-Fi password
+For {1}
+Looking for networks…
+No networks found
+Connecting…
+Connected
+Saved
+Needs a password
+Open
+Connected to {1}
+Could not connect: {1}
+No connection to {1}
+No connection. Is the password right?
+No connection. Select it again to type a new password.
+
+# Starting, sleeping, restarting
+Opening {1}…
+the app
+Starting the Amazon interface…
+Sleeping
+Restarting…
+Turning off…
+Could not open this book
+The app stopped by itself
