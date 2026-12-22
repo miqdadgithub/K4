@@ -43,10 +43,10 @@ testers and more apps. See [Take part](#take-part).
 | <img src="docs/images/blueprint.png" alt="A Markdown file as a white-on-black technical drawing with boxes to tick" width="260"> | <img src="docs/images/blueprint-css.png" alt="A Markdown file with CSS: a title box, cards and a floor plan" width="260"> | <img src="docs/images/font-geist-pixel.png" alt="Home in the Geist Pixel font" width="260"> |
 | A Markdown file as a technical drawing. Boxes can be ticked | HTML and CSS in the file are laid out | One of four fonts |
 
-| Arabic | Japanese |
-|:---:|:---:|
-| <img src="docs/images/arabic.png" alt="Home in Arabic, from right to left" width="260"> | <img src="docs/images/japanese.png" alt="Home in Japanese" width="260"> |
-| From right to left | Letters from the fonts of KOReader |
+| Chess | Arabic | Japanese |
+|:---:|:---:|:---:|
+| <img src="docs/images/chess.png" alt="A chess board drawn like a technical drawing; dots show where the picked-up bishop can go" width="260"> | <img src="docs/images/arabic.png" alt="Home in Arabic, from right to left" width="260"> | <img src="docs/images/japanese.png" alt="Home in Japanese" width="260"> |
+| Against the Kindle or a friend | From right to left | Letters from the fonts of KOReader |
 
 Revive's own drawing code made these screens on a computer, with sample data and
 made-up book covers. The Kindle shows the same thing. The Kindle around the
@@ -71,6 +71,15 @@ screens in the title picture is a drawing.
   greys. The menu shows the code instead. JavaScript does not run.
 - Put the files in any folder under `documents`. Two samples come with Revive.
   [What is supported](docs/revive.md#blueprints)
+
+**Chess**
+
+- Play against the Kindle, as White or Black, on one of four levels, or with a friend on the
+  same Kindle. Hint, take back and turn the board are in the menu.
+- The arrows jump between the pieces that can move, then between the squares they can go to.
+- The game is saved after every move, as a PGN file that any chess program opens. A line on
+  the home page says when a game is waiting.
+- It is in Settings → Apps. [More about it](docs/revive.md#chess)
 
 **Planning**
 
@@ -234,7 +243,7 @@ What would help most:
 | Try Revive on your Kindle 4 and report what happens | Yes |
 | Correct a translation, or add your language | No |
 | An Arabic on-screen keyboard | No |
-| Small apps: a dictionary, notes, a chess board, or your own idea | No |
+| Small apps: a dictionary, notes, sudoku, or your own idea | No |
 | Measuring how long the battery lasts asleep | Yes |
 
 Found a bug or have an idea? [Open an issue](https://github.com/miqdadgithub/K4/issues).
@@ -244,7 +253,7 @@ rules.
 ## Status
 
 Home, Books, Calendar, Tasks, Settings, weather, sleep and the ways back work,
-with 526 automated tests. [docs/status.md](docs/status.md) lists what was
+with 544 automated tests. [docs/status.md](docs/status.md) lists what was
 checked on a real Kindle, what was not, and the known problems.
 
 | Date | Done |
@@ -254,7 +263,8 @@ checked on a real Kindle, what was not, and the known problems.
 | 22 Dec 2026 | Settings, weather, folders and covers, sleep, PDF covers, darker books, faster drawing and restart |
 | 22 Dec 2026 | Installer, own start-up picture, calendars from Google, Apple and Outlook, Arabic, time zones, Remote access switch, books that open in 3 seconds, list of Wi-Fi networks |
 | 22 Dec 2026 | Blueprints (Markdown with HTML and CSS), eight languages, four fonts |
-| **Next** | Small apps, then other calendars. See the [roadmap](docs/roadmap.md) |
+| 22 Dec 2026 | Chess |
+| **Next** | Chess puzzles and other small apps, then other calendars. See the [roadmap](docs/roadmap.md) |
 
 ## Documentation
 
@@ -293,9 +303,9 @@ A few parts come from others and keep their own licences:
 
 | Part | In this repository? | Licence |
 |---|---|---|
-| Fonts **Noto Sans**, **Noto Serif**, **Noto Sans Mono** and **Noto Sans Arabic**, © The Noto Project Authors | Yes, [cut down](revive/crates/ink-ui/fonts/SOURCES.txt) to the letters Revive shows | [SIL Open Font License 1.1](revive/crates/ink-ui/fonts/OFL.txt) |
+| Fonts **Noto Sans**, **Noto Serif**, **Noto Sans Mono**, **Noto Sans Arabic** and **Noto Sans Symbols 2** (the chess pieces), © The Noto Project Authors | Yes, [cut down](revive/crates/ink-ui/fonts/SOURCES.txt) to the letters Revive shows | [SIL Open Font License 1.1](revive/crates/ink-ui/fonts/OFL.txt) |
 | Fonts **[Geist Pixel](https://github.com/vercel/geist-pixel-font)** by Vercel and **[Departure Mono](https://github.com/rektdeckard/departure-mono)** by Helena Zhang | Yes, cut down | SIL Open Font License 1.1 |
-| Rust libraries, such as **ttf-parser**, which reads the fonts, and **pulldown-cmark**, which reads Markdown | No, downloaded when you build. [Full list](revive/Cargo.lock); the download carries their licence texts | MIT, Apache 2.0, Zlib and similar free licences |
+| Rust libraries, such as **ttf-parser**, which reads the fonts, **pulldown-cmark**, which reads Markdown, and **[cozy-chess](https://github.com/analog-hors/cozy-chess)**, which knows the rules of chess | No, downloaded when you build. [Full list](revive/Cargo.lock); the download carries their licence texts | MIT, Apache 2.0, Zlib and similar free licences |
 | **[KOReader](https://koreader.rocks)**, which opens the books and draws PDF covers | No, installed separately | AGPL 3.0 |
 | Weather data by **[Open-Meteo.com](https://open-meteo.com)** | No, fetched by the Kindle | [CC BY 4.0](https://open-meteo.com/en/licence); the free service is for non-commercial use |
 | Town lookup by **[ip-api.com](https://ip-api.com)** | No, fetched by the Kindle | The free service is for non-commercial use |
@@ -308,6 +318,8 @@ Thank you also to:
 
 - The [MobileRead](https://www.mobileread.com/forums/) community, among them
   NiLuJe and twobob, for KUAL, MRInstaller and USBNetwork.
+- [Inkwell](https://github.com/pragyaangaur/inkwell) by Pragyaan Gaur, for the idea of how the
+  weaker chess levels make their mistakes. The code is our own.
 - [REA](https://github.com/morluto/rea) and Ghidra, which made it possible to
   study the lost first version.
 

@@ -115,6 +115,8 @@ pub enum AppAction {
     Handoff(Handoff),
     /// Show this Markdown file over everything.
     Blueprint(PathBuf),
+    /// Show the chess board over everything.
+    Chess,
     /// Show tab `n` (the layout leaves the app's content and switches, like Left/Right).
     SwitchTab(usize),
     /// The settings changed (already saved): the shell draws everything with them from now
@@ -157,6 +159,8 @@ pub trait App {
     fn show_message(&mut self, _text: String) {}
     /// Told the typed city the weather could not find (`None` once it changes).
     fn location_not_found(&mut self, _city: Option<&str>) {}
+    /// Told whether a chess game waits for the owner's move.
+    fn chess_waits(&mut self, _waits: bool) {}
     /// The Books tab's place in the library, kept across a hand-off (other apps: `None`).
     fn books_place(&self) -> Option<BooksPlace> { None }
     /// Goes back to a place from `books_place`.

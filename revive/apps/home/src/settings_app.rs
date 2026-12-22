@@ -152,8 +152,7 @@ impl SettingsApp {
                 0 => vec![NetNote],
                 n => (0..n).map(Net).collect(),
             },
-            Page::Apps if self.plugins.is_empty() => vec![NoApps],
-            Page::Apps => (0..self.plugins.len()).map(App).collect(),
+            Page::Apps => std::iter::once(Chess).chain((0..self.plugins.len()).map(App)).collect(),
             Page::Advanced if self.paths.enabled_flag().exists() => vec![Amazon, AmazonNote, Disable, DisableNote, Remote, RemoteNote],
             Page::Advanced => vec![Amazon, AmazonNote, Enable, EnableNote, Remote, RemoteNote],
         }
@@ -386,6 +385,7 @@ impl SettingsApp {
                 // The page closed: a big change even if the zone did not.
                 return if a == AppAction::RedrawQuiet { AppAction::Redraw } else { a };
             }
+            Row::Chess => return AppAction::Chess,
             Row::App(i) => {
                 return match self.plugins.get(i) {
                     Some(p) => AppAction::Handoff(Handoff::LaunchExternal {

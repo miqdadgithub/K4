@@ -8,3 +8,11 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Its tests play whole games.
+[profile.dev.package.revive-chess]
+opt-level = 3
+[profile.dev.package.cozy-chess]
+opt-level = 3
+[profile.dev.package.cozy-chess-types]
+opt-level = 3

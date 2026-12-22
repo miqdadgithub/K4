@@ -57,6 +57,7 @@ first, so nobody does work that cannot be used.
 | `revive/apps/session` | Starts `home`, opens KOReader, goes back to Amazon's screen |
 | `revive/crates/ink-ui` | Drawing, fonts, lists, keyboard |
 | `revive/crates/revive-cal` | Calendar, tasks, `.ics` files |
+| `revive/crates/revive-chess` | Chess: the game and the Kindle's moves |
 | `revive/crates/revive-core` | Settings, books, covers, weather |
 | `revive/crates/k4-platform` | The Kindle's screen, buttons, Wi-Fi and battery |
 

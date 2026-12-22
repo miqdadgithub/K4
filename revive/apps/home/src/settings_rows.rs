@@ -29,12 +29,12 @@ pub(crate) enum Row {
     TurnOff,
     Advanced,
     About,
+    Chess,
     App(usize),
     /// A city of `ZONES`.
     City(usize),
     /// One of `Language::ALL`.
     Speak(usize),
-    NoApps,
     /// A network of the Wi-Fi page.
     Net(usize),
     /// Shown while there is no network to list.
@@ -51,7 +51,7 @@ pub(crate) enum Row {
 
 impl Row {
     pub(crate) fn selectable(self) -> bool {
-        !matches!(self, Row::Place | Row::Sample | Row::NoApps | Row::NetNote | Row::RemoteNote | Row::AmazonNote | Row::DisableNote | Row::EnableNote)
+        !matches!(self, Row::Place | Row::Sample | Row::NetNote | Row::RemoteNote | Row::AmazonNote | Row::DisableNote | Row::EnableNote)
     }
 
     /// The text at the left; the place line and plugin names come from `s` and `plugins`.
@@ -77,7 +77,7 @@ impl Row {
             Row::About => "About",
             Row::App(i) => return plugins.get(i).map(|p| p.name.clone()).unwrap_or_default(),
             Row::City(i) => return city(ZONES[i].0),
-            Row::NoApps => "No apps installed",
+            Row::Chess => "Chess",
             // Named by the page itself.
             Row::Net(_) | Row::NetNote => return String::new(),
             Row::Remote => "Remote access",
@@ -113,7 +113,7 @@ impl Row {
             Row::City(i) if ZONES[i].0 == s.time_zone => Some(tr("Chosen").into()),
             Row::Darkness => choice(&s.text_darkness.to_string()),
             Row::Refresh => choice(&fill("{1} updates", &[&s.full_refresh_every])),
-            Row::Apps => Some(format!("{} ›", plugins.len())),
+            Row::Apps => Some(format!("{} ›", plugins.len() + 1)),
             Row::Advanced => Some("›".into()),
             Row::Remote => Some(if s.remote_access { tr("On") } else { tr("Off") }.into()),
             Row::About => Some(format!("Revive {VERSION} · {} % · {}", status.battery_pct, free_space(paths))),
@@ -129,7 +129,7 @@ impl Row {
             Row::Wifi => "Left/Right: on, off · Select: networks",
             Row::Net(_) => "Select: connect",
             Row::Font | Row::Temperature | Row::Clock | Row::Darkness | Row::Refresh => "Left/Right: change",
-            Row::Language | Row::Zone | Row::Apps | Row::Advanced | Row::App(_) => "Select: open",
+            Row::Language | Row::Zone | Row::Apps | Row::Advanced | Row::Chess | Row::App(_) => "Select: open",
             Row::City(_) | Row::Speak(_) => "Select: choose",
             Row::Remote => "Select: change",
             Row::Restart | Row::TurnOff | Row::Amazon | Row::Disable | Row::Enable => "Hold Select",

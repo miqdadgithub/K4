@@ -4,6 +4,7 @@ pub mod agenda;
 pub mod blueprint;
 pub mod books;
 pub mod calendar;
+pub mod chess;
 pub mod covers;
 pub mod editor;
 pub mod event_choices;

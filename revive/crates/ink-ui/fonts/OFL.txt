@@ -1,5 +1,6 @@
 Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
 Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols)
 Copyright (c) 2023 Vercel, in collaboration with basement.studio
 Copyright 2026 The Geist Pixel Project Authors (https://github.com/vercel/geistpixel-font.git)
 Copyright 2022–2024 Helena Zhang (helenazhang.com)

@@ -509,24 +509,25 @@ fn remote_access_is_off_until_it_really_works() {
 fn apps_page_lists_plugins_and_launches_them() {
     let root = TempRoot::new("apps");
     let (sys, _) = fake_system(Some("1"));
-    let mut a = focused(&root, Settings::default(), vec![plugin("notes"), plugin("chess")], sys);
-    assert_eq!(detail(&mut a, "Apps").as_deref(), Some("2 ›"));
+    let mut a = focused(&root, Settings::default(), vec![plugin("notes"), plugin("dice")], sys);
+    assert_eq!(detail(&mut a, "Apps").as_deref(), Some("3 ›"));
     go(&mut a, "Apps");
     tap(&mut a, Key::Select);
-    assert_eq!(a.labels(), ["notes app", "chess app"]);
+    assert_eq!(a.labels(), ["Chess", "notes app", "dice app"]);
+    tap(&mut a, Key::Down);
     tap(&mut a, Key::Down);
     assert_eq!(
         tap(&mut a, Key::Select),
-        AppAction::Handoff(Handoff::LaunchExternal { program: "/mnt/us/chess/run.sh".into(), args: vec!["-x".into()], handles_power: false })
+        AppAction::Handoff(Handoff::LaunchExternal { program: "/mnt/us/dice/run.sh".into(), args: vec!["-x".into()], handles_power: false })
     );
     assert_eq!(hold(&mut a), AppAction::None);
     render(&mut a, &Settings::default());
-    // No plugins: a note, nothing to launch.
+    // No plugins: what Revive has itself.
     let mut a = focused(&root, Settings::default(), vec![], fake_system(Some("1")).0);
     go(&mut a, "Apps");
     tap(&mut a, Key::Select);
-    assert_eq!(a.labels(), ["No apps installed"]);
-    assert_eq!(tap(&mut a, Key::Select), AppAction::None);
+    assert_eq!(a.labels(), ["Chess"]);
+    assert_eq!(tap(&mut a, Key::Select), AppAction::Chess);
     render(&mut a, &Settings::default());
 }
 

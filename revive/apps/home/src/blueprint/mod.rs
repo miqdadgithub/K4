@@ -28,11 +28,11 @@ const MAX_FILE: u64 = 2 << 20;
 /// Text sizes to choose from, with their names.
 pub const SIZES: [(u8, &str); 3] = [(19, "Small"), (22, "Normal"), (27, "Large")];
 
-const SCREEN: Rect = Rect { x: 0, y: 0, w: SCREEN_W, h: SCREEN_H };
+pub(crate) const SCREEN: Rect = Rect { x: 0, y: 0, w: SCREEN_W, h: SCREEN_H };
 /// The two lines of the frame; the zone letters stand between them.
-const OUTER: Rect = Rect { x: 4, y: 4, w: SCREEN_W - 8, h: SCREEN_H - 8 };
-const INNER: Rect = Rect { x: 20, y: 20, w: SCREEN_W - 40, h: SCREEN_H - 40 };
-const BLOCK_H: i32 = 46;
+pub(crate) const OUTER: Rect = Rect { x: 4, y: 4, w: SCREEN_W - 8, h: SCREEN_H - 8 };
+pub(crate) const INNER: Rect = Rect { x: 20, y: 20, w: SCREEN_W - 40, h: SCREEN_H - 40 };
+pub(crate) const BLOCK_H: i32 = 46;
 /// Where the text goes: inside the frame, above the title block.
 const TEXT: Rect = Rect { x: INNER.x + 18, y: INNER.y + 16, w: INNER.w - 36, h: INNER.h - BLOCK_H - 16 - 8 };
 const GRID: i32 = 28;
@@ -410,8 +410,8 @@ pub fn draw_block(c: &mut Canvas, f: &Fonts, look: &Look, mut cells: Vec<(i32, &
     }
 }
 
-/// The empty sheet: grid, double frame, and zones 1–4 and A–F between its two lines.
-pub fn draw_frame(c: &mut Canvas, f: &Fonts, look: &Look, dark: u8) {
+/// The empty sheet: grid and double frame.
+pub(crate) fn draw_sheet(c: &mut Canvas, look: &Look) {
     c.fill_rect(SCREEN, look.paper);
     for x in (INNER.x + GRID..INNER.x + INNER.w).step_by(GRID as usize) {
         c.fill_rect(Rect { x, w: 1, ..INNER }, look.grid);
@@ -421,6 +421,11 @@ pub fn draw_frame(c: &mut Canvas, f: &Fonts, look: &Look, dark: u8) {
     }
     c.stroke_rect(OUTER, 1, look.ink);
     c.stroke_rect(INNER, 2, look.ink);
+}
+
+/// The empty sheet with zones 1–4 and A–F between the two lines of its frame.
+pub fn draw_frame(c: &mut Canvas, f: &Fonts, look: &Look, dark: u8) {
+    draw_sheet(c, look);
     let small = TextStyle { weight: Weight::Regular, size: 11.0, grey: look.soft };
     let far = (INNER.x + INNER.w, INNER.y + INNER.h);
     for i in 0..4 {

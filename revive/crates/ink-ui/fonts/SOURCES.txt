@@ -5,6 +5,8 @@ Noto Sans and Noto Serif (Medium, Bold; version 2.015), Noto Sans Mono (Medium; 
   https://github.com/notofonts/latin-greek-cyrillic
 Noto Sans Arabic (Medium, Bold; 2.013), only the ready-joined letters that ../src/rtl.rs uses
   https://github.com/notofonts/arabic
+Noto Sans Symbols 2 (Regular; 2.008), only the chess pieces
+  https://github.com/notofonts/symbols
   All Noto files from the Arch Linux package noto-fonts 1:2026.12.01-1 (built from the official releases).
 Geist Pixel Square (1.000), from the npm package geist 1.10.0
   https://github.com/vercel/geist-pixel-font
@@ -22,6 +24,7 @@ SHA-256:
   3cf928bc518fa013dc2dd0ccdcbb006762000e999fc04b5b5c588dc0546d7ee5  NotoSans-Bold.ttf
   99beec068acb02a4e13486f8ab649899ab9781e95501a9854b15fcfd6a82a0c4  NotoSans-Medium.ttf
   9e25ed9d1472f28f9faeaedacdd57c5e4b18c702b0f939a0c544b97e4dd788d0  NotoSansMono-Medium.ttf
+  ed37b410ff28b2c90f0c35f9d5db8f8bffeaad24488aeba9413011f9de0d300b  NotoSansSymbols2-Chess.ttf
   b61d607c5f27599afa82c27660aa97ce14aab336726a576699765247edb09542  NotoSerif-Bold.ttf
   a71937fd8fe8e1a3feb3e91cea04d77ff5555d6c2c9bd96db10da0d0d2055fd8  NotoSerif-Medium.ttf
 

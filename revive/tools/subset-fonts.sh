@@ -18,6 +18,7 @@ for w in Medium Bold; do
   cut "$noto/NotoSansArabic-$w.ttf" "NotoSansArabic-$w" "$arabic"
 done
 cut "$noto/NotoSansMono-Medium.ttf" NotoSansMono-Medium "$latin,$drawing"
+cut "$noto/NotoSansSymbols2-Regular.ttf" NotoSansSymbols2-Chess "U+2654-265F"
 if [ -n "${PIXEL_DIR:-}" ]; then
   square="$(mktemp -d)/square.ttf"
   uvx --from fonttools --with brotli fonttools ttLib.woff2 decompress -o "$square" "$PIXEL_DIR/GeistPixel-Square.woff2"

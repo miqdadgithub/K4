@@ -71,7 +71,7 @@ impl Family {
     }
 }
 
-const FILES: [&[u8]; 9] = [
+const FILES: [&[u8]; 10] = [
     include_bytes!("../fonts/NotoSans-Medium.ttf"),
     include_bytes!("../fonts/NotoSans-Bold.ttf"),
     include_bytes!("../fonts/NotoSerif-Medium.ttf"),
@@ -81,9 +81,11 @@ const FILES: [&[u8]; 9] = [
     include_bytes!("../fonts/NotoSansMono-Medium.ttf"),
     include_bytes!("../fonts/NotoSansArabic-Medium.ttf"),
     include_bytes!("../fonts/NotoSansArabic-Bold.ttf"),
+    include_bytes!("../fonts/NotoSansSymbols2-Chess.ttf"),
 ];
 const CODE: usize = 6;
 const ARABIC: usize = 7;
+const CHESS: usize = 9;
 /// Files of KOReader's font folder, tried for letters none of ours has.
 const LIBRARY: [&str; 2] = ["noto/NotoSans-Regular.ttf", "noto/NotoSansCJKsc-Regular.otf"];
 
@@ -217,8 +219,8 @@ impl Fonts {
         }
         let own = self.family.get().files();
         let first = if weight == Weight::Code { CODE } else { own[bold as usize] };
-        // The font for code also has arrows, ticks and lines for drawings.
-        let ours = [(first, bold && own[0] == own[1]), (bold as usize, false), (CODE, bold)];
+        // The font for code also has arrows, ticks and lines for drawings; the last one is chess pieces.
+        let ours = [(first, bold && own[0] == own[1]), (bold as usize, false), (CODE, bold), (CHESS, false)];
         let theirs = (FILES.len()..self.faces.len()).map(|i| (i, bold));
         ours.into_iter().chain(theirs).find_map(|(i, bolder)| self.face(i).filter(|f| f.has(c)).map(|f| (f, bolder)))
     }

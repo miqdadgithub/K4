@@ -15,6 +15,7 @@ use crate::agenda::SharedAgenda;
 use crate::blueprint::Blueprint;
 use crate::books::{BooksApp, Library, SharedLibrary, KOREADER_ID};
 use crate::calendar::CalendarApp;
+use crate::chess::{self, Chess};
 use crate::settings_app::SettingsApp;
 use crate::tasks::TasksApp;
 use crate::today::TodayApp;
@@ -50,6 +51,8 @@ pub struct Shell {
     library: SharedLibrary,
     /// Shown over everything while it is open.
     blueprint: Option<Blueprint>,
+    chess: Option<Chess>,
+    chess_file: PathBuf,
     layout: TodayTabsLayout,
     selected: usize,
     /// Shared with the books library, which shows titles these fonts can draw.
@@ -92,6 +95,8 @@ impl Shell {
             apps: build_apps(manifests, agenda.clone(), &settings, paths, system.clone(), &library),
             library,
             blueprint: None,
+            chess: None,
+            chess_file: paths.chess_file(),
             layout: TodayTabsLayout::new(),
             selected: 0,
             fonts,
@@ -106,6 +111,7 @@ impl Shell {
             names: manifests.iter().map(|m| (m.exec.to_string_lossy().into_owned(), m.id.clone(), m.name.clone())).collect(),
         };
         shell.set_now(now);
+        shell.tell_chess();
         shell
     }
 
@@ -144,6 +150,14 @@ impl Shell {
         save_settings(&self.settings_path, &self.settings)
     }
 
+    /// Tells every app whether a chess game is waiting.
+    fn tell_chess(&mut self) {
+        let waits = chess::waits(&self.chess_file);
+        for app in &mut self.apps {
+            app.chess_waits(waits);
+        }
+    }
+
     /// Shows `text` in the current tab (the Settings tab shows it under its header).
     pub fn tell(&mut self, text: String) {
         if let Some(app) = self.apps.get_mut(self.selected) {
@@ -176,11 +190,17 @@ impl Shell {
     /// Background work of the tab shown (book covers); true if it changed something to
     /// show. `idle`: no key was pressed for a moment.
     pub fn tick(&mut self, idle: bool) -> bool {
+        if let Some(c) = &mut self.chess {
+            return c.tick();
+        }
         self.apps.get_mut(self.selected).is_some_and(|a| a.tick(idle))
     }
 
     /// The tab shown has background work waiting: tick more often.
     pub fn busy(&self) -> bool {
+        if let Some(c) = &self.chess {
+            return c.busy();
+        }
         self.apps.get(self.selected).is_some_and(|a| a.busy())
     }
 
@@ -216,6 +236,9 @@ impl Shell {
     pub fn render(&mut self) {
         if let Some(b) = &mut self.blueprint {
             return b.render(&mut self.canvas, &self.fonts);
+        }
+        if let Some(chess) = &mut self.chess {
+            return chess.render(&mut self.canvas, &self.fonts);
         }
         let mut cx = RenderCx {
             canvas: &mut self.canvas,
@@ -257,7 +280,7 @@ impl Shell {
     /// bar every repeat would switch (and flash) one more tab.
     pub fn repeats(&self, key: Key) -> bool {
         match key {
-            Key::Left | Key::Right if self.blueprint.is_some() => true,
+            Key::Left | Key::Right if self.blueprint.is_some() || self.chess.is_some() => true,
             Key::Up | Key::Down | Key::LeftNext | Key::LeftPrev | Key::RightNext | Key::RightPrev => true,
             Key::Left | Key::Right => self.focused() && self.apps[self.selected].slides(),
             _ => false,
@@ -322,17 +345,28 @@ impl Shell {
         AppAction::Redraw
     }
 
+    /// Back to where it was opened, or Home for the Home button. The game is saved already.
+    fn close_chess(&mut self, key: Key) -> AppAction {
+        self.chess = None;
+        self.tell_chess();
+        if key == Key::Home {
+            self.layout.on_gesture(Gesture::Tap(key), &mut self.apps, &mut self.selected);
+        }
+        // On Home its line may be gone, and with it the last thing to select.
+        self.layout.leave_empty(self.apps[self.selected].as_mut());
+        AppAction::Redraw
+    }
+
     pub fn on_gesture(&mut self, g: Gesture) -> AppAction {
         let g = match g {
             Gesture::Tap(key) => Gesture::Tap(turned(key)),
             hold => hold,
         };
-        let action = match &mut self.blueprint {
-            Some(b) => match g {
-                Gesture::Tap(key) => b.key(key, &self.fonts).unwrap_or_else(|| self.close_blueprint(key)),
-                Gesture::Hold(_) => AppAction::None,
-            },
-            None => self.layout.on_gesture(g, &mut self.apps, &mut self.selected),
+        let action = match (&mut self.blueprint, &mut self.chess, g) {
+            (None, None, g) => self.layout.on_gesture(g, &mut self.apps, &mut self.selected),
+            (_, _, Gesture::Hold(_)) => AppAction::None,
+            (Some(b), _, Gesture::Tap(key)) => b.key(key, &self.fonts).unwrap_or_else(|| self.close_blueprint(key)),
+            (None, Some(c), Gesture::Tap(key)) => c.key(key).unwrap_or_else(|| self.close_chess(key)),
         };
         match action {
             AppAction::Blueprint(path) => {
@@ -340,6 +374,10 @@ impl Shell {
                     Ok(b) => self.blueprint = Some(b),
                     Err(e) => self.tell(fill("Could not open the file: {1}", &[&e])),
                 }
+                AppAction::Redraw
+            }
+            AppAction::Chess => {
+                self.chess = Some(Chess::open(self.chess_file.clone(), &self.settings));
                 AppAction::Redraw
             }
             // From the Settings tab; everything is drawn with them from now on.
@@ -372,7 +410,7 @@ impl Update {
         match a {
             AppAction::Redraw | AppAction::SwitchTab(_) | AppAction::SettingsChanged(_) => Update::Counted,
             AppAction::RedrawQuiet => Update::Quiet,
-            AppAction::None | AppAction::Blueprint(_) | AppAction::Handoff(_) | AppAction::Power(_) => Update::None,
+            AppAction::None | AppAction::Blueprint(_) | AppAction::Chess | AppAction::Handoff(_) | AppAction::Power(_) => Update::None,
         }
     }
 }

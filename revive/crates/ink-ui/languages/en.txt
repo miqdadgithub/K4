@@ -150,7 +150,6 @@ The quick brown fox · 14:32
 Full refresh every
 {1} updates
 Apps
-No apps installed
 Restart Kindle
 Turn off
 Advanced
@@ -233,3 +232,52 @@ DONE
 the file is too big
 The file has changed; this is the new one
 Could not open the file: {1}
+
+# Chess. Of the title block: AGAINST whom, which MOVE it is, whose turn (TO MOVE), and how
+# many games were PLAYED and WON. Check, Checkmate and Stalemate are the words of the game
+Chess
+Chess: your move
+Your move
+White to move
+Black to move
+Where to?
+Thinking…
+Check
+You win
+The Kindle wins
+White wins
+Black wins
+Draw
+Checkmate
+Resigned
+Stalemate
+50 moves without progress
+The same position three times
+Too few pieces to win
+Continue
+New game
+End this game? Select again to confirm
+Against
+A friend
+Play as
+White
+Black
+Level
+Beginner
+Easy
+Medium
+Hard
+Makes many mistakes
+Makes some mistakes
+Looks ahead and makes few mistakes
+Thinks for up to 4 seconds
+Hint
+Take back
+Turn the board
+Resign
+Resign? Select again to confirm
+AGAINST
+MOVE
+TO MOVE
+PLAYED
+WON

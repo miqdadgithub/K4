@@ -2,7 +2,8 @@
 //!
 //! The card lists today's events (all-day first, then by time), then overdue open tasks,
 //! then the tasks due today (open and done). At most `MAX_ROWS` rows fit; with more, the
-//! last one reads `+N more` and opens the Calendar tab (which shows today).
+//! last one reads `+N more` and opens the Calendar tab (which shows today). A chess game that
+//! waits is a row too, if there is room.
 //!
 //! Above it, a CONTINUE READING card shows the cover and progress of the most recently read
 //! unfinished book (see `Library::current`); Select opens it in KOReader.
@@ -66,12 +67,13 @@ enum Row {
     Event,
     Task { uid: String, done: bool },
     More,
+    Chess,
     Empty,
 }
 
 impl Row {
     fn selectable(&self) -> bool {
-        matches!(self, Row::Task { .. } | Row::More)
+        matches!(self, Row::Task { .. } | Row::More | Row::Chess)
     }
 }
 
@@ -87,6 +89,7 @@ pub struct TodayApp {
     /// The cursor is on the CONTINUE READING book instead.
     on_book: bool,
     covers: Covers,
+    chess_waits: bool,
     message: Option<String>,
 }
 
@@ -104,6 +107,7 @@ impl TodayApp {
             focused: false,
             cursor: 0,
             on_book: false,
+            chess_waits: false,
             message: None,
         }
     }
@@ -165,6 +169,9 @@ impl TodayApp {
             let hidden = out.len() - (MAX_ROWS - 1);
             out.truncate(MAX_ROWS - 1);
             out.push((Row::More, ListRow { text: fill("+{1} more", &[&hidden]), muted: true, ..Default::default() }));
+        }
+        if self.chess_waits && out.len() < MAX_ROWS {
+            out.push((Row::Chess, ListRow { text: tr("Chess: your move").into(), ..Default::default() }));
         }
         // Nothing more today: the first event of the coming days, if there is room.
         if let Some(o) = agenda.next(&self.now).filter(|o| o.date != self.today && out.len() < MAX_ROWS) {
@@ -256,6 +263,7 @@ impl TodayApp {
             (Key::Select, _) => match rows[self.cursor].0.clone() {
                 Row::Task { uid, done } => self.toggle(&uid, done),
                 Row::More => AppAction::SwitchTab(CALENDAR_TAB),
+                Row::Chess => AppAction::Chess,
                 Row::Event | Row::Empty => AppAction::None,
             },
             _ => AppAction::None,
@@ -400,7 +408,7 @@ impl App for TodayApp {
         let rows = self.rows();
         self.settle(&rows);
         let room = area.y + area.h - card_y;
-        let empty = rows[0].0 == Row::Empty;
+        let empty = rows[0].0 == Row::Empty && rows.len() == 1;
         let wanted = if empty { EMPTY_CARD_H } else { CARD_PAD_V + HEAD_H + rows.len() as i32 * CARD_ROW_H };
         let card = Rect { x, y: card_y, w, h: wanted.min(room) };
         if card.h < EMPTY_CARD_H {
@@ -437,7 +445,7 @@ impl App for TodayApp {
         }
     }
 
-    /// Only when a book to continue, a task or `+N more` is listed.
+    /// Only when a book to continue, a task, `+N more` or a chess game is listed.
     fn takes_focus(&self) -> bool {
         self.continue_book().is_some() || self.rows().iter().any(|(r, _)| r.selectable())
     }
@@ -445,6 +453,10 @@ impl App for TodayApp {
     fn set_now(&mut self, now: &LocalTime) {
         self.today = Agenda::today(now);
         self.now = *now;
+    }
+
+    fn chess_waits(&mut self, waits: bool) {
+        self.chess_waits = waits;
     }
 
     fn tick(&mut self, idle: bool) -> bool {

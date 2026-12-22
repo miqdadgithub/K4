@@ -104,6 +104,41 @@ there. Files may have up to 2 MB.
 JavaScript, SVG and Mermaid do not run. Text that would be too pale for this screen is made
 darker. The code is in [`apps/home/src/blueprint`](../revive/apps/home/src/blueprint).
 
+## Chess
+
+**Settings → Apps → Chess**, or the line on the home page while a game is waiting.
+
+| Playing | Starting |
+|---|---|
+| ![The board with a bishop picked up](images/chess.png) | ![The page with New game](images/chess-new.png) |
+
+| Button | What it does |
+|---|---|
+| Arrows | To the next piece that can move; after picking one up, to the next square it can go to |
+| Page buttons | Through all of them, one by one |
+| Select | Pick up, put down |
+| Back | Put the piece back, or leave. The game is saved |
+| Menu | Hint, take back, turn the board, resign, new game |
+
+Dots mark where the piece can go, filled corners what it can take, and brackets the last move.
+
+| Level | Looks ahead | One mistake costs it at most |
+|---|---|---|
+| Beginner | 1 half-move | 4.4 pawns |
+| Easy | 2 half-moves | 3 pawns |
+| Medium | 3 half-moves | 1.4 pawns |
+| Hard | As far as it gets in 4 seconds, 7 to 12 half-moves on a Kindle 4 | 0.1 pawn |
+
+All levels also follow every exchange of pieces to its end. In 440 test games on a computer
+each level got 95 % of the points or more against the one below it. How strong they are
+against people is not measured.
+
+The game is `revive/data/chess.pgn`. A finished game stays there until the next one starts.
+The Kindle thinks only on its turn; nothing runs when chess is closed. The code is in
+[`crates/revive-chess`](../revive/crates/revive-chess) (the game and the thinking) and
+[`apps/home/src/chess.rs`](../revive/apps/home/src/chess.rs) (the screen). The rules come from
+[cozy-chess](https://github.com/analog-hors/cozy-chess).
+
 ## Languages and fonts
 
 **Settings → Language** and **Settings → Font** change the whole home screen at once. KOReader
@@ -387,6 +422,7 @@ If `home` hangs, it ends itself after 90 seconds and starts again.
 | A book KOReader cannot open | Works: back on the home screen with "Could not open this book" |
 | Hold Back at boot gives the Amazon UI | **Not tested on a device** |
 | Blueprints, languages, fonts: speed and memory | Measured on a Kindle 4 (22 Dec 2026): a small blueprint opens in 0.03 to 0.07 s, 100 KB in 0.12 s, 1 MB in 0.9 s; a page turn takes 0.01 to 0.05 s. The first screen takes 0.05 s, in Japanese 0.1 s, in Chinese 0.16 s |
+| Chess: a game, sleep and restart during it, speed and memory | Works (22 Dec 2026): opens in 0.12 s; a cursor move takes 0.02 s of work; the three easier levels answer in under 0.3 s, Hard in 4 s; Home uses 4.4 MB at most while Hard thinks |
 | The KUAL menu entries, calendar files, time zones | **Not tested on a device yet** (covered by tests on the computer) |
 
 ## Known issues
@@ -407,6 +443,7 @@ If `home` hangs, it ends itself after 90 seconds and starts again.
 | Review fixes | 22 Dec 2026 | Darker text in books, PDF covers, faster drawing and restart, keys that act when pressed and repeat, sleep with the USB cable connected |
 | Second review round | 22 Dec 2026 | Installer, boot picture, Remote access, one button rule, Arabic, calendar files, time zones, restart after a hang |
 | Blueprints, languages, fonts | 22 Dec 2026 | Markdown with HTML and CSS as drawings, eight languages, four fonts, own text drawing (`ttf-parser`, `ab_glyph_rasterizer`) |
+| Chess | 22 Dec 2026 | `revive-chess` (game, PGN file, four levels), board in the style of the blueprints |
 | Next | | [Roadmap](roadmap.md) |
 
 The design and the detailed plans are in [`superpowers/`](superpowers/).

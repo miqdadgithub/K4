@@ -18,6 +18,7 @@ k4-platform = { path = "../../crates/k4-platform" }
 libc = "0.2"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 revive-cal = { path = "../../crates/revive-cal" }
+revive-chess = { path = "../../crates/revive-chess" }
 revive-core = { path = "../../crates/revive-core" }
 
 [dev-dependencies]

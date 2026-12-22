@@ -61,6 +61,16 @@ impl TodayTabsLayout {
         }
     }
 
+    /// Leaves an app that has nothing left to select (Home after its last task was ticked);
+    /// true if it did.
+    pub fn leave_empty(&mut self, app: &mut dyn App) -> bool {
+        let empty = self.focused && !app.takes_focus();
+        if empty {
+            self.unfocus(app);
+        }
+        empty
+    }
+
     fn unfocus(&mut self, app: &mut dyn App) -> AppAction {
         self.focused = false;
         app.set_focused(false);
@@ -111,16 +121,10 @@ impl HomeLayout for TodayTabsLayout {
             AppAction::SwitchTab(_) => AppAction::None,
             a => a,
         };
-        // Nothing left to select (Today after ticking its last task): back to the tab bar.
-        match apps.get_mut(*selected_tab) {
-            Some(app) if self.focused && !app.takes_focus() => {
-                self.unfocus(app.as_mut());
-                match action {
-                    AppAction::None | AppAction::RedrawQuiet => AppAction::Redraw,
-                    a => a,
-                }
-            }
-            _ => action,
+        let left = apps.get_mut(*selected_tab).is_some_and(|app| self.leave_empty(app.as_mut()));
+        match action {
+            AppAction::None | AppAction::RedrawQuiet if left => AppAction::Redraw,
+            a => a,
         }
     }
 }

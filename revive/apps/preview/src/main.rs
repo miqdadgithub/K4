@@ -1,5 +1,5 @@
 //! Host-only tool: renders a screen to a PNG so layouts can be checked without a Kindle.
-//! Usage: revive-preview [--language it] [--font "Geist Pixel"] [--koreader <folder>] [--file <file.md>] [--sheet <n>] --screen <topbar|tabbar|today|today-empty|today-arabic|today-book|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-language|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|blueprint|blueprint-night|blueprint-contents|blueprint-menu|blueprint-home|blueprint-covers|sleep|sleep-text|boot|shutdown> --out <file.png>
+//! Usage: revive-preview [--language it] [--font "Geist Pixel"] [--koreader <folder>] [--file <file.md>] [--sheet <n>] --screen <topbar|tabbar|today|today-empty|today-arabic|today-book|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-language|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|blueprint|blueprint-night|blueprint-contents|blueprint-menu|blueprint-home|blueprint-covers|chess|chess-picked|chess-new|chess-menu|chess-become|chess-home|sleep|sleep-text|boot|shutdown> --out <file.png>
 use ink_ui::lang::turned;
 use ink_ui::{Family, Language, TextStyle, Weight, draw_tab_bar, Keyboard, KEYBOARD_H, draw_header, ListRow, ListView, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
 use k4_platform::{DeviceStatus, Rect, System, WifiState};
@@ -21,6 +21,8 @@ const DARKNESS: u8 = 9;
 
 /// `--language`, `--font` and `--koreader` (its folder, for Japanese and Chinese letters).
 static LOOK: OnceLock<(Language, Family, Option<PathBuf>)> = OnceLock::new();
+
+const CHESS: &str = "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. O-O O-O 6. d3 d6";
 
 /// `--file` and `--sheet` for the blueprint screens.
 static FILE: OnceLock<(Option<PathBuf>, usize)> = OnceLock::new();
@@ -309,6 +311,25 @@ fn blueprint_shell(f: Fonts, night: bool, keys: &[Key]) -> Result<Canvas, String
     let open = [Key::Right, Key::Down, Key::Select, Key::Select];
     let turns = vec![Key::RightNext; sheet - 1];
     for &k in open.iter().chain(&turns).chain(keys) {
+        shell.on_gesture(Gesture::Tap(turned(k)));
+        shell.render();
+    }
+    Ok(shell.canvas)
+}
+
+/// A game in the middle, opened from Home; then `keys`.
+fn chess_shell(f: Fonts, moves: &str, keys: &[Key]) -> Result<Canvas, String> {
+    let root = SampleRoot::new();
+    let paths = root.paths();
+    let file = paths.chess_file();
+    std::fs::create_dir_all(file.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
+    let game = format!("[White \"You\"]\n[Black \"Kindle\"]\n[Level \"3\"]\n[PlayedBefore \"12\"]\n[WonBefore \"5\"]\n\n{moves}\n");
+    std::fs::write(file, game).map_err(|e| e.to_string())?;
+    let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
+    let mut shell = Shell::new(f, chosen(), &[], NOW, status, root.agenda(), &paths, System::unavailable());
+    shell.weather = Some(sample_weather());
+    shell.render();
+    for &k in keys {
         shell.on_gesture(Gesture::Tap(turned(k)));
         shell.render();
     }
@@ -646,6 +667,12 @@ fn render(screen: &str) -> Result<Canvas, String> {
         "blueprint-contents" => return blueprint_shell(f, false, &[Key::Menu, Key::Select]),
         "blueprint-menu" => return blueprint_shell(f, false, &[Key::Menu]),
         "blueprint-home" => return blueprint_shell(f, false, &[Key::RightNext, Key::Home]),
+        "chess" => return chess_shell(f, CHESS, &[Key::Down, Key::Select]),
+        "chess-picked" => return chess_shell(f, CHESS, &[Key::Down, Key::Select, Key::Up, Key::Up, Key::Select]),
+        "chess-new" => return chess_shell(f, CHESS, &[Key::Down, Key::Select, Key::Menu, Key::Up, Key::Down, Key::Down, Key::Down, Key::Down, Key::Select]),
+        "chess-menu" => return chess_shell(f, CHESS, &[Key::Down, Key::Select, Key::Menu]),
+        "chess-become" => return chess_shell(f, "1. a4 b5 2. axb5 a6 3. bxa6 Nc6 4. a7 h6 5. h3 Rb8", &[Key::Down, Key::Select, Key::RightNext, Key::RightNext, Key::RightNext, Key::RightNext, Key::Select, Key::Select]),
+        "chess-home" => return chess_shell(f, CHESS, &[Key::Down]),
         "blueprint-covers" => return blueprint_shell(f, false, &[Key::Back]),
         "books-folder" => return books_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Select, Key::Down]),
         // The Books menu over the top level.
@@ -692,7 +719,7 @@ fn main() -> ExitCode {
         i += 2;
     }
     let (Some(screen), Some(out)) = (screen, out) else {
-        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-arabic|today-book|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-language|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|blueprint|blueprint-night|blueprint-contents|blueprint-menu|blueprint-home|blueprint-covers|sleep|sleep-text|shutdown> --out <file.png> [--language it] [--font \"Geist Pixel\"] [--koreader <folder>] [--file <file.md>] [--sheet <n>]");
+        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-arabic|today-book|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-language|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|blueprint|blueprint-night|blueprint-contents|blueprint-menu|blueprint-home|blueprint-covers|chess|chess-picked|chess-new|chess-menu|chess-become|chess-home|sleep|sleep-text|shutdown> --out <file.png> [--language it] [--font \"Geist Pixel\"] [--koreader <folder>] [--file <file.md>] [--sheet <n>]");
         return ExitCode::from(2);
     };
     let _ = LOOK.set(look);
