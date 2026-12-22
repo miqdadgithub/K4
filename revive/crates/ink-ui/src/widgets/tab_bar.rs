@@ -8,9 +8,12 @@ pub struct TabItem {
     pub icon: Icon,
 }
 
-/// Bottom tab bar: 2 px top rule, equal-width cells, icon above label; the selected
-/// cell is inverted (black fill, white icon and label).
-pub fn draw_tab_bar(c: &mut Canvas, f: &Fonts, tabs: &[TabItem], selected: usize, darkness: u8) -> Rect {
+/// The mark over the selected tab while the cursor is in its page.
+const MARK_H: i32 = 6;
+
+/// Bottom tab bar: 2 px top rule, equal-width cells, icon above label. Black is where the
+/// cursor is: the selected cell while the bar is `focused`; else it has a thick line on top.
+pub fn draw_tab_bar(c: &mut Canvas, f: &Fonts, tabs: &[TabItem], selected: usize, focused: bool, darkness: u8) -> Rect {
     let bar = Rect { x: 0, y: SCREEN_H - TAB_BAR_H, w: SCREEN_W, h: TAB_BAR_H };
     c.fill_rect(bar, 255);
     c.hline(0, bar.y, SCREEN_W, 2, 0);
@@ -18,10 +21,12 @@ pub fn draw_tab_bar(c: &mut Canvas, f: &Fonts, tabs: &[TabItem], selected: usize
     for (i, tab) in tabs.iter().enumerate() {
         let (x0, x1) = (i as i32 * SCREEN_W / n, (i as i32 + 1) * SCREEN_W / n);
         let cell = Rect { x: x0, y: bar.y, w: x1 - x0, h: TAB_BAR_H };
-        let on = i == selected;
+        let on = i == selected && focused;
         let ink = if on { 255 } else { 0 };
         if on {
             c.fill_rect(cell, 0);
+        } else if i == selected {
+            c.fill_rect(Rect { h: MARK_H, ..cell }, 0);
         }
         let icon_y = bar.y + 2 + 19;
         draw_icon(c, tab.icon, Rect { x: cell.x + (cell.w - 28) / 2, y: icon_y, w: 28, h: 28 }, ink);

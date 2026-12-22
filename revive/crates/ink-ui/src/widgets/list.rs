@@ -1,11 +1,11 @@
 //! Scrolling list of rows with an optional checkbox and right-aligned detail.
 use crate::text::{TextStyle, Weight};
-use crate::widgets::{draw_icon, Icon, MUTED};
+use crate::widgets::{draw_icon, Icon, MARGIN, MUTED};
 use crate::{Canvas, Fonts};
 use k4_platform::Rect;
 
 pub const ROW_H: i32 = 56;
-const PAD: i32 = 14;
+const PAD: i32 = MARGIN;
 const BOX: i32 = 22;
 const BOX_GAP: i32 = 14;
 const ICON: i32 = 26;
@@ -13,18 +13,19 @@ const ICON_GAP: i32 = 14;
 const DETAIL_GAP: i32 = 8;
 const TEXT_SIZE: f32 = 24.0;
 const DETAIL_SIZE: f32 = 20.0;
+const NOTE_SIZE: f32 = 19.0;
 /// Heading rows: a 2 px rule this far below the row top, then a small bold uppercase label.
 const HEADING_RULE_Y: i32 = 18;
 const HEADING_SIZE: f32 = 16.0;
 
-/// How a row is drawn. Headings and notes have no separator line under them.
+/// How a row is drawn. A line goes between two items, or a note and the item after it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RowStyle {
     #[default]
     Item,
     /// A section label ("DONE"): 2 px rule above, bold 16 px uppercase, black.
     Heading,
-    /// A muted remark in the list ("No tasks").
+    /// A remark, smaller than an item and close under the one before it ("No tasks").
     Note,
 }
 
@@ -69,6 +70,17 @@ impl ListView {
         (area.h.max(0) / ROW_H).max(1) as usize
     }
 
+    /// `hint`, after `Page 2 of 3` when `len` rows need more than one page.
+    pub fn page_hint(&self, len: usize, visible: usize, hint: &str) -> String {
+        if len <= visible {
+            return hint.into();
+        }
+        let page = format!("Page {} of {}", self.selected.min(len - 1) / visible + 1, len.div_ceil(visible));
+        if hint.is_empty() { page } else { format!("{page} · {hint}") }
+    }
+
+    /// Whole pages at a time: every key past the edge would otherwise move (and redraw)
+    /// the whole list, which e-paper does slowly.
     pub fn draw(&mut self, c: &mut Canvas, f: &Fonts, area: Rect, rows: &[ListRow], focused: bool, darkness: u8) {
         c.fill_rect(area, 255);
         if rows.is_empty() || area.w <= 0 || area.h < ROW_H {
@@ -76,12 +88,7 @@ impl ListView {
         }
         let visible = Self::visible(area);
         self.selected = self.selected.min(rows.len() - 1);
-        if self.selected < self.top {
-            self.top = self.selected;
-        } else if self.selected >= self.top + visible {
-            self.top = self.selected + 1 - visible;
-        }
-        self.top = self.top.min(rows.len() - 1);
+        self.top = self.selected / visible * visible;
         let text_style = |grey| TextStyle { weight: Weight::Regular, size: TEXT_SIZE, grey };
         let detail_style = |grey| TextStyle { weight: Weight::Regular, size: DETAIL_SIZE, grey };
         for (n, row) in rows.iter().enumerate().skip(self.top).take(visible) {
@@ -102,7 +109,7 @@ impl ListView {
             };
             if inverted {
                 c.fill_rect(r, 0);
-            } else if row.style == RowStyle::Item {
+            } else if n + 1 < self.top + visible && rows.get(n + 1).is_some_and(|next| next.style == RowStyle::Item) {
                 c.hline(r.x + PAD, r.y + ROW_H - 1, r.w - 2 * PAD, 1, 200);
             }
             let mut x = r.x + PAD;
@@ -127,7 +134,11 @@ impl ListView {
                 f.draw_fit(c, &ds, right - w, r.y + 35, w, d, darkness);
                 right -= w + DETAIL_GAP;
             }
-            f.draw_fit(c, &text_style(ink), x, r.y + 37, right - x, &row.text, darkness);
+            let (style, baseline) = match row.style {
+                RowStyle::Note => (TextStyle { size: NOTE_SIZE, ..text_style(ink) }, 28),
+                _ => (text_style(ink), 37),
+            };
+            f.draw_fit(c, &style, x, r.y + baseline, right - x, &row.text, darkness);
         }
         c.mark_dirty(area);
     }
@@ -156,7 +167,9 @@ mod tests {
         v.move_by(11, 12);
         v.draw(&mut c, &f, AREA, &rows, true, 8);
         assert!(v.top > 0 && v.selected == 11);
-        assert_eq!(v.top, 11 + 1 - 5);
+        assert_eq!(v.top, 10, "the third page of five rows");
+        assert_eq!(v.page_hint(12, 5, "Menu"), "Page 3 of 3 · Menu");
+        assert_eq!(v.page_hint(4, 5, "Menu"), "Menu");
         // Moving back up scrolls up again.
         v.move_by(-11, 12);
         v.draw(&mut c, &f, AREA, &rows, true, 8);
@@ -285,13 +298,15 @@ mod tests {
             ListRow { text: "No tasks".into(), style: RowStyle::Note, ..Default::default() },
             ListRow { text: "Done".into(), style: RowStyle::Heading, ..Default::default() },
             row("Item"),
+            row("Last"),
         ];
         ListView::default().draw(&mut c, &f, AREA, &rows, false, 8);
         let line = |y: i32| (PAD..AREA.w - PAD).all(|x| c.frame.get(x as u32, y as u32) < 255);
-        // No separators under the note or the heading; the item keeps its own.
+        // A line only between two items: not at a heading, not after the last row.
         assert!(!line(AREA.y + ROW_H - 1));
         assert!(!line(AREA.y + 2 * ROW_H - 1));
         assert!(line(AREA.y + 3 * ROW_H - 1));
+        assert!(!line(AREA.y + 4 * ROW_H - 1));
         // A 2 px black rule above the heading label.
         let rule = AREA.y + ROW_H + HEADING_RULE_Y;
         assert!((PAD..AREA.w - PAD).all(|x| c.frame.get(x as u32, rule as u32) == 0 && c.frame.get(x as u32, rule as u32 + 1) == 0));

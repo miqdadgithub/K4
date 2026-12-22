@@ -261,7 +261,7 @@ A few parts come from others and keep their own licences:
 
 | Part | In this repository? | Licence |
 |---|---|---|
-| **Noto Sans** font, © The Noto Project Authors | Yes, a Latin subset | [SIL Open Font License 1.1](revive/crates/ink-ui/fonts/OFL.txt) |
+| **Noto Sans** font, © The Noto Project Authors | Yes, a Latin and an Arabic subset | [SIL Open Font License 1.1](revive/crates/ink-ui/fonts/OFL.txt) |
 | Rust libraries, such as **fontdue**, which draws the letters | No, downloaded when you build. [Full list](revive/Cargo.lock) | MIT, Apache 2.0, Zlib and similar free licences |
 | **[KOReader](https://koreader.rocks)**, which opens the books and draws PDF covers | No, installed separately | AGPL 3.0 |
 | Weather data by **[Open-Meteo.com](https://open-meteo.com)** | No, fetched by the Kindle | [CC BY 4.0](https://open-meteo.com/en/licence); the free service is for non-commercial use |

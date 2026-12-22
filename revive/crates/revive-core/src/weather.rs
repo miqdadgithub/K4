@@ -1,6 +1,7 @@
 //! The weather: the place from ip-api (automatic) or the Open-Meteo geocoder (a typed city),
 //! the forecast from Open-Meteo, all over plain HTTP (the Kindle's wget has no TLS); the
 //! cache file; and how the weather is worded and drawn.
+use crate::clock::LocalTime;
 use crate::fsutil::write_atomic;
 use crate::settings::TempUnit;
 use ink_ui::Icon;
@@ -12,14 +13,27 @@ pub const IP_API_URL: &str = "http://ip-api.com/json/?fields=status,city,lat,lon
 
 const HOUR: i64 = 3600;
 
-/// The weather now and today's range, as fetched (temperatures in °C).
+/// One day of the forecast (temperatures in °C).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Day {
+    /// `2026-12-22`, at the place.
+    pub date: String,
+    pub code: u32,
+    pub high_c: f64,
+    pub low_c: f64,
+}
+
+/// The weather now and for the next days, as fetched (temperatures in °C).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Weather {
     pub temp_c: f64,
     /// WMO weather code.
     pub code: u32,
-    pub high_c: f64,
-    pub low_c: f64,
+    #[serde(default)]
+    pub days: Vec<Day>,
+    /// Sunrise and sunset in minutes after midnight.
+    #[serde(default)]
+    pub daylight: Option<(u32, u32)>,
     pub fetched_unix: i64,
     pub place: String,
     /// When ip-api last found the place (automatic location); 0 if never.
@@ -34,9 +48,11 @@ pub struct Place {
     pub lon: f64,
 }
 
+/// The place goes out with one decimal (about 10 km): enough for the weather, and it does
+/// not say where the owner lives.
 pub fn forecast_url(lat: f64, lon: f64) -> String {
     format!(
-        "http://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1"
+        "http://api.open-meteo.com/v1/forecast?latitude={lat:.1}&longitude={lon:.1}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=3"
     )
 }
 
@@ -96,8 +112,14 @@ pub fn parse_forecast(body: &str, fetched_unix: i64, place: &str) -> io::Result<
     }
     #[derive(Deserialize)]
     struct Daily {
+        time: Vec<String>,
+        weather_code: Vec<u32>,
         temperature_2m_max: Vec<f64>,
         temperature_2m_min: Vec<f64>,
+        #[serde(default)]
+        sunrise: Vec<String>,
+        #[serde(default)]
+        sunset: Vec<String>,
     }
     #[derive(Deserialize)]
     struct Forecast {
@@ -105,10 +127,22 @@ pub fn parse_forecast(body: &str, fetched_unix: i64, place: &str) -> io::Result<
         daily: Daily,
     }
     let f: Forecast = serde_json::from_str(body)?;
-    let (Some(&high_c), Some(&low_c)) = (f.daily.temperature_2m_max.first(), f.daily.temperature_2m_min.first()) else {
-        return Err(bad("forecast: no daily range"));
-    };
-    Ok(Weather { temp_c: f.current.temperature_2m, code: f.current.weather_code, high_c, low_c, fetched_unix, place: place.into(), located_unix: 0 })
+    let d = f.daily;
+    let ranges = d.temperature_2m_max.into_iter().zip(d.temperature_2m_min);
+    let days: Vec<Day> =
+        d.time.into_iter().zip(d.weather_code).zip(ranges).map(|((date, code), (high_c, low_c))| Day { date, code, high_c, low_c }).collect();
+    if days.is_empty() {
+        return Err(bad("forecast: no days"));
+    }
+    // None near the poles, where the sun does not rise or set.
+    let daylight = d.sunrise.first().and_then(|t| minute_of(t)).zip(d.sunset.first().and_then(|t| minute_of(t)));
+    Ok(Weather { temp_c: f.current.temperature_2m, code: f.current.weather_code, days, daylight, fetched_unix, place: place.into(), located_unix: 0 })
+}
+
+/// The minute after midnight of `2026-12-22T08:05`.
+fn minute_of(stamp: &str) -> Option<u32> {
+    let (h, m) = stamp.split_once('T')?.1.split_once(':')?;
+    Some(h.parse::<u32>().ok()? * 60 + m.parse::<u32>().ok()?)
 }
 
 /// The word and icon for a WMO weather code.
@@ -133,20 +167,46 @@ pub fn degrees(temp_c: f64, unit: TempUnit) -> String {
 }
 
 impl Weather {
-    /// `Cloudy · 12° · H 14° L 6°`; past 3 h old the age replaces the range:
-    /// `Cloudy · 12° · 4 h ago` (`2 d ago` from 48 h).
-    pub fn line(&self, unit: TempUnit, now_unix: i64) -> String {
+    /// The icon for now: a moon instead of the sun once it has set.
+    pub fn icon(&self, now: &LocalTime) -> Icon {
+        let (_, icon) = describe(self.code);
+        let (rise, set) = self.daylight.unwrap_or((6 * 60, 20 * 60));
+        let night = !(rise..set).contains(&(now.hour * 60 + now.minute));
+        if icon == Icon::Sun && night { Icon::Moon } else { icon }
+    }
+
+    /// `Cloudy · H 14° L 6°`; past 3 h old the age replaces the range:
+    /// `Cloudy · 4 h ago` (`2 d ago` from 48 h).
+    pub fn line(&self, unit: TempUnit, now_unix: i64, now: &LocalTime) -> String {
         let (word, _) = describe(self.code);
-        let now = format!("{word} · {}", degrees(self.temp_c, unit));
         let age = now_unix.saturating_sub(self.fetched_unix);
         if age >= 48 * HOUR {
-            format!("{now} · {} d ago", age / (24 * HOUR))
+            format!("{word} · {} d ago", age / (24 * HOUR))
         } else if age > 3 * HOUR {
-            format!("{now} · {} h ago", age / HOUR)
+            format!("{word} · {} h ago", age / HOUR)
         } else {
-            format!("{now} · H {} L {}", degrees(self.high_c, unit), degrees(self.low_c, unit))
+            match self.day(now) {
+                Some(i) => format!("{word} · {}", range(&self.days[i], unit)),
+                None => word.into(),
+            }
         }
     }
+
+    /// `Tomorrow: Rain · H 13° L 7°`, while the forecast reaches that far.
+    pub fn tomorrow(&self, unit: TempUnit, now: &LocalTime) -> Option<String> {
+        let day = self.days.get(self.day(now)? + 1)?;
+        Some(format!("Tomorrow: {} · {}", describe(day.code).0, range(day, unit)))
+    }
+
+    /// Today's place in `days`.
+    fn day(&self, now: &LocalTime) -> Option<usize> {
+        let today = format!("{:04}-{:02}-{:02}", now.year, now.month, now.day);
+        self.days.iter().position(|d| d.date == today)
+    }
+}
+
+fn range(day: &Day, unit: TempUnit) -> String {
+    format!("H {} L {}", degrees(day.high_c, unit), degrees(day.low_c, unit))
 }
 
 /// The cached weather; `None` if there is none or it cannot be read (logged).

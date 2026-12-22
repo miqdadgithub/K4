@@ -11,7 +11,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub(crate) enum Row {
     Name,
     Location,
-    /// The place and its coordinates, under Location.
+    /// The place found or typed, under Location.
     Place,
     Temperature,
     Wifi,
@@ -115,15 +115,12 @@ impl Row {
     }
 }
 
-/// `Torino · 45.07, 7.69`, or what to do when no place is known.
+/// `Torino`, or what to do when no place is known.
 fn place(s: &Settings) -> String {
     match (s.location_name.trim(), s.location_mode) {
         ("", LocationMode::Auto) => "Not found yet".into(),
         ("", LocationMode::Manual) => "Select to type a city".into(),
-        (name, _) => match (s.weather_lat, s.weather_lon) {
-            (Some(lat), Some(lon)) => format!("{name} · {lat:.2}, {lon:.2}"),
-            _ => name.to_string(),
-        },
+        (name, _) => name.to_string(),
     }
 }
 

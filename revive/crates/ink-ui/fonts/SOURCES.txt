@@ -4,9 +4,14 @@ Obtained from the Arch Linux package noto-fonts 1:2026.12.01-1 (built from the o
   /usr/share/fonts/noto/NotoSans-Medium.ttf, /usr/share/fonts/noto/NotoSans-Bold.ttf  (font version 2.015)
 Subset by tools/subset-fonts.sh (uvx --from fonttools pyftsubset, --layout-features=kern), unicodes:
   U+0020-007E,U+00A0-017F,U+2010-2027,U+2030-203A,U+20AC,U+2122,U+2190-2194,U+21BB,U+2212,U+00B0
+Noto Sans Arabic Medium and Bold (static, hinting removed), SIL Open Font License 1.1, subset to the
+ready-joined Arabic and Persian letters, digits and signs that crates/ink-ui/src/rtl.rs uses.
+Upstream: https://github.com/notofonts/arabic (font version 2.013), from the same Arch package.
 SHA-256:
   2b212c0e300c9ae1a08b63df653774e1b20f474ee1900e66ee078ad248cef466  NotoSans-Medium.ttf
   086d2d57b96c9af5f05b29c9b41623ff632ca5f69f5575a493d7ae3cc4e3f8c0  NotoSans-Bold.ttf
+  14bef6bb536e66403b38df8f86fceff586af66e17a127a67b8a4c551c42c1f1d  NotoSansArabic-Medium.ttf
+  6d847620ddc8b5742c155f6639c408af35de144457093fa9f2f01c6158ad4035  NotoSansArabic-Bold.ttf
 OFL.txt: the package's /usr/share/licenses/noto-fonts/LICENSE is Apache-2.0 (not the font licence; the package
 metadata says OFL-1.1-no-RFN). OFL.txt here is the OFL 1.1 text from /usr/share/doc/systemd/LICENSES/OFL-1.1.txt
-(SPDX template) with the copyright line taken from the font's own name table.
+(SPDX template) with the copyright lines taken from the fonts' own name tables.

@@ -30,7 +30,7 @@ pub fn build_apps(manifests: &[AppManifest], agenda: SharedAgenda, settings: &Se
         manifests.iter().filter(|m| m.id != KOREADER_ID && m.placement == Placement::More).cloned().collect();
     let library = Library::new(paths.documents_dir(), koreader, fonts.clone()).shared();
     vec![
-        Box::new(TodayApp::new(agenda.clone(), library.clone())),
+        Box::new(TodayApp::new(agenda.clone(), library.clone(), paths.covers_dir())),
         Box::new(BooksApp::new(library, settings, paths.covers_dir())),
         Box::new(CalendarApp::new(agenda.clone())),
         Box::new(TasksApp::new(agenda)),

@@ -1,7 +1,7 @@
 //! Editor plumbing shared by the Tasks (and later Calendar) editors: the on-screen keyboard
 //! for a text field, the date choice row, the one-line message strip, delete confirmation,
 //! and the task editor itself.
-use ink_ui::{draw_form, draw_header, Canvas, Caps, Fonts, FormRow, Keyboard, KeyboardEvent, TextStyle, Weight, KEYBOARD_H, MARGIN};
+use ink_ui::{draw_form, draw_header, Canvas, Caps, Fonts, FormRow, Keyboard, KeyboardEvent, ListView, TextStyle, Weight, HEADER_H, KEYBOARD_H, MARGIN};
 use k4_platform::{Key, Rect};
 use revive_cal::{format_short_date, Date, Task};
 
@@ -68,6 +68,11 @@ pub fn step_due(due: Option<Date>, today: Date, delta: i32) -> Option<Date> {
             Some(if (1000..=9998).contains(&next.year) { next } else { d })
         }
     }
+}
+
+/// Rows on one page of a list under the header of `area`.
+pub fn page_rows(area: Rect) -> usize {
+    ListView::visible(Rect { h: area.h - HEADER_H, ..area })
 }
 
 /// A text field edited with the on-screen keyboard while it is open.

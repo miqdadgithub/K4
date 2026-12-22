@@ -1,7 +1,7 @@
 //! Home layouts: how the shell arranges apps and routes gestures between them.
 use crate::app::{App, AppAction, Gesture, RenderCx};
 use crate::clock::format_time;
-use crate::weather::{degrees, describe};
+use crate::weather::degrees;
 use ink_ui::{draw_tab_bar, draw_top_bar, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W, TAB_BAR_H, TOP_BAR_H};
 use k4_platform::{Key, Rect};
 
@@ -79,11 +79,13 @@ impl TodayTabsLayout {
 impl HomeLayout for TodayTabsLayout {
     fn render(&mut self, cx: &mut RenderCx, apps: &mut [Box<dyn App>], selected_tab: usize) {
         let dark = cx.settings.text_darkness;
+        // Home shows the time and the weather itself, larger.
+        let home = apps.get(selected_tab).is_some_and(|a| a.id() == "home");
         let bar = TopBarModel {
             title: PRODUCT_NAME.into(),
-            time: format_time(&cx.now, cx.settings.clock_24h),
-            weather: Some(match cx.weather {
-                Some(w) => (describe(w.code).1, degrees(w.temp_c, cx.settings.temp_unit)),
+            time: if home { String::new() } else { format_time(&cx.now, cx.settings.clock_24h) },
+            weather: (!home).then(|| match cx.weather {
+                Some(w) => (w.icon(&cx.now), degrees(w.temp_c, cx.settings.temp_unit)),
                 None => (Icon::Cloud, NO_WEATHER.into()),
             }),
             wifi: cx.status.wifi,
@@ -98,7 +100,7 @@ impl HomeLayout for TodayTabsLayout {
         let tabs: Vec<TabItem> =
             apps.iter().map(|a| TabItem { label: a.title().to_string(), icon: tab_icon(a.id()) }).collect();
         if !tabs.is_empty() {
-            draw_tab_bar(cx.canvas, cx.fonts, &tabs, selected_tab, dark);
+            draw_tab_bar(cx.canvas, cx.fonts, &tabs, selected_tab, !self.focused, dark);
         }
     }
 

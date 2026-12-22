@@ -15,7 +15,7 @@ use ink_ui::{draw_header, ListRow, ListView, RowStyle, TextStyle, Weight, MARGIN
 use k4_platform::{DeviceStatus, Key, Rect, System};
 use revive_core::{write_atomic, App, AppAction, AppManifest, Gesture, Handoff, LocationMode, Paths, Power, RenderCx, Settings, TempUnit};
 
-use crate::editor::{draw_message, TextInput, KEYBOARD_HINT};
+use crate::editor::{draw_message, page_rows, TextInput, KEYBOARD_HINT};
 use ink_ui::Caps;
 use crate::settings_rows::Row;
 pub use crate::settings_rows::SAMPLE;
@@ -110,15 +110,12 @@ impl SettingsApp {
         let kinds = self.kinds();
         kinds
             .iter()
-            .enumerate()
-            .map(|(i, &row)| {
-                // A row and the note under it share one rule, drawn under the note.
-                let note_follows = kinds.get(i + 1).is_some_and(|r| !r.selectable());
+            .map(|&row| {
                 ListRow {
                     text: self.label(row),
                     detail: row.value(&self.settings, &self.plugins, wifi, status, &self.paths),
                     muted: !row.selectable() && row != Row::Sample,
-                    style: if note_follows || row == Row::NoApps { RowStyle::Note } else { RowStyle::Item },
+                    style: if row.selectable() { RowStyle::Item } else { RowStyle::Note },
                     ..Default::default()
                 }
             })
@@ -376,10 +373,11 @@ impl App for SettingsApp {
             Page::Apps => "Apps",
             Page::Advanced => "Advanced",
         };
-        let body = draw_header(cx.canvas, cx.fonts, area, title, self.hint(), dark);
-        let body = draw_message(cx.canvas, cx.fonts, body, self.message.as_deref(), dark);
         let kinds = self.kinds();
         self.settle(&kinds);
+        let hint = self.list.page_hint(kinds.len(), page_rows(area), self.hint());
+        let body = draw_header(cx.canvas, cx.fonts, area, title, &hint, dark);
+        let body = draw_message(cx.canvas, cx.fonts, body, self.message.as_deref(), dark);
         self.shown = ListView::visible(body);
         let shown = self.rows(cx.status);
         // A page with nothing to choose ("No apps installed") shows no cursor.

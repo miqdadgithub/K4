@@ -317,7 +317,7 @@ fn location_mode_and_typed_city() {
     let s = Settings { location_name: "Torino".into(), weather_lat: Some(45.0705), weather_lon: Some(7.68682), ..Settings::default() };
     let mut a = focused(&root, s, vec![], sys);
     assert_eq!(detail(&mut a, "Location").as_deref(), Some("‹ Automatic ›"));
-    assert!(a.labels().contains(&"Torino · 45.07, 7.69".to_string()), "{:?}", a.labels());
+    assert!(a.labels().contains(&"Torino".to_string()), "{:?}", a.labels());
     go(&mut a, "Location");
     assert_eq!(changed(tap(&mut a, Key::Right)).location_mode, LocationMode::Manual);
     assert_eq!(detail(&mut a, "Location").as_deref(), Some("‹ Manual ›"));

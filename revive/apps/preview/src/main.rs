@@ -1,10 +1,10 @@
 //! Host-only tool: renders a screen to a PNG so layouts can be checked without a Kindle.
-//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|sleep|sleep-text|shutdown> --out <file.png>
+//! Usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-arabic|today-book|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|sleep|sleep-text|shutdown> --out <file.png>
 use ink_ui::{TextStyle, Weight, draw_tab_bar, Keyboard, KEYBOARD_H, draw_header, ListRow, ListView, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
 use k4_platform::{DeviceStatus, System, WifiState};
 use k4_platform::Key;
 use revive_cal::{Date, Event, Freq, Rule, Task, Time};
-use revive_core::weather::Weather;
+use revive_core::weather::{Day, Weather};
 use revive_core::{AppManifest, Gesture, LocalTime, Paths, Placement, Settings};
 use revive_home::agenda::{Agenda, SharedAgenda};
 use revive_home::shell::Shell;
@@ -216,6 +216,22 @@ fn sample_books(paths: &Paths) -> Result<(), String> {
     Ok(())
 }
 
+/// Puts the made-up covers in the cache.
+fn store_covers(f: &Fonts, paths: &Paths) {
+    for (rel, title, author, picture, dark) in [
+        ("The_Time_Machine.pdf", "THE TIME MACHINE", "H. G. WELLS", 1, true),
+        ("Flatland.epub", "FLATLAND", "EDWIN A. ABBOTT", 0, false),
+        ("Frankenstein.epub", "FRANKENSTEIN", "MARY SHELLEY", 2, false),
+        ("Walden.epub", "WALDEN", "HENRY DAVID THOREAU", 0, true),
+        ("Classics/The Republic.pdf", "THE REPUBLIC", "PLATO", 3, false),
+        ("Want to Read/Confessions.pdf", "CONFESSIONS", "LEO TOLSTOY", 1, false),
+        ("Want to Read/Meditations.epub", "MEDITATIONS", "MARCUS AURELIUS", 3, true),
+        ("Want to Read/Pride_and_Prejudice.epub", "PRIDE & PREJUDICE", "JANE AUSTEN", 0, false),
+    ] {
+        revive_core::covers::store_cover(&paths.covers_dir(), &paths.documents_dir().join(rel), &cover_art(f, title, author, picture, dark));
+    }
+}
+
 /// Made-up cover art for the sample books (they are empty files): one of four pictures over
 /// the title, light on dark or dark on light.
 fn cover_art(f: &Fonts, title: &str, author: &str, picture: usize, dark: bool) -> k4_platform::GrayFrame {
@@ -273,18 +289,7 @@ fn books_shell_view(f: Fonts, keys: &[Key], covers: bool) -> Result<Canvas, Stri
     let root = SampleRoot::new();
     let paths = root.paths();
     sample_books(&paths)?;
-    for (rel, title, author, picture, dark) in [
-        ("The_Time_Machine.pdf", "THE TIME MACHINE", "H. G. WELLS", 1, true),
-        ("Flatland.epub", "FLATLAND", "EDWIN A. ABBOTT", 0, false),
-        ("Frankenstein.epub", "FRANKENSTEIN", "MARY SHELLEY", 2, false),
-        ("Walden.epub", "WALDEN", "HENRY DAVID THOREAU", 0, true),
-        ("Classics/The Republic.pdf", "THE REPUBLIC", "PLATO", 3, false),
-        ("Want to Read/Confessions.pdf", "CONFESSIONS", "LEO TOLSTOY", 1, false),
-        ("Want to Read/Meditations.epub", "MEDITATIONS", "MARCUS AURELIUS", 3, true),
-        ("Want to Read/Pride_and_Prejudice.epub", "PRIDE & PREJUDICE", "JANE AUSTEN", 0, false),
-    ] {
-        revive_core::covers::store_cover(&paths.covers_dir(), &paths.documents_dir().join(rel), &cover_art(&f, title, author, picture, dark));
-    }
+    store_covers(&f, &paths);
     let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
     let settings = Settings { books_covers: covers, ..Settings::default() };
     let mut shell = Shell::new(f, settings, &[koreader()], NOW, status, root.agenda(), &paths, System::unavailable());
@@ -309,10 +314,14 @@ fn books_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
     books_shell_view(f, keys, false)
 }
 
-/// Cloudy 12° (H 14° L 6°) in Torino, just fetched.
+/// Cloudy 12° (H 14° L 6°) in Torino, just fetched, with rain tomorrow.
 fn sample_weather() -> Weather {
     let fetched_unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    Weather { temp_c: 12.0, code: 3, high_c: 14.0, low_c: 6.0, fetched_unix, place: "Torino".into(), located_unix: 0 }
+    // The days of `NOW` and `CAL_NOW`.
+    let days = (6..=15)
+        .map(|d| Day { date: format!("2026-12-{d:02}"), code: if d % 2 == 0 { 3 } else { 61 }, high_c: 14.0 - (d % 2) as f64, low_c: 6.0 + (d % 2) as f64 })
+        .collect();
+    Weather { temp_c: 12.0, code: 3, days, daylight: Some((8 * 60, 16 * 60 + 50)), fetched_unix, place: "Torino".into(), located_unix: 0 }
 }
 
 /// The home shell on the Home tab with "Alex", Cloudy 12° (H 14° L 6°, just fetched),
@@ -324,12 +333,26 @@ fn today_shell_with(f: Fonts, fill: fn(&SharedAgenda) -> Result<(), String>, boo
     fill(&agenda)?;
     if books {
         sample_books(&root.paths())?;
+        store_covers(&f, &root.paths());
     }
     let settings = Settings { user_name: "Alex".into(), ..Settings::default() };
     let mut shell = Shell::new(f, settings, &[koreader()], NOW, status, agenda, &root.paths(), System::unavailable());
     shell.weather = Some(sample_weather());
     shell.render();
     Ok(shell)
+}
+
+/// Arabic events and tasks, one with a Latin word and a number.
+fn sample_arabic(agenda: &SharedAgenda) -> Result<(), String> {
+    let day = Date::new(2026, 12, 6).ok_or("bad sample date")?;
+    let time = Time::new(18, 0).zip(Time::new(19, 0));
+    let mut a = agenda.borrow_mut();
+    let err = |e: std::io::Error| format!("cannot write sample data: {e}");
+    a.calendar.add(Event { uid: String::new(), summary: "موعد مع الطبيب".into(), date: day, time, rule: None, exdates: Vec::new() }).map_err(err)?;
+    for summary in ["شراء الحليب والخبز", "قراءة 20 صفحة من Walden", "الاتصال بالأهل"] {
+        a.tasks.add(Task { uid: String::new(), summary: summary.into(), due: Some(day), done: false, completed_stamp: None }).map_err(err)?;
+    }
+    Ok(())
 }
 
 /// The home shell on the Home tab, with or without the sample data and books.
@@ -425,13 +448,21 @@ fn render(screen: &str) -> Result<Canvas, String> {
                 .into_iter()
                 .map(|(label, icon)| TabItem { label: label.into(), icon })
                 .collect();
-            draw_tab_bar(&mut c, &f, &tabs, 0, DARKNESS);
+            draw_tab_bar(&mut c, &f, &tabs, 0, true, DARKNESS);
         }
         // The real home shell, at a fixed moment, with sample events, tasks and books.
         "today" => return today_shell(f, true),
         // The same with no data: "Nothing planned today".
         "today-empty" => return today_shell(f, false),
         // The sample card focused, the cursor on "Milk".
+        "today-arabic" => return Ok(today_shell_with(f, sample_arabic, true)?.canvas),
+        // The cursor on the book.
+        "today-book" => {
+            let mut shell = today_shell_with(f, sample_today, true)?;
+            shell.on_gesture(Gesture::Tap(Key::Down));
+            shell.render();
+            return Ok(shell.canvas);
+        }
         "today-focused" => {
             let mut shell = today_shell_with(f, sample_today, false)?;
             for k in [Key::Down, Key::Down] {
@@ -497,7 +528,7 @@ fn render(screen: &str) -> Result<Canvas, String> {
         "shutdown" => revive_home::sleep::draw_shutdown_screen(&mut c, &f, DARKNESS),
         other => {
             return Err(format!(
-                "unknown screen '{other}' (expected topbar, tabbar, today, today-empty, today-focused, today-crowded, keyboard, list, tasks, task-edit, calendar, event-edit, settings, settings-advanced, books, books-folder, books-menu, books-covers, books-covers-folder, sleep, sleep-text or shutdown)"
+                "unknown screen '{other}' (expected topbar, tabbar, today, today-empty, today-arabic, today-book, today-focused, today-crowded, keyboard, list, tasks, task-edit, calendar, event-edit, settings, settings-advanced, books, books-folder, books-menu, books-covers, books-covers-folder, sleep, sleep-text or shutdown)"
             ))
         }
     }
@@ -520,7 +551,7 @@ fn main() -> ExitCode {
         i += 2;
     }
     let (Some(screen), Some(out)) = (screen, out) else {
-        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|sleep|sleep-text|shutdown> --out <file.png>");
+        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-arabic|today-book|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|sleep|sleep-text|shutdown> --out <file.png>");
         return ExitCode::from(2);
     };
     match render(&screen) {

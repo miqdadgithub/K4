@@ -17,6 +17,7 @@ pub enum Icon {
     Charging,
     Cloud,
     Sun,
+    Moon,
     Rain,
     Snow,
     Fog,
@@ -96,6 +97,20 @@ impl Ctx<'_> {
                 let a = (half + 0.5 - (d - r).abs()).clamp(0.0, 1.0);
                 if a > 0.0 {
                     self.c.blend_pixel(px, py, self.grey, a);
+                }
+            }
+        }
+    }
+    /// A crescent: a disc less a disc of about the same size up and to the right.
+    fn moon(&mut self) {
+        let u = self.u;
+        for py in 0..(28.0 * u).ceil() as i32 {
+            for px in 0..(28.0 * u).ceil() as i32 {
+                let far = |cx: f32, cy: f32| ((px as f32 + 0.5 - cx * u).powi(2) + (py as f32 + 0.5 - cy * u).powi(2)).sqrt();
+                let a = (11.0 * u + 0.5 - far(13.0, 15.0)).clamp(0.0, 1.0) * (far(18.5, 10.5) - 9.5 * u + 0.5).clamp(0.0, 1.0);
+                if a > 0.0 {
+                    let (x, y) = (self.px(self.x) + px, self.px(self.y) + py);
+                    self.c.blend_pixel(x, y, self.grey, a);
                 }
             }
         }
@@ -194,6 +209,7 @@ pub fn draw_icon(c: &mut Canvas, icon: Icon, r: Rect, grey: u8) {
                 g.line(14.0 + 8.5 * cos, 14.0 + 8.5 * sin, 14.0 + 12.0 * cos, 14.0 + 12.0 * sin, 2.4);
             }
         }
+        Icon::Moon => g.moon(),
         Icon::Rain => {
             g.high_cloud();
             for x in [9.0, 14.5, 20.0] {

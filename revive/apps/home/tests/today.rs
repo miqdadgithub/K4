@@ -56,7 +56,7 @@ fn sample(a: &SharedAgenda) {
 /// No books: the documents folder does not exist.
 fn no_books() -> SharedLibrary { Library::new(PathBuf::from("/nonexistent/revive-documents"), None, Rc::new(Fonts::embedded())).shared() }
 fn today_app(a: &SharedAgenda) -> TodayApp {
-    let mut app = TodayApp::new(a.clone(), no_books());
+    let mut app = TodayApp::new(a.clone(), no_books(), PathBuf::from("/nonexistent/revive-covers"));
     app.set_now(&FRIDAY);
     app
 }
@@ -87,20 +87,20 @@ fn done(a: &SharedAgenda, summary: &str) -> bool {
 fn greeting_shows_the_name_and_long_names_stay_inside() {
     let root = TempRoot::new("name");
     let a = agenda(&root);
-    // The greeting line's band (baseline 189 under the clock and the date).
-    let ink = |c: &Canvas| (168..198u32).flat_map(|y| (0..600u32).map(move |x| (x, y))).filter(|&(x, y)| c.frame.get(x, y) < 128).count();
+    // The greeting line's band (baseline 181 under the clock and the date).
+    let ink = |c: &Canvas| (160..190u32).flat_map(|y| (0..600u32).map(move |x| (x, y))).filter(|&(x, y)| c.frame.get(x, y) < 128).count();
     let plain = render_named(&mut today_app(&a), "");
     let named = render_named(&mut today_app(&a), "Alex");
     assert!(ink(&named) > ink(&plain) + 50, "the name is drawn");
     assert_eq!(ink(&render_named(&mut today_app(&a), "   ")), ink(&plain), "a blank name is no name");
     let long = render_named(&mut today_app(&a), &"Alex ".repeat(30));
-    for y in 160..200 {
+    for y in 155..195 {
         for x in 600 - 22..600 {
             assert_eq!(long.frame.get(x, y), 255, "pixel {x},{y} past the margin");
         }
     }
     // The cut name runs to the right margin.
-    let right = (168..198u32).flat_map(|y| (0..600u32).map(move |x| (x, y))).filter(|&(x, y)| long.frame.get(x, y) < 128).map(|(x, _)| x).max();
+    let right = (160..190u32).flat_map(|y| (0..600u32).map(move |x| (x, y))).filter(|&(x, y)| long.frame.get(x, y) < 128).map(|(x, _)| x).max();
     assert!(right.unwrap() > 540, "line runs to the right margin: {right:?}");
 }
 
@@ -201,7 +201,6 @@ fn card_never_leaves_content() {
         add_task(&a, &format!("Task {i} {}", "y".repeat(110)), Some(d(2026, 12, 11)));
     }
     let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], FRIDAY, status(), a.clone(), &root.paths(), System::unavailable());
-    shell.on_gesture(tap(Key::Down));
     shell.render();
     let (w, top) = (600usize, (SCREEN_H - TAB_BAR_H) as usize);
     let full = &shell.canvas.frame.pixels;
@@ -364,7 +363,7 @@ fn card_grows_with_rows() {
     assert!(bottom(&one) > bottom(&empty));
     // The greeting and clock above the card do not move.
     let w = 600usize;
-    let card_top = (CONTENT.y + 171) as usize;
+    let card_top = (CONTENT.y + 163) as usize;
     assert_eq!(&empty.frame.pixels[..card_top * w], &two.frame.pixels[..card_top * w]);
 }
 
@@ -434,7 +433,7 @@ fn read_book(root: &TempRoot, rel: &str, percent: f32, age_s: u64) -> PathBuf {
 }
 fn reading_app(root: &TempRoot, a: &SharedAgenda, with_koreader: bool) -> TodayApp {
     let library = Library::new(root.paths().documents_dir(), with_koreader.then(koreader), Rc::new(Fonts::embedded())).shared();
-    let mut app = TodayApp::new(a.clone(), library);
+    let mut app = TodayApp::new(a.clone(), library, root.paths().covers_dir());
     app.set_now(&FRIDAY);
     app
 }

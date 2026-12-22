@@ -32,7 +32,7 @@ fn status() -> DeviceStatus { DeviceStatus { battery_pct: 72, charging: false, w
 
 #[test]
 fn today_renders_with_unset_clock() {
-    let mut t = TodayApp::new(agenda(), Library::new(PathBuf::from("/nonexistent/revive-documents"), None, std::rc::Rc::new(Fonts::embedded())).shared());
+    let mut t = TodayApp::new(agenda(), Library::new(PathBuf::from("/nonexistent/revive-documents"), None, std::rc::Rc::new(Fonts::embedded())).shared(), PathBuf::from("/nonexistent/revive-covers"));
     let f = Fonts::embedded();
     let mut c = Canvas::new(600, 800);
     let s = Settings::default();

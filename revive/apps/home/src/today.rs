@@ -1,25 +1,30 @@
-//! The Home tab: big clock, date, greeting and the TODAY card (mockup A).
+//! The Home tab: big clock, date and greeting, the weather beside them, and the TODAY card.
 //!
 //! The card lists today's events (all-day first, then by time), then overdue open tasks,
 //! then the tasks due today (open and done). At most `MAX_ROWS` rows fit; with more, the
 //! last one reads `+N more` and opens the Calendar tab (which shows today).
 //!
-//! Above it, a CONTINUE READING card shows the most recently read unfinished book (see
-//! `Library::current`); Select opens it in KOReader.
+//! Above it, a CONTINUE READING card shows the cover and progress of the most recently read
+//! unfinished book (see `Library::current`); Select opens it in KOReader.
 //!
 //! Focused, the cursor moves over that book, the task rows and `+N more` only (events are
 //! skipped), starting on the book: Up/Down answer `RedrawQuiet`, Select opens the book or
-//! ticks or unticks a task (`Redraw`, saved at once); Up past the topmost of them, Back,
-//! Left and Right answer `None` for the layout.
-use ink_ui::{draw_card, Canvas, Fonts, ListRow, RowStyle, TextStyle, Weight, MARGIN};
+//! ticks or unticks a task (`Redraw`, saved at once); Up past the topmost of them and Back
+//! answer `None` for the layout.
+use ink_ui::{draw_card, draw_icon, Canvas, Fonts, ListRow, RowStyle, TextStyle, Weight, MARGIN};
 use k4_platform::{Key, Rect};
+use std::path::PathBuf;
 use revive_cal::{now_unix, Date};
 use revive_core::books::Book;
-use revive_core::{format_date, format_time, greeting_line, App, AppAction, Gesture, LocalTime, RenderCx};
+use revive_core::covers::{COVER_H, COVER_W};
+use revive_core::weather::{degrees, Weather};
+use revive_core::{format_date, format_time, greeting_line, App, AppAction, Gesture, LocalTime, RenderCx, TempUnit};
 
 use crate::agenda::{Agenda, SharedAgenda};
 use crate::books::{SharedLibrary, NOT_INSTALLED};
 use crate::calendar::REPEATS_MARK;
+use crate::covers::{draw_cover, Covers};
+use crate::editor::{draw_message, MESSAGE_H};
 use crate::event_choices::time_label;
 use crate::event_editor::ALL_DAY;
 use crate::tasks::{OVERDUE, READ_ONLY};
@@ -38,7 +43,6 @@ pub const MAX_ROWS: usize = 5;
 /// The Calendar tab, opened by `+N more`.
 pub const CALENDAR_TAB: usize = 2;
 pub const CONTINUE_READING: &str = "CONTINUE READING";
-pub const CONTINUE_HINT: &str = "Select to continue";
 
 /// Space for the "TODAY" heading above the first row.
 const HEAD_H: i32 = 22;
@@ -49,10 +53,13 @@ const CARD_PAD_V: i32 = 32;
 const BOX: i32 = 20;
 const BOX_GAP: i32 = 12;
 const DETAIL_GAP: i32 = 8;
-/// The CONTINUE READING card: the heading and one row.
-const BOOK_CARD_H: i32 = CARD_PAD_V + HEAD_H + CARD_ROW_H;
+/// The CONTINUE READING card: the cover and this much around it.
+const COVER_PAD: i32 = 12;
+const BOOK_CARD_H: i32 = COVER_H as i32 + 2 * COVER_PAD;
 /// Between the CONTINUE READING and TODAY cards.
-const CARD_GAP: i32 = 16;
+const CARD_GAP: i32 = 12;
+/// Open-Meteo's licence (CC BY 4.0) asks for its name next to the data.
+const WEATHER_SOURCE: &str = "Open-Meteo.com";
 
 #[derive(Clone, Debug, PartialEq)]
 enum Row {
@@ -78,12 +85,16 @@ pub struct TodayApp {
     cursor: usize,
     /// The cursor is on the CONTINUE READING book instead.
     on_book: bool,
+    covers: Covers,
     message: Option<String>,
 }
 
 impl TodayApp {
-    pub fn new(agenda: SharedAgenda, library: SharedLibrary) -> Self {
+    /// `covers` is the folder of the covers cache.
+    pub fn new(agenda: SharedAgenda, library: SharedLibrary, covers: PathBuf) -> Self {
+        let koreader = library.borrow().koreader_dir();
         TodayApp {
+            covers: Covers::new(covers, koreader),
             agenda,
             library,
             today: Date { year: 1970, month: 1, day: 1 },
@@ -279,6 +290,61 @@ fn draw_row(c: &mut Canvas, f: &Fonts, r: Rect, row: &ListRow, inverted: bool, l
     f.draw_fit(c, &ts, x, r.y + 29, right - x, &row.text, dark);
 }
 
+/// The weather at the right of `at`: icon and temperature on the clock's line, then today
+/// and tomorrow beside the two `lines` at the left (baseline, width), and its source.
+#[allow(clippy::too_many_arguments)]
+fn draw_weather(c: &mut Canvas, f: &Fonts, at: Rect, weather: &Weather, unit: TempUnit, now: &LocalTime, lines: [(i32, i32); 2], dark: u8) {
+    const ICON: i32 = 46;
+    let right = at.x + at.w;
+    let big = TextStyle { weight: Weight::Bold, size: 44.0, grey: 0 };
+    let temp = degrees(weather.temp_c, unit);
+    let tw = f.measure(&big, &temp);
+    f.draw(c, &big, right - tw, at.y + 40, &temp, dark);
+    draw_icon(c, weather.icon(now), Rect { x: right - tw - 12 - ICON, y: at.y + 2, w: ICON, h: ICON }, 0);
+    let small = TextStyle { weight: Weight::Regular, size: 17.0, grey: MUTED };
+    let texts = [Some(weather.line(unit, now_unix(), now)), weather.tomorrow(unit, now)];
+    let mut end = lines[0].0;
+    for ((baseline, taken), text) in lines.into_iter().zip(texts) {
+        let Some(text) = text else { continue };
+        let room = at.w - taken - 20;
+        let w = f.measure(&small, &text).min(room);
+        f.draw_fit(c, &small, right - w, baseline, w, &text, dark);
+        end = baseline;
+    }
+    let source = TextStyle { weight: Weight::Regular, size: 12.0, grey: MUTED };
+    let w = f.measure(&source, WEATHER_SOURCE);
+    f.draw(c, &source, right - w, end + 16, WEATHER_SOURCE, dark);
+}
+
+/// The CONTINUE READING card's content: the cover at the left, then title, author and how
+/// far the book is read. Selected, the card has a thick frame.
+fn draw_book(c: &mut Canvas, f: &Fonts, card: Rect, book: &Book, cover: Option<&k4_platform::GrayFrame>, selected: bool, dark: u8) {
+    if selected {
+        c.rounded_rect(card, 14, None, Some((6, 0)));
+    }
+    draw_cover(c, f, (card.x + COVER_PAD + 4, card.y + COVER_PAD), book, cover, dark);
+    let x = card.x + COVER_PAD + 4 + COVER_W as i32 + 20;
+    let w = card.x + card.w - 20 - x;
+    let head = TextStyle { weight: Weight::Bold, size: 16.0, grey: 0 };
+    let title = TextStyle { weight: Weight::Bold, size: 25.0, grey: 0 };
+    let small = TextStyle { weight: Weight::Regular, size: 18.0, grey: MUTED };
+    f.draw_fit(c, &head, x, card.y + 32, w, CONTINUE_READING, dark);
+    let mut y = card.y + 68;
+    for line in f.wrap(&title, &book.title, w, 2) {
+        f.draw_fit(c, &title, x, y, w, &line, dark);
+        y += 31;
+    }
+    if let Some(author) = &book.author {
+        f.draw_fit(c, &small, x, y - 2, w, author, dark);
+    }
+    let y = card.y + card.h - 26;
+    let pw = f.draw_fit(c, &small, x, y, w, &book.progress(), dark);
+    let bar = Rect { x: x + pw + 14, y: y - 11, w: w - pw - 14, h: 10 };
+    c.stroke_rect(bar, 1, 0);
+    let done = (bar.w as f32 * book.percent.unwrap_or(0.0).clamp(0.0, 1.0)).round() as i32;
+    c.fill_rect(Rect { w: done, ..bar }, 0);
+}
+
 impl App for TodayApp {
     fn id(&self) -> &str {
         "home"
@@ -298,33 +364,26 @@ impl App for TodayApp {
         let date = TextStyle { weight: Weight::Regular, size: 24.0, grey: 0 };
         let muted = TextStyle { weight: Weight::Regular, size: 19.0, grey: MUTED };
 
-        let mut y = area.y + 26 + 47; // 26 px top padding + cap height of the 64 px clock
-        f.draw_fit(cx.canvas, &clock, x, y, w, &format_time(&cx.now, cx.settings.clock_24h), dark);
-        y += 42;
-        f.draw_fit(cx.canvas, &date, x, y, w, &format_date(&cx.now), dark);
-        y += 30;
-        f.draw_fit(cx.canvas, &muted, x, y, w, &greeting_line(cx.now.hour, &cx.settings.user_name), dark);
-        // The weather has its own line, so it never cuts the name; none without data.
+        let clock_y = area.y + 20 + 47; // top padding + height of the 64 px digits
+        let (date_y, greeting_y) = (clock_y + 41, clock_y + 41 + 29);
+        f.draw_fit(cx.canvas, &clock, x, clock_y, w, &format_time(&cx.now, cx.settings.clock_24h), dark);
+        // Beside the date and the greeting, in the room they leave.
+        let date_w = f.draw_fit(cx.canvas, &date, x, date_y, w, &format_date(&cx.now), dark);
+        let greeting_w = f.draw_fit(cx.canvas, &muted, x, greeting_y, w, &greeting_line(cx.now.hour, &cx.settings.user_name), dark);
         if let Some(weather) = cx.weather {
-            y += 26;
-            // Open-Meteo's licence (CC BY 4.0) asks for its name next to the data.
-            let line = format!("{} · Open-Meteo.com", weather.line(cx.settings.temp_unit, now_unix()));
-            f.draw_fit(cx.canvas, &muted, x, y, w, &line, dark);
+            let at = Rect { x, y: area.y + 20, w, h: greeting_y - area.y };
+            draw_weather(cx.canvas, f, at, weather, cx.settings.temp_unit, &cx.now, [(date_y, date_w), (greeting_y, greeting_w)], dark);
         }
 
         let head = TextStyle { weight: Weight::Bold, size: 18.0, grey: 0 };
-        let mut card_y = y + 26;
+        let mut card_y = greeting_y + 26;
         self.library.borrow_mut().refresh();
+        self.covers.new_page();
         if let Some(book) = self.continue_book() {
             let card = Rect { x, y: card_y, w, h: BOOK_CARD_H };
-            let inner = draw_card(cx.canvas, card);
-            let hint = TextStyle { weight: Weight::Regular, size: 16.0, grey: MUTED };
-            let hint_w = f.measure(&hint, CONTINUE_HINT).min(inner.w / 2);
-            f.draw_fit(cx.canvas, &hint, inner.x + inner.w - hint_w, inner.y + 14, hint_w, CONTINUE_HINT, dark);
-            f.draw_fit(cx.canvas, &head, inner.x, inner.y + 14, inner.w - hint_w - DETAIL_GAP, CONTINUE_READING, dark);
-            let row = ListRow { text: book.label(), detail: Some(book.progress()), ..Default::default() };
-            let r = Rect { x: card.x + 6, y: inner.y + HEAD_H, w: card.w - 12, h: CARD_ROW_H };
-            draw_row(cx.canvas, f, r, &row, self.focused && self.on_book, true, dark);
+            let cover = self.covers.get(&book);
+            draw_card(cx.canvas, card);
+            draw_book(cx.canvas, f, card, &book, cover.as_deref(), self.focused && self.on_book, dark);
             card_y += BOOK_CARD_H + CARD_GAP;
         }
 
@@ -352,13 +411,9 @@ impl App for TodayApp {
                 draw_row(cx.canvas, f, r, row, inverted, n + 1 == rows.len(), dark);
             }
         }
-        if let Some(m) = &self.message {
-            let baseline = card.y + card.h + 30;
-            if baseline + 6 <= area.y + area.h {
-                let style = TextStyle { weight: Weight::Bold, size: 18.0, grey: 0 };
-                f.draw_fit(cx.canvas, &style, x, baseline, w, m, dark);
-            }
-        }
+        // Under the card, or over its end when the page is full.
+        let y = (card.y + card.h + 8).min(area.y + area.h - MESSAGE_H);
+        draw_message(cx.canvas, f, Rect { y, h: area.y + area.h - y, ..area }, self.message.as_deref(), dark);
     }
 
     fn on_gesture(&mut self, g: Gesture) -> AppAction {
@@ -379,6 +434,14 @@ impl App for TodayApp {
 
     fn set_now(&mut self, now: &LocalTime) {
         self.today = Agenda::today(now);
+    }
+
+    fn tick(&mut self, idle: bool) -> bool {
+        self.covers.tick(idle)
+    }
+
+    fn busy(&self) -> bool {
+        self.covers.busy()
     }
 
     fn show_message(&mut self, text: String) {

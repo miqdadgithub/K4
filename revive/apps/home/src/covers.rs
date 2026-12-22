@@ -164,13 +164,7 @@ pub fn draw_tile(c: &mut Canvas, f: &Fonts, cell: Rect, tile: &Tile, selected: b
     let r = Rect { x: cell.x + COVER_X, y: cell.y + COVER_Y, w: COVER_W as i32, h: COVER_H as i32 };
     let label = match tile {
         Tile::Book(book, cover) => {
-            match cover {
-                Some(cover) => {
-                    c.blit(cover, r.x, r.y);
-                    c.stroke_rect(r, 1, 0);
-                }
-                None => made_up_cover(c, f, r, book, dark),
-            }
+            draw_cover(c, f, (r.x, r.y), book, cover.as_deref(), dark);
             // How far it is read, as a bar along the bottom of the cover.
             if let Some(p) = book.percent {
                 let bar = Rect { x: r.x + 8, y: r.y + r.h - 16, w: r.w - 16, h: 8 };
@@ -201,6 +195,18 @@ pub fn draw_tile(c: &mut Canvas, f: &Fonts, cell: Rect, tile: &Tile, selected: b
     let w = f.measure(&style, label).min(band.w - 8);
     f.draw_fit(c, &style, band.x + (band.w - w) / 2, band.y + 15, band.w - 8, label, dark);
     c.mark_dirty(cell);
+}
+
+/// The cover of `book`, or a made-up one, with its top left corner at `at`.
+pub fn draw_cover(c: &mut Canvas, f: &Fonts, at: (i32, i32), book: &Book, cover: Option<&GrayFrame>, dark: u8) {
+    let r = Rect { x: at.0, y: at.1, w: COVER_W as i32, h: COVER_H as i32 };
+    match cover {
+        Some(cover) => {
+            c.blit(cover, r.x, r.y);
+            c.stroke_rect(r, 1, 0);
+        }
+        None => made_up_cover(c, f, r, book, dark),
+    }
 }
 
 /// `lines` centred across `at`, the first on baseline `at.y`, `gap` apart; returns the

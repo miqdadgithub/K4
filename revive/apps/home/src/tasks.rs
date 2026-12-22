@@ -13,7 +13,7 @@ use revive_cal::{now_unix, format_short_date, Date, Task};
 use revive_core::{App, AppAction, Gesture, LocalTime, RenderCx};
 
 use crate::agenda::{Agenda, SharedAgenda};
-use crate::editor::{draw_message, EditorOutcome, TaskEditor, EDIT_TASK, NEW_TASK};
+use crate::editor::{draw_message, page_rows, EditorOutcome, TaskEditor, EDIT_TASK, NEW_TASK};
 use crate::menu::{action, Menu, MenuEvent, HINT};
 
 pub const NO_TASKS: &str = "No tasks";
@@ -292,7 +292,8 @@ impl App for TasksApp {
             editor.draw(cx.canvas, cx.fonts, area, self.today, message.as_deref(), dark);
             return;
         }
-        let body = draw_header(cx.canvas, cx.fonts, area, "Tasks", HINT, dark);
+        let hint = self.list.page_hint(self.rows().0.len(), page_rows(area), HINT);
+        let body = draw_header(cx.canvas, cx.fonts, area, "Tasks", &hint, dark);
         let body = draw_message(cx.canvas, cx.fonts, body, message.as_deref(), dark);
         let (_, shown) = self.rows();
         self.page = ListView::visible(body);

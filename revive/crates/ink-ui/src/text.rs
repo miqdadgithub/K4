@@ -1,13 +1,15 @@
-//! Text rendering with the embedded Noto Sans (Medium as `Regular`, and Bold).
+//! Text rendering with the embedded Noto Sans (Medium as `Regular`, and Bold); Arabic, in
+//! Noto Sans Arabic, is joined and turned right to left by `rtl`.
 //!
 //! Blending rule: for a pixel with glyph coverage `c` (0..=255), `a = (c/255)^g` with
 //! `g = 1.0 + (5 - darkness) * 0.12` (darkness clamped to 0..=10), and the pixel becomes
 //! `existing + (ink - existing) * a`. Higher darkness means a smaller exponent, so partial
 //! coverage gets more ink. Over white this is exactly `coverage_to_grey`.
+use crate::rtl;
 use crate::Canvas;
 use fontdue::{Font, FontSettings, Metrics};
 use k4_platform::Rect;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -29,6 +31,8 @@ type GlyphKey = (char, Weight, u32);
 pub struct Fonts {
     regular: Font, // Noto Sans Medium
     bold: Font,
+    /// Medium and Bold, read when the first Arabic letter is drawn.
+    arabic: OnceCell<[Font; 2]>,
     cache: RefCell<HashMap<GlyphKey, (Metrics, Vec<u8>)>>,
     shades: RefCell<Shades>,
 }
@@ -63,18 +67,28 @@ pub fn coverage_to_grey(coverage: u8, ink: u8, darkness: u8) -> u8 {
     v.round().clamp(0.0, 255.0) as u8
 }
 
+fn load(font: &[u8]) -> Font {
+    Font::from_bytes(font, FontSettings::default()).expect("embedded font is valid")
+}
+
 impl Fonts {
     pub fn embedded() -> Fonts {
-        let load = |b: &[u8]| Font::from_bytes(b, FontSettings::default()).expect("embedded font is valid");
         Fonts {
             regular: load(include_bytes!("../fonts/NotoSans-Medium.ttf")),
             bold: load(include_bytes!("../fonts/NotoSans-Bold.ttf")),
+            arabic: OnceCell::new(),
             cache: RefCell::new(HashMap::new()),
             shades: RefCell::new(Shades::new(10)),
         }
     }
 
-    fn font(&self, w: Weight) -> &Font {
+    fn font(&self, w: Weight, c: char) -> &Font {
+        if rtl::arabic(c) {
+            let fonts = self.arabic.get_or_init(|| {
+                [load(include_bytes!("../fonts/NotoSansArabic-Medium.ttf")), load(include_bytes!("../fonts/NotoSansArabic-Bold.ttf"))]
+            });
+            return &fonts[(w == Weight::Bold) as usize];
+        }
         match w {
             Weight::Regular => &self.regular,
             Weight::Bold => &self.bold,
@@ -84,7 +98,7 @@ impl Fonts {
     /// Metrics and coverage bitmap of `c`: from the font, or drawn here for the few marks
     /// the embedded fonts lack (`↻`).
     fn rasterize(&self, c: char, weight: Weight, size: f32) -> (Metrics, Vec<u8>) {
-        let f = self.font(weight);
+        let f = self.font(weight, c);
         if c == REPEAT_MARK && !f.has_glyph(c) {
             return repeat_glyph(size, weight == Weight::Bold);
         }
@@ -92,18 +106,20 @@ impl Fonts {
     }
 
     fn advance(&self, style: &TextStyle, c: char, next: Option<char>) -> f32 {
-        let f = self.font(style.weight);
+        let f = self.font(style.weight, c);
         if c == REPEAT_MARK && !f.has_glyph(c) {
             return repeat_advance(style.size);
         }
         let mut a = f.metrics(c, style.size).advance_width;
-        if let Some(n) = next {
+        // Kerning pairs are of one font.
+        if let Some(n) = next.filter(|&n| rtl::arabic(n) == rtl::arabic(c)) {
             a += f.horizontal_kern(c, n, style.size).unwrap_or(0.0);
         }
         a
     }
 
     fn width_f(&self, style: &TextStyle, text: &str) -> f32 {
+        let text = rtl::visual(text);
         let mut it = text.chars().peekable();
         let mut w = 0.0;
         while let Some(c) = it.next() {
@@ -112,9 +128,9 @@ impl Fonts {
         w
     }
 
-    /// True if the embedded fonts can draw `c` (they are cut to Latin).
+    /// True if the embedded fonts can draw `c` (they are cut to Latin and Arabic).
     pub fn has_glyph(&self, c: char) -> bool {
-        self.regular.has_glyph(c)
+        rtl::known(c) || self.font(Weight::Regular, c).has_glyph(c)
     }
 
     /// `text` broken at spaces into lines of at most `max_w` pixels, at most `max_lines` of
@@ -143,6 +159,7 @@ impl Fonts {
     /// Draws `text` with its left edge at `x` and baseline at `baseline`; nothing is
     /// drawn at or beyond `clip_x` (exclusive). Returns the measured width.
     fn run(&self, canvas: &mut Canvas, style: &TextStyle, x: i32, baseline: i32, text: &str, darkness: u8, clip_x: i32) -> i32 {
+        let text = rtl::visual(text);
         let mut pen = x as f32;
         let mut it = text.chars().peekable();
         let mut touched: Option<Rect> = None;
@@ -180,7 +197,7 @@ impl Fonts {
         if let Some(r) = touched {
             canvas.mark_dirty(r);
         }
-        self.measure(style, text)
+        (pen - x as f32).round() as i32
     }
 
     /// Draws text; returns the width drawn (equal to `measure`).
@@ -298,10 +315,10 @@ mod tests {
     }
 
     #[test]
-    fn has_glyph_knows_the_latin_subset() {
+    fn has_glyph_knows_latin_and_arabic() {
         let f = Fonts::embedded();
         assert!("Les Misérables · Œuvre – ½".chars().all(|c| f.has_glyph(c)));
-        assert!(!f.has_glyph('ب'), "no Arabic in the subset");
+        assert!("كتاب الأدب، ١٢ گ".chars().filter(|c| *c != ' ').all(|c| f.has_glyph(c)));
         assert!(!f.has_glyph('書'));
     }
 

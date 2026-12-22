@@ -6,7 +6,7 @@
 //! place is kept across a hand-off (`books_place`); the sort order (`books_sort`) and the
 //! view, a list or a grid of covers (`books_view`), are settings. The `Library` is shared
 //! with the Home tab's CONTINUE READING card.
-use ink_ui::{draw_header, Canvas, Fonts, Icon, ListRow, ListView, RowStyle, HEADER_TITLE, MARGIN};
+use ink_ui::{draw_header, Canvas, Fonts, Icon, ListRow, ListView, RowStyle, HEADER_HINT, HEADER_TITLE, MARGIN};
 use k4_platform::{Key, Rect};
 use revive_core::books::{read_folder, scan_books, sort_books, Book, BooksPlace, Folder, DONE_AT};
 use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, RenderCx, Settings};
@@ -17,7 +17,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::covers::{cell, draw_tile, Covers, Tile, COLUMNS, PER_PAGE};
-use crate::editor::draw_message;
+use crate::editor::{draw_message, page_rows};
 use crate::menu::{action, Menu, MenuEvent};
 
 pub const KOREADER_ID: &str = "koreader";
@@ -415,8 +415,12 @@ impl App for BooksApp {
         let top = self.place == top();
         let parts = self.path_parts();
         let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
-        let title = fit_path(&parts, |t| cx.fonts.measure(&HEADER_TITLE, t) <= area.w - 2 * MARGIN);
-        let body = draw_header(cx.canvas, cx.fonts, area, &title, if top { HINT } else { "" }, dark);
+        let page = if self.settings.books_covers { PER_PAGE } else { page_rows(area) };
+        // In folders the path gets the room of the hint.
+        let hint = self.list.page_hint(self.entries.len(), page, if top { HINT } else { "" });
+        let hint_w = cx.fonts.measure(&HEADER_HINT, &hint);
+        let title = fit_path(&parts, |t| cx.fonts.measure(&HEADER_TITLE, t) <= area.w - 2 * MARGIN - hint_w - 12);
+        let body = draw_header(cx.canvas, cx.fonts, area, &title, &hint, dark);
         if self.settings.books_covers && !self.entries.is_empty() {
             self.page = PER_PAGE;
             self.draw_grid(cx.canvas, cx.fonts, body, dark);

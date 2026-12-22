@@ -2,10 +2,9 @@
 use ink_ui::Fonts;
 use k4_platform::{http_get_with, DeviceStatus, Key, System, WifiState};
 use revive_core::layout::CONTENT;
-use revive_core::weather::{forecast_url, geocode_url, load_weather, save_weather, Weather, IP_API_URL};
+use revive_core::weather::{forecast_url, geocode_url, load_weather, save_weather, Day, Weather, IP_API_URL};
 use revive_cal::{Date, Task};
 use revive_core::{load_settings, Gesture, LocalTime, LocationMode, Paths, Settings};
-use ink_ui::{SCREEN_H, TAB_BAR_H};
 use revive_home::agenda::Agenda;
 use revive_home::shell::Shell;
 use revive_home::weather_task::WeatherTask;
@@ -100,7 +99,7 @@ fn here() -> Settings {
 }
 
 fn cached(fetched_unix: i64, located_unix: i64) -> Weather {
-    Weather { temp_c: 3.0, code: 61, high_c: 5.0, low_c: 1.0, fetched_unix, place: "Torino".into(), located_unix }
+    Weather { temp_c: 3.0, code: 61, days: vec![], daylight: None, fetched_unix, place: "Torino".into(), located_unix }
 }
 
 #[test]
@@ -115,7 +114,7 @@ fn automatic_place_and_weather_arrive_in_the_background() {
     assert_eq!((s.location_mode, s.location_name.as_str(), s.weather_lat, s.weather_lon), (LocationMode::Auto, "Torino", Some(45.0705), Some(7.68682)));
     assert_eq!(load_settings(&root.paths().settings()), s, "saved through the shell");
     let w = shell.weather.clone().unwrap();
-    assert_eq!((w.temp_c, w.code, w.high_c, w.low_c, w.place.as_str()), (10.6, 3, 12.4, 7.4, "Torino"));
+    assert_eq!((w.temp_c, w.code, w.days.len(), w.place.as_str()), (7.2, 3, 3, "Torino"));
     assert!((w.fetched_unix - unix_now()).abs() < 10 && (w.located_unix - unix_now()).abs() < 10, "{w:?}");
     assert_eq!(load_weather(&root.paths().weather_cache()), Some(w), "cached");
     // Fresh now: nothing more is fetched.
@@ -163,7 +162,7 @@ fn a_stale_cache_fetches_only_the_forecast_when_the_place_is_recent() {
     let mut task = start(&root, &mut shell, root.wget(GEOCODE, "0", false));
     assert!(drain(&mut task, &mut shell));
     assert_eq!(root.calls(), [forecast_url(45.0705, 7.68682)]);
-    assert_eq!(shell.weather.as_ref().map(|w| (w.temp_c, w.located_unix)), Some((10.6, now - 3600)));
+    assert_eq!(shell.weather.as_ref().map(|w| (w.temp_c, w.located_unix)), Some((7.2, now - 3600)));
     // A place found more than a day ago is looked up again.
     let root = TempRoot::new("stale-place");
     save_weather(&root.paths().weather_cache(), &cached(unix_now() - 3600, unix_now() - 25 * 3600)).unwrap();
@@ -309,7 +308,7 @@ fn answers_for_old_location_settings_are_dropped() {
 }
 
 #[test]
-fn the_weather_has_its_own_line_on_today_and_its_icon_in_the_top_bar() {
+fn the_weather_is_beside_the_clock_on_home_and_in_the_top_bar_elsewhere() {
     let root = TempRoot::new("draw");
     // Eight tasks today: the card is as tall as it gets.
     let mut agenda = Agenda::load(&root.paths());
@@ -328,34 +327,35 @@ fn the_weather_has_its_own_line_on_today_and_its_icon_in_the_top_bar() {
         shell.render();
         shell.canvas.frame.pixels[ys.start * 600..ys.end * 600].to_vec()
     };
-    // The card's bottom border: the lowest black pixel in the middle column.
-    let bottom = |shell: &mut Shell| {
+    // The weather's corner on Home: right of the clock and the date.
+    let corner = |shell: &mut Shell| {
         shell.render();
-        (0..(SCREEN_H - TAB_BAR_H) as u32).rev().find(|&y| shell.canvas.frame.get(300, y) == 0).unwrap()
+        let f = &shell.canvas.frame;
+        (46..200u32).flat_map(|y| (320..600u32).map(move |x| (x, y))).map(|(x, y)| f.get(x, y)).collect::<Vec<u8>>()
     };
-    // Top bar: right of the title. Greeting: under the date. Weather: the line below it.
-    let (bar0, greeting0, below0, bottom0) = (ink(&mut shell, 2..40, 200), band(&mut shell, 160..198), band(&mut shell, 198..224), bottom(&mut shell));
-    shell.weather = Some(Weather { temp_c: 12.0, code: 3, high_c: 14.0, low_c: 6.0, fetched_unix: unix_now(), place: "Torino".into(), located_unix: 0 });
-    assert!(ink(&mut shell, 2..40, 200) > bar0 + 20, "12° instead of the dash");
-    assert_eq!(band(&mut shell, 160..198), greeting0, "the greeting line is the same");
-    // Without weather the card starts right under the greeting; with it, one line lower.
-    assert_ne!(band(&mut shell, 198..224), below0, "Cloudy · 12° · H 14° L 6°");
-    let bottom1 = bottom(&mut shell);
-    assert_eq!(bottom1, bottom0 + 26, "the card moves down one line");
-    assert!(bottom1 + 20 < (SCREEN_H - TAB_BAR_H) as u32, "and still fits: {bottom1}");
+    let (bar0, corner0, below0) = (ink(&mut shell, 2..40, 0), corner(&mut shell), band(&mut shell, 210..714));
+    assert!(corner0.iter().all(|&g| g == 255), "no weather, no gap to explain");
+    let today = LocalTime { ..shell.now };
+    let day = |date: String, code| Day { date, code, high_c: 14.0, low_c: 6.0 };
+    let days = vec![day(format!("{:04}-{:02}-{:02}", today.year, today.month, today.day), 3), day("next".into(), 61)];
+    shell.weather =
+        Some(Weather { temp_c: 12.0, code: 3, days, daylight: None, fetched_unix: unix_now(), place: "Torino".into(), located_unix: 0 });
+    let corner_c = corner(&mut shell);
+    assert_ne!(corner_c, corner0);
+    assert_eq!(ink(&mut shell, 2..40, 0), bar0, "Home's top bar repeats neither the weather nor the time");
+    assert_eq!(band(&mut shell, 210..714), below0, "the cards do not move");
     let f = Settings { temp_unit: revive_core::TempUnit::F, ..shell.settings().clone() };
     shell.set_settings(f).unwrap();
-    let weather_f = band(&mut shell, 198..226);
-    shell.set_settings(Settings { temp_unit: revive_core::TempUnit::C, ..shell.settings().clone() }).unwrap();
-    assert_ne!(band(&mut shell, 198..226), weather_f, "°F numbers");
-    // A very long name is cut at the margin; the weather line is untouched.
-    let weather_c = band(&mut shell, 198..226);
+    assert_ne!(corner(&mut shell), corner_c, "°F numbers");
+    // A very long name takes the line of tomorrow's weather, never the margin.
     let long = Settings { user_name: "Alex ".repeat(30), ..shell.settings().clone() };
     shell.set_settings(long).unwrap();
-    assert_eq!(band(&mut shell, 198..226), weather_c);
-    for y in 160..226 {
+    shell.render();
+    for y in 155..195 {
         for x in 600 - 22..600 {
             assert_eq!(shell.canvas.frame.get(x, y), 255, "pixel {x},{y} past the margin");
         }
     }
+    shell.on_gesture(Gesture::Tap(Key::Right));
+    assert!(ink(&mut shell, 2..40, 200) > ink(&mut shell, 2..40, 480) + 100, "Books shows the weather and the time");
 }

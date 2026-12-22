@@ -8,7 +8,9 @@ pub const FORM_ROW_H: i32 = 64;
 pub const HEADER_H: i32 = 52;
 /// The header's title text (to fit a title before drawing it).
 pub const HEADER_TITLE: TextStyle = TextStyle { weight: Weight::Bold, size: 28.0, grey: 0 };
-const PAD: i32 = 14;
+/// The hint at its right.
+pub const HEADER_HINT: TextStyle = TextStyle { weight: Weight::Regular, size: 16.0, grey: MUTED };
+const PAD: i32 = MARGIN;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FormRow {
@@ -46,7 +48,7 @@ pub fn draw_form(c: &mut Canvas, f: &Fonts, area: Rect, rows: &[FormRow], select
 /// Returns the area under the header.
 pub fn draw_header(c: &mut Canvas, f: &Fonts, area: Rect, title: &str, hint: &str, darkness: u8) -> Rect {
     c.fill_rect(Rect { x: area.x, y: area.y, w: area.w, h: HEADER_H }, 255);
-    let hs = TextStyle { weight: Weight::Regular, size: 16.0, grey: MUTED };
+    let hs = HEADER_HINT;
     let right = area.x + area.w - MARGIN;
     let hw = if hint.is_empty() { 0 } else { f.measure(&hs, hint) };
     if hw > 0 {

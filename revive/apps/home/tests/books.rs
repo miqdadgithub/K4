@@ -345,19 +345,20 @@ fn recent_is_scanned_again_when_focused() {
 fn titles_the_font_cannot_draw_use_the_file_name_or_untitled() {
     let root = TempRoot::new("glyphs");
     root.book("Arabic/Al_Muqaddimah.epub");
-    root.sidecar("Arabic/Al_Muqaddimah.epub", 0.2, Some("المقدمة"), 5);
-    root.book("Arabic/كتاب.epub");
+    root.sidecar("Arabic/Al_Muqaddimah.epub", 0.2, Some("戦争と平和"), 5);
+    root.book("Arabic/戦争.epub");
+    root.book("Arabic/كليلة ودمنة.epub");
     root.book("Arabic/Les.epub");
     root.sidecar("Arabic/Les.epub", 0.1, Some("Les Misérables"), 10);
     let mut app = root.app();
     keys(&mut app, &[Key::Down, Key::Select]);
-    assert_eq!(texts(&app), ["Al Muqaddimah", "Les Misérables", "Untitled (epub)"]);
+    assert_eq!(texts(&app), ["Al Muqaddimah", "Les Misérables", "Untitled (epub)", "كليلة ودمنة"]);
 }
 
 #[test]
 fn folder_names_the_font_cannot_draw_are_untitled_folders() {
     let root = TempRoot::new("folder-glyphs");
-    let book = root.book("كتب/Sci-Fi/Dune.epub");
+    let book = root.book("本/Sci-Fi/Dune.epub");
     root.book("Latin/Book.epub");
     let mut app = root.app();
     assert_eq!(texts(&app), ["Latin", UNTITLED_FOLDER]);
@@ -366,7 +367,7 @@ fn folder_names_the_font_cannot_draw_are_untitled_folders() {
     keys(&mut app, &[Key::Select]);
     assert_eq!(app.header(), format!("Books › {UNTITLED_FOLDER} › Sci-Fi"));
     let place = app.books_place().unwrap();
-    assert_eq!(place.folder, "كتب/Sci-Fi", "the real path is kept");
+    assert_eq!(place.folder, "本/Sci-Fi", "the real path is kept");
     let mut again = BooksApp::new(root.library(true), &Settings::default(), root.paths().covers_dir());
     again.restore_books_place(&place);
     render(&mut again);

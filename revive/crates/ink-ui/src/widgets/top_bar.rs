@@ -5,6 +5,7 @@ use k4_platform::{Rect, WifiState};
 
 pub struct TopBarModel {
     pub title: String,
+    /// Empty: left out (Home has a big clock).
     pub time: String,
     /// The weather's icon and temperature (`12°`).
     pub weather: Option<(Icon, String)>,
@@ -31,7 +32,10 @@ fn title_style() -> TextStyle {
 
 /// Left edge of the status cluster.
 fn cluster_left(f: &Fonts, m: &TopBarModel) -> i32 {
-    let mut w = BATT_W + GAP + WIFI + GAP + f.measure(&status_style(), &m.time);
+    let mut w = BATT_W + GAP + WIFI;
+    if !m.time.is_empty() {
+        w += GAP + f.measure(&status_style(), &m.time);
+    }
     if m.charging {
         w += BOLT_W + GAP;
     }
@@ -61,8 +65,9 @@ pub fn draw_top_bar(c: &mut Canvas, f: &Fonts, m: &TopBarModel, darkness: u8) ->
         x += CLOUD + 4;
         x += f.draw(c, &st, x, BASELINE, t, darkness) + GAP;
     }
-    x += f.draw(c, &st, x, BASELINE, &m.time, darkness);
-    x += GAP;
+    if !m.time.is_empty() {
+        x += f.draw(c, &st, x, BASELINE, &m.time, darkness) + GAP;
+    }
     let (wicon, wgrey) = match m.wifi {
         WifiState::Off => (Icon::WifiOff, 0),
         WifiState::On => (Icon::Wifi, 150),

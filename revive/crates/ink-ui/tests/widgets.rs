@@ -33,9 +33,14 @@ fn top_bar_has_rule_at_bottom() {
 fn selected_tab_is_inverted() {
     let f = Fonts::embedded();
     let mut c = Canvas::new(600, 800);
-    draw_tab_bar(&mut c, &f, &tabs5(), 0, 6);
+    draw_tab_bar(&mut c, &f, &tabs5(), 0, true, 6);
     assert_eq!(c.frame.get(5, 800 - 5), 0);
     assert_eq!(c.frame.get(600 - 5, 800 - 5), 255);
+    // The cursor is in the page: only a line on top.
+    let mut c = Canvas::new(600, 800);
+    draw_tab_bar(&mut c, &f, &tabs5(), 0, false, 6);
+    assert_eq!(c.frame.get(5, 800 - 5), 255);
+    assert_eq!((c.frame.get(5, 800 - 86 + 4), c.frame.get(600 - 5, 800 - 86 + 4)), (0, 255));
 }
 
 #[test]
