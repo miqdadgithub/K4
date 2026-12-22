@@ -57,7 +57,7 @@ pub fn local_now() -> LocalTime {
 /// cannot convert the clock; never panics.
 pub fn local_at(unix: i64) -> LocalTime {
     init_tz();
-    let now = unix as libc::time_t;
+    let now = unix as _; // time_t: 32 or 64 bits, as the target has it
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     if unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
         return LocalTime::EPOCH;
