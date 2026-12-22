@@ -16,3 +16,4 @@ pub mod sleep;
 pub mod tasks;
 pub mod today;
 pub mod weather_task;
+pub mod wifi_page;

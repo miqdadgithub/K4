@@ -361,9 +361,24 @@ fn today_shell(f: Fonts, with_data: bool) -> Result<Canvas, String> {
     Ok(shell.canvas)
 }
 
-/// A system whose Wi-Fi reads as on and whose other commands do nothing.
+/// A system whose Wi-Fi is on, with some networks around; other commands do nothing.
 fn wifi_on() -> System {
-    System::new(Rc::new(|p: &str, _: &[&str]| Ok(if p.ends_with("lipc-get-prop") { "1".into() } else { String::new() })))
+    let looked = std::cell::Cell::new(false);
+    System::new(Rc::new(move |p: &str, a: &[&str]| {
+        let net = |name: &str, more: &str| format!("Hash Index: 0\n\tessid = \"{name}\"\n{more}");
+        Ok(match a.last() {
+            Some(&"scanList") => {
+                net("Home", "\tsecured = \"yes\"\n\tknown = \"yes\"\n\tsignal = (5)\n")
+                    + &net("Alex's phone", "\tsecured = \"yes\"\n\tknown = \"yes\"\n\tsignal = (4)\n")
+                    + &net("Library", "\tsecured = \"no\"\n\tsignal = (3)\n")
+                    + &net("Neighbour 2.4 GHz", "\tsecured = \"yes\"\n\tsignal = (1)\n")
+            }
+            Some(&"currentEssid") => net("Home", "\tconnected = \"yes\"\n"),
+            Some(&"scanState") if !looked.replace(true) => "scanning".into(),
+            _ if p.ends_with("lipc-get-prop") => "1".into(),
+            _ => String::new(),
+        })
+    }))
 }
 
 /// The Settings tab, focused, for "Alex" in Torino with one plugin, after `keys`.
@@ -399,6 +414,7 @@ fn settings_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
     shell.render();
     for &k in [Key::Left, Key::Down].iter().chain(keys) {
         shell.on_gesture(Gesture::Tap(k));
+        shell.tick(true);
     }
     shell.render();
     Ok(shell.canvas)
@@ -514,6 +530,11 @@ fn render(screen: &str) -> Result<Canvas, String> {
         "settings" => return settings_shell(f, &[Key::Down; 6]),
         // Settings → Time zone, the cursor on the zone in use.
         "settings-zones" => return settings_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Select]),
+        // Settings → Wi-Fi: the networks around, then typing the password of one.
+        "settings-wifi" => return settings_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Select, Key::Down, Key::Down]),
+        "settings-wifi-password" => {
+            return settings_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Select, Key::Down, Key::Down, Key::Down, Key::Down, Key::Select])
+        }
         // Settings → Advanced, the cursor on the Amazon interface.
         "settings-advanced" => return settings_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Select]),
         // The Books tab's top level with the sample books, the cursor on "Want to Read".

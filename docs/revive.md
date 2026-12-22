@@ -43,6 +43,8 @@ see the [MobileRead forums](https://www.mobileread.com/forums/) for that.
   Done.
 - **Settings**: name, location, temperature unit, Wi-Fi, clock, time zone, text
   darkness, how often the screen is fully refreshed, other apps, restart and turn off.
+  Select on *Wi-Fi* lists the networks around; choose one and type its password. Networks
+  that need a login page in a browser do not work.
   Under *Advanced*: back to the Amazon UI (hold Select) and
   [Remote access](#remote-access).
 - **Weather** data by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0). The town is guessed from the internet connection
@@ -121,6 +123,23 @@ start-up scripts.
 
 On the Kindle, `installer/system.sh` (as `revive/bin/system.sh`) switches the parts of
 the Kindle's own system: the boot picture, SSH and Amazon's background programs.
+
+## How a book opens so fast
+
+KOReader needs 4 to 6 seconds to load itself before it looks at the book. So
+`revive-session` loads it once while the home screen shows
+([`ready.lua`](../koreader/plugins/kindlecompanion.koplugin/ready.lua)). It then waits,
+asleep, without touching the screen or the buttons, until a book's path comes through the
+pipe `/tmp/revive/next-book`. When you close the book, the next KOReader starts loading.
+
+| Opening a book on a Kindle 4 | Before | Now |
+|---|---|---|
+| Scanned PDF, first page on the screen | 6.4 to 6.9 s (9.3 s right after a restart) | 2.3 to 3.5 s |
+| Large EPUB (*Les Misérables*) | not measured | 2.5 s |
+| A second book, right after closing the first | the same as above | 6.4 s |
+
+Waiting costs about 12 MB of the 256 MB. If the waiting KOReader ends or is unusable (an
+update to install, another time zone), Revive starts `koreader.sh` as before.
 
 ## How a boot works
 
@@ -236,7 +255,7 @@ as long as a computer holds the drive, the power daemon ignores the power button
 and the Kindle never sleeps. The drive is back when the Amazon UI starts.
 
 Tests run on the computer with `cargo test` in `revive/`, and
-`luajit koreader/tests/kindlecompanion_test.lua` for the KOReader plugin and
+`luajit koreader/tests/kindlecompanion_test.lua` and `ready_test.lua` for the KOReader plugin and
 `sh tools/tests/installer_test.sh` for the installer, on a pretend Kindle. GitHub runs all
 three for every change. A tag such as `v0.4.0` builds the download and makes a release.
 Screens can be
@@ -283,8 +302,12 @@ If `home` hangs, it ends itself after 90 seconds and starts again.
 | Crash fallback (a deliberately crashing `home`) | Works: Amazon UI starts, flag removed, e-ink defaults restored |
 | Dark greyscale text without flashing (mode 2) | Works |
 | Plan 2 on the Kindle: adding, editing and ticking events and tasks with the 5-way pad | **Not yet walked through on the device** (covered by tests on the computer) |
+| Installing over SSH, stopping Amazon's programs, Remote access (key accepted, password refused) | Works |
+| Restart of `home` after a hang | Works (the timer's signal was sent by hand) |
+| List of Wi-Fi networks | Works. Changing to another network with a new password was only tested on the computer |
+| A book KOReader cannot open | Works: back on the home screen with "Could not open this book" |
 | Hold Back at boot gives the Amazon UI | **Not tested on a device** |
-| Installer, boot picture, Remote access switch, stopping Amazon's programs, restart after a hang, Arabic, calendar files, time zones | **Not tested on a device yet** (covered by tests on the computer) |
+| The KUAL menu entries, Arabic, calendar files, time zones | **Not tested on a device yet** (covered by tests on the computer) |
 
 ## Known issues
 

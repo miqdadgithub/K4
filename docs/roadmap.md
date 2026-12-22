@@ -9,12 +9,13 @@ make the books slower to open or harder to find.
    Settings → Apps, or inside the tab they belong to.
 2. **Nothing runs when it is closed.** Games and tools are separate programs. Home closes
    while they run, the same way it does for KOReader, so they use no memory afterwards.
+   The one exception is KOReader, which waits, loaded, so books open fast (12 MB).
 3. **Limits.** Home stays under 8 MB of memory and draws a screen in under 50 ms. An app
    opens in under 1 second. Each release measures this on a real Kindle 4.
 4. **Five-way buttons first.** Every feature must work without a touch screen or keyboard.
 5. **Works offline.** Wi-Fi only brings new data. Without it you see the last copy.
 
-## Step 1: finish the base
+## Step 1: finish the base (done)
 
 - Faster: books open sooner, unused Amazon programs stop after start.
 - Safer: remote access is off until you switch it on, and accepts keys only.

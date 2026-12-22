@@ -3,8 +3,9 @@
 local function stub(name, value) package.preload[name] = function() return value end end
 stub("device", {})
 stub("ui/widget/infomessage", {})
-stub("ui/uimanager", { quit = function() end })
-stub("libs/libkoreader-lfs", {})
+local quit_code
+stub("ui/uimanager", { quit = function(_, code) quit_code = code or 0 end, nextTick = function(_, f) f() end })
+stub("libs/libkoreader-lfs", { attributes = function(path) return path:sub(-1) == "/" and "directory" or "file" end })
 stub("util", {})
 stub("ui/widget/container/widgetcontainer", {
     extend = function(_, class) class.__index = class; return class end,
@@ -19,6 +20,9 @@ local function settings(data)
     }
 end
 
+local launched
+local getenv = os.getenv
+function os.getenv(name) if name == "REVIVE_LAUNCHED" then return launched end return getenv(name) end
 local Companion = dofile("koreader/plugins/kindlecompanion.koplugin/main.lua")
 
 -- Opens a book the way ReaderUI does: the defaults are loaded, the plugins start, and only
@@ -79,5 +83,17 @@ assert(not defaults.plugins_disabled.terminal, "one switched on again stays on")
 -- The library has no book.
 G_reader_settings = settings({})
 setmetatable({ ui = { menu = { registerToMainMenu = function() end } } }, Companion):init()
+
+-- The file browser instead of the book: KOReader ends with 3. Not when Revive asked for the
+-- library, nor when KOReader was started from elsewhere.
+local function browser(from_revive, path)
+    launched, quit_code, arg = from_revive, nil, { path }
+    local plugin = dofile("koreader/plugins/kindlecompanion.koplugin/main.lua")
+    setmetatable({ ui = { menu = { registerToMainMenu = function() end } } }, plugin):init()
+    return quit_code
+end
+assert(browser("1", "/mnt/us/documents/broken.pdf") == 3)
+assert(browser("1", nil) == nil and browser("1", "/mnt/us/documents/") == nil)
+assert(browser(nil, "/mnt/us/documents/broken.pdf") == nil)
 
 print("kindlecompanion: ok")

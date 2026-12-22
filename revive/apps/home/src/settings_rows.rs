@@ -30,6 +30,10 @@ pub(crate) enum Row {
     /// A city of `ZONES`.
     City(usize),
     NoApps,
+    /// A network of the Wi-Fi page.
+    Net(usize),
+    /// Shown while there is no network to list.
+    NetNote,
     Remote,
     RemoteNote,
     Amazon,
@@ -42,7 +46,7 @@ pub(crate) enum Row {
 
 impl Row {
     pub(crate) fn selectable(self) -> bool {
-        !matches!(self, Row::Place | Row::Sample | Row::NoApps | Row::RemoteNote | Row::AmazonNote | Row::DisableNote | Row::EnableNote)
+        !matches!(self, Row::Place | Row::Sample | Row::NoApps | Row::NetNote | Row::RemoteNote | Row::AmazonNote | Row::DisableNote | Row::EnableNote)
     }
 
     /// The text at the left; the place line and plugin names come from `s` and `plugins`.
@@ -66,6 +70,8 @@ impl Row {
             Row::App(i) => return plugins.get(i).map(|p| p.name.clone()).unwrap_or_default(),
             Row::City(i) => return city(ZONES[i].0),
             Row::NoApps => "No apps installed",
+            // Named by the page itself.
+            Row::Net(_) | Row::NetNote => "",
             Row::Remote => "Remote access",
             Row::RemoteNote => "Lets a computer with your key log in (SSH)",
             Row::Amazon => "Start the Amazon interface (until restart)",
@@ -109,7 +115,9 @@ impl Row {
         match self {
             Row::Name => "Select: edit",
             Row::Location => "Left/Right: mode · Select: city",
-            Row::Temperature | Row::Wifi | Row::Clock | Row::Darkness | Row::Refresh => "Left/Right: change",
+            Row::Wifi => "Left/Right: on, off · Select: networks",
+            Row::Net(_) => "Select: connect",
+            Row::Temperature | Row::Clock | Row::Darkness | Row::Refresh => "Left/Right: change",
             Row::Zone | Row::Apps | Row::Advanced | Row::App(_) => "Select: open",
             Row::City(_) => "Select: choose",
             Row::Remote => "Select: change",

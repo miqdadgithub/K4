@@ -23,6 +23,10 @@ impl System {
         System { run }
     }
 
+    pub(crate) fn run(&self, program: &str, args: &[&str]) -> io::Result<String> {
+        (self.run)(program, args)
+    }
+
     /// Runs the real commands.
     pub fn real() -> Self {
         Self::new(Rc::new(crate::lipc::run))

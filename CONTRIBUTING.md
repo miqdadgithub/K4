@@ -36,6 +36,7 @@ own small test, run from the top folder with `luajit`:
 
 ```bash
 luajit koreader/tests/kindlecompanion_test.lua
+luajit koreader/tests/ready_test.lua
 ```
 
 The installer has a test that runs on a pretend Kindle:

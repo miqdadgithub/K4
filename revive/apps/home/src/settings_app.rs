@@ -1,5 +1,5 @@
 //! The Settings tab: name, location, temperature unit, Wi-Fi, clock, text darkness, full
-//! refresh cadence, plugin apps, Restart and Turn off, and an Advanced page with remote
+//! refresh cadence, the list of Wi-Fi networks, plugin apps, Restart and Turn off, and an Advanced page with remote
 //! access, the Amazon interface and switching Revive off.
 //!
 //! Every change is answered with `AppAction::SettingsChanged`; the shell saves it (it is the
@@ -21,6 +21,8 @@ use ink_ui::Caps;
 use crate::settings_rows::Row;
 pub use crate::settings_rows::SAMPLE;
 use crate::today::MUTED;
+use crate::wifi_page::{Choice, WifiPage};
+use std::time::Instant;
 
 pub const DISABLED: &str = "Revive is off from the next restart";
 pub const ENABLED: &str = "Revive is on again";
@@ -31,6 +33,7 @@ enum Page {
     Main,
     Zones,
     Apps,
+    Wifi,
     Advanced,
 }
 
@@ -38,6 +41,8 @@ enum Page {
 enum Typing {
     Name,
     City,
+    /// For the network under the cursor.
+    Password,
 }
 
 pub struct SettingsApp {
@@ -56,6 +61,8 @@ pub struct SettingsApp {
     typing: Typing,
     /// `None` until read (again after focus changes); `Some(None)` if it could not be read.
     wifi: Option<Option<bool>>,
+    /// While the Wi-Fi page is open.
+    networks: Option<WifiPage>,
     message: Option<String>,
     /// The typed city the weather could not find.
     not_found: Option<String>,
@@ -78,6 +85,7 @@ impl SettingsApp {
             input: TextInput::default(),
             typing: Typing::Name,
             wifi: None,
+            networks: None,
             message: None,
             not_found: None,
         }
@@ -115,7 +123,10 @@ impl SettingsApp {
             .map(|&row| {
                 ListRow {
                     text: self.label(row),
-                    detail: row.value(&self.settings, &self.plugins, wifi, status, &self.paths),
+                    detail: match (row, &self.networks) {
+                        (Row::Net(i), Some(page)) => page.detail(i),
+                        _ => row.value(&self.settings, &self.plugins, wifi, status, &self.paths),
+                    },
                     muted: !row.selectable() && row != Row::Sample,
                     style: if row.selectable() { RowStyle::Item } else { RowStyle::Note },
                     ..Default::default()
@@ -131,6 +142,10 @@ impl SettingsApp {
                 vec![Name, Location, Place, Temperature, Wifi, Clock, Zone, Darkness, Sample, Refresh, Apps, Restart, TurnOff, Advanced, About]
             }
             Page::Zones => (0..ZONES.len()).map(City).collect(),
+            Page::Wifi => match self.networks.as_ref().map_or(0, |p| p.networks().len()) {
+                0 => vec![NetNote],
+                n => (0..n).map(Net).collect(),
+            },
             Page::Apps if self.plugins.is_empty() => vec![NoApps],
             Page::Apps => (0..self.plugins.len()).map(App).collect(),
             Page::Advanced if self.paths.enabled_flag().exists() => vec![Amazon, AmazonNote, Disable, DisableNote, Remote, RemoteNote],
@@ -144,6 +159,13 @@ impl SettingsApp {
     }
 
     fn label(&self, row: Row) -> String {
+        if let Some(page) = &self.networks {
+            match row {
+                Row::Net(i) => return page.networks()[i].name.clone(),
+                Row::NetNote => return page.note().into(),
+                _ => {}
+            }
+        }
         let s = &self.settings;
         let name = s.location_name.trim();
         if row == Row::Place && s.location_mode == LocationMode::Manual && self.not_found.as_deref() == Some(name) {
@@ -205,6 +227,26 @@ impl SettingsApp {
         AppAction::Redraw
     }
 
+    /// Opens the list of networks; a switched-off Wi-Fi goes on first.
+    fn open_networks(&mut self) -> AppAction {
+        let switched = if self.wifi() == Some(true) { AppAction::Redraw } else { self.toggle_wifi() };
+        if self.wifi() != Some(true) {
+            return switched;
+        }
+        self.networks = Some(WifiPage::open(self.system.clone(), Instant::now()));
+        self.open(Page::Wifi);
+        switched
+    }
+
+    fn chosen(&mut self, choice: Choice) -> AppAction {
+        match choice {
+            Choice::Password => return self.start_typing(Typing::Password),
+            Choice::Say(text) => self.message = Some(text),
+            Choice::Connecting => {}
+        }
+        AppAction::Redraw
+    }
+
     fn toggle_remote(&mut self) -> AppAction {
         let on = !self.settings.remote_access;
         match self.system.script(&self.paths.system_script(), &["remote", if on { "on" } else { "off" }]) {
@@ -254,16 +296,19 @@ impl SettingsApp {
 
     fn close_page(&mut self) -> AppAction {
         self.page = Page::Main;
+        self.networks = None;
         self.list = self.main_list;
         AppAction::Redraw
     }
 
     fn start_typing(&mut self, typing: Typing) -> AppAction {
         self.typing = typing;
-        self.input.open(match typing {
-            Typing::Name => &self.settings.user_name,
-            Typing::City => &self.settings.location_name,
-        }, Caps::Words);
+        let (text, caps) = match typing {
+            Typing::Name => (self.settings.user_name.as_str(), Caps::Words),
+            Typing::City => (self.settings.location_name.as_str(), Caps::Words),
+            Typing::Password => ("", Caps::None),
+        };
+        self.input.open(text, caps);
         AppAction::Redraw
     }
 
@@ -276,8 +321,16 @@ impl SettingsApp {
         if key == Key::Back {
             return AppAction::Redraw;
         }
-        let text = text.trim().to_string();
+        let typed = text;
+        let text = typed.trim().to_string();
         let action = match self.typing {
+            Typing::Password => match &mut self.networks {
+                Some(page) if !typed.is_empty() => {
+                    let choice = page.join(self.list.selected, Some(&typed), Instant::now());
+                    self.chosen(choice)
+                }
+                _ => AppAction::Redraw,
+            },
             Typing::Name => self.update(|s| s.user_name = text),
             Typing::City => self.update(|s| {
                 if text != s.location_name {
@@ -297,7 +350,13 @@ impl SettingsApp {
         let hold = match row {
             Row::Name => return self.start_typing(Typing::Name),
             Row::Location => return self.start_typing(Typing::City),
-            Row::Wifi | Row::Temperature | Row::Clock | Row::Zone | Row::Apps | Row::Advanced => return self.change(row, true),
+            Row::Wifi => return self.open_networks(),
+            Row::Net(i) => {
+                let Some(page) = &mut self.networks else { return AppAction::None };
+                let choice = page.select(i, Instant::now());
+                return self.chosen(choice);
+            }
+            Row::Temperature | Row::Clock | Row::Zone | Row::Apps | Row::Advanced => return self.change(row, true),
             // Select only: a second Right after opening the page must not let anybody in.
             Row::Remote => return self.toggle_remote(),
             Row::City(i) => {
@@ -386,12 +445,13 @@ impl App for SettingsApp {
         let dark = cx.settings.text_darkness;
         if self.input.is_open() {
             let (title, note) = match self.typing {
-                Typing::Name => ("Your name", "Shown in the greeting on Home"),
-                Typing::City => ("City", "The weather is shown for this place"),
+                Typing::Name => ("Your name", "Shown in the greeting on Home".into()),
+                Typing::City => ("City", "The weather is shown for this place".into()),
+                Typing::Password => ("Wi-Fi password", format!("For {}", self.selected_label())),
             };
             let body = draw_header(cx.canvas, cx.fonts, area, title, KEYBOARD_HINT, dark);
             let style = TextStyle { weight: Weight::Regular, size: 19.0, grey: MUTED };
-            cx.fonts.draw_fit(cx.canvas, &style, body.x + MARGIN, body.y + 36, body.w - 2 * MARGIN, note, dark);
+            cx.fonts.draw_fit(cx.canvas, &style, body.x + MARGIN, body.y + 36, body.w - 2 * MARGIN, &note, dark);
             self.input.draw(cx.canvas, cx.fonts, area, dark);
             return;
         }
@@ -399,6 +459,7 @@ impl App for SettingsApp {
             Page::Main => "Settings",
             Page::Zones => "Time zone",
             Page::Apps => "Apps",
+            Page::Wifi => "Wi-Fi networks",
             Page::Advanced => "Advanced",
         };
         let kinds = self.kinds();
@@ -447,8 +508,20 @@ impl App for SettingsApp {
             self.message = None;
         } else if !self.input.is_open() {
             self.page = Page::Main;
+            self.networks = None;
             self.list = ListView::default();
             self.main_list = ListView::default();
+        }
+    }
+
+    /// Asks the Wi-Fi service, once a second, for networks found or connected to.
+    fn tick(&mut self, _idle: bool) -> bool {
+        match self.networks.as_mut().and_then(|p| p.poll(Instant::now())) {
+            Some(said) => {
+                self.message = said.or(self.message.take());
+                true
+            }
+            None => false,
         }
     }
 

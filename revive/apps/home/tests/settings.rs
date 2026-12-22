@@ -147,7 +147,7 @@ fn wifi_toggle_calls_lipc() {
     assert_eq!(detail(&mut a, "Wi-Fi").as_deref(), Some("‹ On ›"));
     go(&mut a, "Wi-Fi");
     // The choice is remembered: a wake must not turn Wi-Fi back on.
-    assert!(!changed(tap(&mut a, Key::Select)).wifi_on_wake);
+    assert!(!changed(tap(&mut a, Key::Left)).wifi_on_wake);
     assert_eq!(log.borrow().last().unwrap(), "/usr/bin/lipc-set-prop -i com.lab126.cmd wirelessEnable 0");
     assert_eq!(detail(&mut a, "Wi-Fi").as_deref(), Some("‹ Off ›"));
     // Left and Right switch too; the state is read once, then cached.
@@ -156,6 +156,58 @@ fn wifi_toggle_calls_lipc() {
     tap(&mut a, Key::Left);
     assert_eq!(log.borrow().last().unwrap(), "/usr/bin/lipc-set-prop -i com.lab126.cmd wirelessEnable 0");
     assert_eq!(log.borrow().iter().filter(|l| l.contains("lipc-get-prop")).count(), 1);
+}
+
+/// Wi-Fi off at first; two networks around, connected to whatever `cmConnect` named last.
+fn wifi_system() -> (System, Log) {
+    let log: Log = Default::default();
+    let l = log.clone();
+    let sys = System::new(Rc::new(move |_: &str, a: &[&str]| {
+        l.borrow_mut().push(a.join(" "));
+        let log = l.borrow();
+        let last = |start: &str| log.iter().rev().find_map(|c| c.split_once(start).map(|(_, v)| v.to_string()));
+        let net = |name: &str, secured: &str, signal: u8| format!("Hash Index: 0\n\tessid = \"{name}\"\n\tsecured = \"{secured}\"\n\tknown = \"no\"\n\tsignal = ({signal})\n");
+        Ok(match *a.last().unwrap() {
+            "wirelessEnable" => last("wirelessEnable ").unwrap_or("0".into()),
+            "scanState" if log.iter().filter(|c| c.ends_with("scanState")).count() == 1 => "scanning".into(),
+            "scanList" => net("Library", "no", 2) + &net("Home", "yes", 5),
+            "currentEssid" => format!("Hash Index: 0\n\tessid = \"{}\"\n\tconnected = \"yes\"\n", last("cmConnect ").unwrap_or_default()),
+            _ => String::new(),
+        })
+    }));
+    (sys, log)
+}
+
+#[test]
+fn choosing_a_network_and_typing_its_password() {
+    let root = TempRoot::new("networks");
+    let (sys, log) = wifi_system();
+    let mut a = focused(&root, Settings { wifi_on_wake: false, ..Default::default() }, vec![], sys);
+    go(&mut a, "Wi-Fi");
+    assert!(changed(tap(&mut a, Key::Select)).wifi_on_wake, "it goes on first");
+    assert_eq!(a.labels(), ["Looking for networks…"]);
+    render(&mut a, &Settings::default());
+    assert_eq!(tap(&mut a, Key::Select), AppAction::None);
+    assert!(!a.tick(true));
+    assert!(a.tick(true), "found: drawn again");
+    assert_eq!(a.labels(), ["Home", "Library"]);
+    assert_eq!(detail(&mut a, "Home").as_deref(), Some("Needs a password"));
+    assert_eq!(tap(&mut a, Key::Select), AppAction::Redraw);
+    assert!(a.editing());
+    render(&mut a, &Settings::default());
+    tap(&mut a, Key::Select);
+    let typed = { tap(&mut a, Key::Menu); log.borrow().iter().find(|c| c.contains("psk")).cloned().unwrap() };
+    assert!(typed.contains("essid = \"Home\"") && typed.contains("psk = \"q\""), "one small letter, as typed: {typed}");
+    assert!(!a.editing());
+    assert!(a.tick(true));
+    assert_eq!(a.message(), Some("Connected to Home"));
+    assert_eq!(detail(&mut a, "Home").as_deref(), Some("Connected"));
+    // Back leaves the page; nothing asks the service any more.
+    tap(&mut a, Key::Back);
+    assert_eq!(a.selected_label(), "Wi-Fi");
+    let asked = log.borrow().len();
+    assert!(!a.tick(true));
+    assert_eq!(log.borrow().len(), asked);
 }
 
 #[test]

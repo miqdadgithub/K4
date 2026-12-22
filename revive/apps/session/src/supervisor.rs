@@ -113,6 +113,8 @@ const GAVE_UP_WITHIN: Duration = Duration::from_secs(20);
 
 /// KOReader's own exit code for "start me again" (after an update, or from its menu).
 const START_AGAIN: i32 = 85;
+/// The plugin's exit code for a book KOReader cannot open.
+const CANNOT_OPEN: i32 = 3;
 
 /// What home should say after an external app, if anything went wrong. `ok`: it ran and ended
 /// normally; `opened`: the plugin saw the book open; `book`: it was given one.
@@ -304,13 +306,12 @@ pub fn run(paths: &Paths) -> i32 {
                         }
                     });
                     let was_waiting = waiting.is_some();
-                    let (since, mut ok, mut again) = (Instant::now(), false, false);
+                    let (since, mut code) = (Instant::now(), None);
                     match waiting.map_or_else(|| spawn(external(Path::new(&program), &args, &zone)), Ok) {
                         Ok(child) => match in_front(&power, Front::App { program: program.clone(), handles_power }, || wait_or_stop(child, &log)) {
                             Some(st) => {
                                 log.log(&format!("{program} exited: {}", describe(&st)));
-                                ok = st.success();
-                                again = st.code() == Some(START_AGAIN);
+                                code = st.code();
                                 if stopping() {
                                     return stop(paths, &log, &power);
                                 }
@@ -319,8 +320,8 @@ pub fn run(paths: &Paths) -> i32 {
                         },
                         Err(e) => log.log(&format!("cannot start {program}: {e}")),
                     }
-                    let notice = notice_after(ok, paths.book_opened().exists(), book.is_some(), since.elapsed());
-                    if was_waiting && (again || notice == Some(NOT_OPENED)) {
+                    let notice = notice_after(code == Some(0), paths.book_opened().exists(), book.is_some(), since.elapsed());
+                    if was_waiting && (code == Some(START_AGAIN) || (notice == Some(NOT_OPENED) && code != Some(CANNOT_OPEN))) {
                         log.log("the waiting KOReader did not do; starting it the normal way");
                         continue;
                     }

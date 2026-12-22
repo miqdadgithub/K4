@@ -8,6 +8,7 @@ pub mod keys;
 pub mod lipc;
 pub mod status;
 pub mod system;
+pub mod wifi;
 
 pub use einkfb::{
     restore_driver_defaults_at, set_skip_buffers_equal, set_skip_buffers_equal_at, set_update_mode, set_update_mode_at,
@@ -22,6 +23,7 @@ pub use keys::{key_from_code, Key};
 pub use lipc::{lipc_get_int, lipc_get_str, lipc_set_int, parse_lipc_int};
 pub use status::{read_status, wifi_state_from_cm, DeviceStatus, WifiState};
 pub use system::{Runner, System};
+pub use wifi::Network;
 
 /// The signals revive-session sends home for powerd's events: sleep, wake, shutdown pending.
 pub const POWER_SIGNALS: [libc::c_int; 3] = [libc::SIGUSR1, libc::SIGUSR2, libc::SIGHUP];

@@ -14,7 +14,8 @@ fixes from the review that followed it.
 | Covers | An EPUB's own cover, or a PDF's first page drawn by KOReader ([details](revive.md#book-covers)). Verified on a Kindle 4 |
 | Darker text in books | EPUBs and scanned PDFs, also for books opened before; a value you choose yourself stays. Verified on a Kindle 4 |
 | Speed | Home page drawn in 32 ms (was 63), Books in 10 ms (was 24). Restart to the home page 23.5 s (was 42) with the [faster-restart setting](revive.md#build-and-install-from-source) |
-| Settings | Name, location, Wi-Fi, text darkness, clock, restart, turn off. Verified on a Kindle 4 |
+| Book opening | 2.3 to 3.5 s to the first page (was 6.4 to 9.3), because KOReader waits, loaded ([how](revive.md#how-a-book-opens-so-fast)). Verified on a Kindle 4 |
+| Settings | Name, location, Wi-Fi with a list of networks, text darkness, clock, restart, turn off. Verified on a Kindle 4 |
 | Weather | Open-Meteo, location guessed from the internet connection. Verified on a Kindle 4 |
 | Sleep and wake | The power switch shows a wallpaper; Revive redraws on wake, also with the USB cable connected and inside a book. Verified on a Kindle 4 with short sleeps |
 | Calendar | Month view, day agenda, repeating events (daily, weekly on chosen days, monthly, yearly, end date, "this event only") |
@@ -23,6 +24,7 @@ fixes from the review that followed it.
 | Calendar files | Standard `.ics` in `/mnt/us/revive/data/`; unknown content is kept; saves are atomic with a `.bak` copy; outside changes are reloaded |
 | E-ink | Greyscale updates without flashing (mode 2), clearing refresh at start, after KOReader and every 8th update (mode 3). Dark text without flashing verified on a Kindle 4 ([details](revive.md#e-ink-notes-update-modes)) |
 | Tests on the computer | All crates, including the supervisor and the calendar code |
+| Installing over SSH, Remote access, stopping Amazon's background programs, restart after a hang | Verified on a Kindle 4 ([what Revive changes](revive.md#what-revive-changes-on-the-kindle)) |
 | Kindle Companion (KOReader plugin) | Works ([doc](kindle-companion.md)) |
 | SSH over Wi-Fi (USBNetwork) | Recommended way to install and develop ([doc](connecting.md)) |
 
@@ -32,9 +34,8 @@ fixes from the review that followed it.
 |------|-------|
 | Plan 2 walk-through on the Kindle | Adding, editing and ticking events and tasks with the 5-way pad. Covered by tests on the computer; the full walk-through on a device is still to do |
 | Long sleep | Sleeping for hours and the battery use while asleep are not measured |
-| Installer (KUAL → Revive) | Tested on a pretend Kindle on the computer only. Reports are very welcome |
-| Boot picture, Remote access switch, stopping Amazon's background programs | New, tested on a pretend Kindle only ([doc](revive.md#what-revive-changes-on-the-kindle)) |
-| Restart after a hang | `home` ends itself after 90 seconds without a sign of life |
+| Installer from the KUAL menu | The same script works over SSH on a Kindle 4; the menu itself is only tested on the computer. Reports are very welcome |
+| Changing to a new Wi-Fi network | The list and reconnecting work on a Kindle 4; typing a new password was only tested on the computer |
 | Arabic, calendars from other programs, time zones | Tests and drawn screens on the computer |
 | USB drive after returning to the Amazon UI | Revive switches the USB drive off while it runs and on again when it hands over. The switch was tested, the full return was not |
 | Hold Back at boot | Should give the Amazon UI for that boot. Logic covered by tests only |
@@ -60,6 +61,6 @@ flowchart LR
     P1["Plan 1 ✅<br/>foundation, boot,<br/>ways back"] --> P2["Plan 2 ✅<br/>Calendar, Tasks,<br/>keyboard, .ics"]
     P2 --> P3["Plan 3 ✅<br/>Settings, sleep,<br/>weather, books"]
     P3 --> FIX["Review fixes ✅<br/>darker books, PDF covers,<br/>speed, keys"]
-    FIX --> P4["Second round ✅<br/>installer, start-up picture,<br/>calendars, Arabic"]
-    P4 --> P5["Next<br/>faster books, Wi-Fi list,<br/>blueprints, apps"]
+    FIX --> P4["Second round ✅<br/>installer, start-up picture,<br/>calendars, Arabic,<br/>fast books, Wi-Fi list"]
+    P4 --> P5["Next<br/>blueprints, apps"]
 ```

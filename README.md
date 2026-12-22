@@ -64,6 +64,7 @@ screens in the title picture is a drawing.
 
 - Fast for a 2011 device: the home page is ready in about 32 milliseconds, and
   buttons react when you press them. The rest of the wait is the e-ink panel.
+- Books open in about 3 seconds.
 - Dark text without a black flash on every key press.
 - Shows Arabic names and titles, joined and right to left.
 - Its own picture while the Kindle starts, instead of Amazon's.
@@ -207,7 +208,6 @@ What would help most:
 | Try Revive on your Kindle 4 and report what happens | Yes |
 | Hebrew, Greek, Cyrillic and other scripts on Revive's own screens | No |
 | An Arabic on-screen keyboard | No |
-| Choosing between Wi-Fi networks in Settings | Yes |
 | Small apps: a dictionary, notes, a chess board, or your own idea | No |
 | Measuring how long the battery lasts asleep | Yes |
 
@@ -218,7 +218,7 @@ rules.
 ## Status
 
 Home, Books, Calendar, Tasks, Settings, weather, sleep and the ways back work,
-with 467 automated tests. [docs/status.md](docs/status.md) lists what was
+with 481 automated tests. [docs/status.md](docs/status.md) lists what was
 checked on a real Kindle, what was not, and the known problems.
 
 | Date | Done |
@@ -226,8 +226,8 @@ checked on a real Kindle, what was not, and the known problems.
 | 10 Dec 2026 | Home page, start-up into Revive, ways back, KOReader |
 | 13 Dec 2026 | Calendar, tasks, keyboard, `.ics` files |
 | 22 Dec 2026 | Settings, weather, folders and covers, sleep, PDF covers, darker books, faster drawing and restart |
-| 22 Dec 2026 | Installer, own start-up picture, calendars from Google, Apple and Outlook, Arabic, time zones, Remote access switch |
-| **Next** | Faster book opening, Wi-Fi network list, then Markdown "blueprints" and small apps. See the [roadmap](docs/roadmap.md) |
+| 22 Dec 2026 | Installer, own start-up picture, calendars from Google, Apple and Outlook, Arabic, time zones, Remote access switch, books that open in 3 seconds, list of Wi-Fi networks |
+| **Next** | Markdown "blueprints" and small apps. See the [roadmap](docs/roadmap.md) |
 
 ## Documentation
 

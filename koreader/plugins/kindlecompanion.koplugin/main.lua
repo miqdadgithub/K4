@@ -46,6 +46,11 @@ function Companion:init()
     self:darkerText()
     self:fewerPlugins()
     if not self.ui.document then
+        -- Given a book, KOReader shows its file browser only when it could not open it. Back to
+        -- Revive then, which says so (exit code 3: no use in trying again).
+        if revive_book and arg and arg[1] and lfs.attributes(arg[1], "mode") ~= "directory" then
+            UIManager:nextTick(function() UIManager:quit(3) end)
+        end
         revive_book = false
     elseif revive_book then
         -- Tells Revive that the book opened (else it says "Could not open this book").

@@ -73,6 +73,7 @@ package.preload["apps/reader/readerui"] = function()
         local book = f and f:read("*l")
         if not book then os.exit(1) end
         f:close()
+        arg[1] = book
 
         waiting = false
         for _, open in ipairs(put_off) do open() end
