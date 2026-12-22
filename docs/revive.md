@@ -209,7 +209,7 @@ driver or change the kernel.
 | What | Where | How it goes back |
 |---|---|---|
 | Two start-up scripts and their links | `/etc/init.d/revive-*`, `/etc/rc5.d/S9*revive-*` | KUAL → Revive → Remove |
-| Picture while the Kindle starts | The link `/var/local/eink/images` points to a folder of ours. All pictures except `splash.png` in it are links to Amazon's | By itself at the first start without Revive |
+| Picture at a restart and while the Kindle starts | The link `/var/local/eink/images` points to a folder of ours. All pictures except `reboot.png` and `splash.png` in it are links to Amazon's | By itself at the first start without Revive |
 | Amazon's web reader, browser, download and "phone home" programs | Stopped after each start, 26 MB of memory | By itself when the Amazon UI starts |
 | USB drive | Off while Revive runs | By itself when the Amazon UI starts |
 

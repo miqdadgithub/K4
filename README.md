@@ -67,7 +67,7 @@ screens in the title picture is a drawing.
 - Books open in about 3 seconds.
 - Dark text without a black flash on every key press.
 - Shows Arabic names and titles, joined and right to left.
-- Its own picture while the Kindle starts, instead of Amazon's.
+- Its own picture at a restart and while the Kindle starts, instead of Amazon's.
 - Sleeps with the power switch and wakes where you left off.
 - Starts about 24 seconds after the system does, with the
   [faster-restart setting](docs/revive.md#build-and-install-from-source).

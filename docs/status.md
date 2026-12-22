@@ -24,7 +24,7 @@ fixes from the review that followed it.
 | Calendar files | Standard `.ics` in `/mnt/us/revive/data/`; unknown content is kept; saves are atomic with a `.bak` copy; outside changes are reloaded |
 | E-ink | Greyscale updates without flashing (mode 2), clearing refresh at start, after KOReader and every 8th update (mode 3). Dark text without flashing verified on a Kindle 4 ([details](revive.md#e-ink-notes-update-modes)) |
 | Tests on the computer | All crates, including the supervisor and the calendar code |
-| Installing over SSH, Remote access, stopping Amazon's background programs, restart after a hang | Verified on a Kindle 4 ([what Revive changes](revive.md#what-revive-changes-on-the-kindle)) |
+| Installing over SSH, own picture at a restart, Remote access, stopping Amazon's background programs, restart after a hang | Verified on a Kindle 4 ([what Revive changes](revive.md#what-revive-changes-on-the-kindle)) |
 | Kindle Companion (KOReader plugin) | Works ([doc](kindle-companion.md)) |
 | SSH over Wi-Fi (USBNetwork) | Recommended way to install and develop ([doc](connecting.md)) |
 

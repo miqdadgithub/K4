@@ -48,8 +48,9 @@ ssh_on() {
     fi
 }
 
-# Amazon's start-up shows splash.png from the folder behind this link. The link gets a folder
-# of ours, in which every other picture is still Amazon's own file.
+# Amazon draws reboot.png when the Kindle goes down for a restart, which stays on the screen
+# until its start-up draws splash.png. Both come from the folder behind this link. The link gets
+# a folder of ours, in which every other picture is still Amazon's own file.
 boot_picture() {
     link="$VAR/eink/images"
     ours="$VAR/revive/screens"
@@ -61,13 +62,16 @@ boot_picture() {
         for f in "$link"/*; do
             ln -s "$link.amazon/${f##*/}" "$ours/${f##*/}"
         done
-        rm -f "$ours/splash.png"
-        cp "$picture" "$ours/splash.png" && touch "$ours/.revive" || return
-        rm -f "$link.amazon"
-        mv "$link" "$link.amazon" && ln -s "$ours" "$link"
-    elif ! cmp -s "$picture" "$ours/splash.png"; then
-        cp "$picture" "$ours/splash.new" && mv "$ours/splash.new" "$ours/splash.png"
     fi
+    for f in splash.png reboot.png; do
+        cmp -s "$picture" "$ours/$f" && continue
+        # mv replaces a link to Amazon's file; cp alone would write into that file.
+        cp "$picture" "$ours/new" && mv -f "$ours/new" "$ours/$f" || return
+    done
+    [ -e "$link/.revive" ] && return
+    touch "$ours/.revive" || return
+    rm -f "$link.amazon"
+    mv "$link" "$link.amazon" && ln -s "$ours" "$link"
 }
 
 # An update replaces programs that are running; the drive keeps the old ones under these names.

@@ -550,13 +550,13 @@ fn render(screen: &str) -> Result<Canvas, String> {
         // The sleep screen with a wallpaper, then without one, and powerd's shutdown screen.
         "sleep" => revive_home::sleep::draw_sleep_screen(&mut c, &f, Some(&sample_wallpaper()), &SLEEP_NOW, true, 89, NEXT, DARKNESS),
         "sleep-text" => revive_home::sleep::draw_sleep_screen(&mut c, &f, None, &SLEEP_NOW, true, 89, NEXT, DARKNESS),
-        // The picture while the Kindle starts: installer/splash.png.
+        // The picture at a restart and while the Kindle starts: installer/splash.png.
         "boot" => {
             let (title, line) = (TextStyle { weight: Weight::Bold, size: 84.0, grey: 0 }, TextStyle { weight: Weight::Regular, size: 24.0, grey: 0 });
             let middle = |w: i32| (SCREEN_W - w) / 2;
             f.draw(&mut c, &title, middle(f.measure(&title, "Revive")), 380, "Revive", 10);
             c.hline(middle(120), 420, 120, 2, 0);
-            f.draw(&mut c, &line, middle(f.measure(&line, "A new life for the Kindle 4")), 466, "A new life for the Kindle 4", 10);
+            f.draw(&mut c, &line, middle(f.measure(&line, "Starting…")), 466, "Starting…", 10);
         }
         "shutdown" => revive_home::sleep::draw_shutdown_screen(&mut c, &f, DARKNESS),
         other => {

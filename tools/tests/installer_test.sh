@@ -55,7 +55,7 @@ check "again, as an update" "[ $? = 0 ] && [ -e '$K/etc/rc5.d/S94revive-boot' ]"
 # Amazon's own parts: programs, the boot picture and USBNetwork's SSH.
 mkdir -p "$K/opt/screens" "$K/var/local/eink" "$K/var/run" "$K/proc/11" "$K/proc/22" "$K/mnt/us/revive/screens" "$K/mnt/us/usbnet/bin" "$K/mnt/us/usbnet/etc" "$K/mnt/us/usbnet/run"
 for s in phd browserd; do printf '#!/bin/sh\necho "%s $1" >> "%s/services"\n' "$s" "$K" > "$K/etc/init.d/$s"; chmod +x "$K/etc/init.d/$s"; done
-echo amazon > "$K/opt/screens/splash.png"; echo reboot > "$K/opt/screens/reboot.png"
+echo amazon > "$K/opt/screens/splash.png"; echo reboot > "$K/opt/screens/reboot.png"; echo battery > "$K/opt/screens/critbatt.png"
 ln -s "$K/opt/screens" "$K/var/local/eink/images"
 echo revive > "$K/mnt/us/revive/screens/splash.png"
 cp "$HERE/installer/system.sh" "$K/mnt/us/revive/bin/"
@@ -73,17 +73,22 @@ echo "\$*" >> "$K/ssh"
 exit 0
 STUB
 chmod +x "$K/tools/iptables" "$K/mnt/us/usbnet/bin/dropbearmulti"
-PICTURE="$K/var/local/eink/images/splash.png"
+IMAGES="$K/var/local/eink/images"
+AMAZON="[ \"\$(cat '$K/opt/screens/splash.png' '$K/opt/screens/reboot.png' '$IMAGES/critbatt.png' | tr '\n' ' ')\" = 'amazon reboot battery ' ]"
+pictures() { echo "[ \"\$(cat '$IMAGES/splash.png' '$IMAGES/reboot.png' | tr '\n' ' ')\" = '$1 $1 ' ] && $AMAZON"; }
 
 echo 11 > "$K/mnt/us/usbnet/run/sshd.pid"; touch "$K/rule" "$K/mnt/us/revive/bin/.fuse_hidden0001"
 sys start off
 check "start: Amazon's programs stop, silently" "[ $? = 0 ] && [ ! -s '$K/out' ] && [ \"\$(cat '$K/services')\" = 'phd stop
 browserd stop' ]"
 check "start: USBNetwork's SSH and its firewall hole are closed" "[ ! -e '$K/mnt/us/usbnet/run/sshd.pid' ] && [ ! -e '$K/rule' ] && [ ! -e '$K/ssh' ]"
-check "start: our boot picture, Amazon's others" "[ \"\$(cat '$PICTURE')\" = revive ] && [ \"\$(cat '$K/var/local/eink/images/reboot.png')\" = reboot ] && [ \"\$(cat '$K/opt/screens/splash.png')\" = amazon ]"
+check "start: our picture at the start and at a restart, Amazon's others and files stay" "$(pictures revive)"
 echo mine > "$K/mnt/us/revive/screens/splash.png"
 sys start off
-check "a changed boot picture is taken over" "[ \"\$(cat '$PICTURE')\" = mine ] && [ \"\$(cat '$K/var/local/eink/images/reboot.png')\" = reboot ]"
+check "a changed boot picture is taken over" "$(pictures mine)"
+rm "$IMAGES/reboot.png"; ln -s "$IMAGES.amazon/reboot.png" "$IMAGES/reboot.png"
+sys start off
+check "an earlier version's folder gets our restart picture, Amazon's file stays" "$(pictures mine)"
 
 sys remote on
 check "remote access without a key says so" "grep -q 'Put your key' '$K/out' && [ ! -e '$K/ssh' ]"
@@ -100,13 +105,13 @@ check "Amazon's programs come back for Amazon's screen" "[ \"\$(tail -1 '$K/serv
 
 printf '#!/bin/sh\nexit 1\n' > "$K/mnt/us/revive/bin/revive-session"; chmod +x "$K/mnt/us/revive/bin/revive-session"
 $SH "$K/etc/init.d/revive-boot" start
-check "a start with Amazon's screen gets Amazon's picture back" "[ \"\$(cat '$PICTURE')\" = amazon ] && [ ! -e '$K/var/local/eink/images.amazon' ]"
+check "a start with Amazon's screen gets Amazon's picture back" "[ \"\$(cat '$IMAGES/splash.png')\" = amazon ] && [ ! -e '$K/var/local/eink/images.amazon' ]"
 sys start off
 echo program > "$K/mnt/us/revive/bin/revive-session"
 
 touch "$K/mnt/us/DONT_START_FRAMEWORK"
 run off
-check "switches off" "[ $? = 0 ] && [ \"\$(cat '$PICTURE')\" = amazon ] && [ ! -e '$FLAG' ] && [ ! -e '$K/mnt/us/DONT_START_FRAMEWORK' ]"
+check "switches off" "[ $? = 0 ] && [ \"\$(cat '$IMAGES/splash.png')\" = amazon ] && [ ! -e '$FLAG' ] && [ ! -e '$K/mnt/us/DONT_START_FRAMEWORK' ]"
 run on
 check "switches on" "[ $? = 0 ] && [ -e '$FLAG' ]"
 
