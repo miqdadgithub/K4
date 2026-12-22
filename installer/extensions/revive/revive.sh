@@ -83,6 +83,8 @@ case "$1" in
         else
             say "KOReader is not installed: books need it."
         fi
+        # Samples, unless the owner has blueprints already.
+        [ -e "$US/documents/Blueprints" ] || { mkdir -p "$US/documents" && cp -r "$FROM/blueprints" "$US/documents/Blueprints"; }
         switch_on
         say "Revive is installed. Restart the Kindle."
         say "Hold Back while it starts to get Amazon's screen."

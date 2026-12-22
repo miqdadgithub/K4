@@ -25,6 +25,7 @@ cp "$HERE/installer/system.sh" "$KINDLE/revive/bin/"
 cp "$HERE/installer/splash.png" "$KINDLE/revive/screens/"
 cp "$HERE"/rootfs/etc/init.d/revive-{boot,session} "$HERE/revive/plugins/koreader/app.toml" \
    "$HERE"/koreader/plugins/kindlecompanion.koplugin/*.lua "$KINDLE/revive/install/"
+cp -r "$HERE/blueprints" "$KINDLE/revive/install/"
 echo "Put calendar files (.ics) from Google, Apple or Outlook here. Revive only reads them." > "$KINDLE/revive/data/calendars/README.txt"
 echo "Put PNG pictures here (at most 600 x 800) for the sleep screen, a new one each day." > "$KINDLE/revive/wallpapers/README.txt"
 # The installer refuses files that did not arrive whole.

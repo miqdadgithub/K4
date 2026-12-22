@@ -22,6 +22,7 @@ chmod +x "$K/tools/mntroot"
 PATH="$K/tools:$PATH"
 cp -r "$HERE/installer/extensions" "$K/mnt/us/"
 cp "$HERE"/rootfs/etc/init.d/* "$HERE/revive/plugins/koreader/app.toml" "$HERE"/koreader/plugins/kindlecompanion.koplugin/*.lua "$K/mnt/us/revive/install/"
+cp -r "$HERE/blueprints" "$K/mnt/us/revive/install/"
 echo program > "$K/mnt/us/revive/bin/home"
 echo program > "$K/mnt/us/revive/bin/revive-session"
 echo mine > "$K/mnt/us/revive/data/calendar.ics"
@@ -49,8 +50,11 @@ check "start-up scripts run in the right places" \
     "cmp -s '$K/etc/rc5.d/S94revive-boot' '$HERE/rootfs/etc/init.d/revive-boot' && cmp -s '$K/etc/rc5.d/S97revive-session' '$HERE/rootfs/etc/init.d/revive-session' && [ -x '$K/etc/init.d/revive-boot' ]"
 check "the KOReader parts arrive" "[ -f '$K/mnt/us/revive/apps/koreader/app.toml' ] && [ -f '$K/mnt/us/koreader/plugins/kindlecompanion.koplugin/main.lua' ]"
 check "the system partition is read-only again" "[ \"\$(tail -1 '$K/mounts')\" = ro ]"
+check "sample blueprints arrive" "[ -f '$K/mnt/us/documents/Blueprints/Bird house.md' ]"
+rm "$K/mnt/us/documents/Blueprints/"*; echo mine > "$K/mnt/us/documents/Blueprints/plan.md"
 run install
 check "again, as an update" "[ $? = 0 ] && [ -e '$K/etc/rc5.d/S94revive-boot' ]"
+check "the owner's blueprints are left alone" "[ \"\$(ls '$K/mnt/us/documents/Blueprints')\" = plan.md ]"
 
 # Amazon's own parts: programs, the boot picture and USBNetwork's SSH.
 mkdir -p "$K/opt/screens" "$K/var/local/eink" "$K/var/run" "$K/proc/11" "$K/proc/22" "$K/mnt/us/revive/screens" "$K/mnt/us/usbnet/bin" "$K/mnt/us/usbnet/etc" "$K/mnt/us/usbnet/run"
