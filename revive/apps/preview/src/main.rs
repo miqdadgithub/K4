@@ -2,12 +2,14 @@
 //! Usage: revive-preview [--language it] [--font "Geist Pixel"] [--koreader <folder>] [--file <file.md>] [--sheet <n>] --screen <topbar|tabbar|today|today-empty|today-arabic|today-book|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-language|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|blueprint|blueprint-night|blueprint-contents|blueprint-menu|blueprint-home|blueprint-covers|sleep|sleep-text|boot|shutdown> --out <file.png>
 use ink_ui::lang::turned;
 use ink_ui::{Family, Language, TextStyle, Weight, draw_tab_bar, Keyboard, KEYBOARD_H, draw_header, ListRow, ListView, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
-use k4_platform::{DeviceStatus, System, WifiState};
+use k4_platform::{DeviceStatus, Rect, System, WifiState};
 use k4_platform::Key;
 use revive_cal::{Date, Event, Freq, Rule, Task, Time};
 use revive_core::weather::{Day, Weather};
 use revive_core::{AppManifest, Gesture, LocalTime, Paths, Placement, Settings};
 use revive_home::agenda::{Agenda, SharedAgenda};
+use revive_home::blueprint::sheet::{Look, NIGHT};
+use revive_home::blueprint::{draw_block, draw_frame};
 use revive_home::shell::Shell;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -27,6 +29,53 @@ static FILE: OnceLock<(Option<PathBuf>, usize)> = OnceLock::new();
 fn chosen() -> Settings {
     let (language, font, _) = LOOK.get().cloned().unwrap_or_default();
     Settings { language, font, ..Settings::default() }
+}
+
+/// `installer/splash.png`: the Kindle 4 as a blueprint, 1 : 2.5. The strip at y 660–704 stays
+/// empty, the Kindle's display driver draws its progress bar there (x 88–512, on black).
+fn draw_boot(c: &mut Canvas, f: &Fonts) {
+    let look = Look { paper: 0, ..NIGHT };
+    let (ink, soft) = (look.ink, look.soft);
+    draw_frame(c, f, &look, DARKNESS);
+    let style = |weight, size, grey| TextStyle { weight, size, grey };
+    let text = |c: &mut Canvas, s: &TextStyle, middle: i32, y: i32, t: &str| f.draw(c, s, middle - f.measure(s, t) / 2, y, t, DARKNESS);
+    let (body, screen) = (Rect { x: 150, y: 104, w: 300, h: 436 }, Rect { x: 180, y: 136, w: 240, h: 320 });
+    c.rounded_rect(body, 22, Some(look.paper), Some((3, ink)));
+    c.rounded_rect(screen, 3, Some(look.paper), Some((2, ink)));
+    text(c, &style(Weight::Bold, 64.0, ink), 300, 300, "Revive");
+    c.hline(250, 326, 100, 2, soft);
+    // Page buttons, then Back, keyboard, the five-way pad, Menu and Home.
+    for x in [body.x - 6, body.x + body.w - 1] {
+        for (y, h) in [(200, 76), (284, 40)] {
+            c.rounded_rect(Rect { x, y, w: 7, h }, 2, Some(look.paper), Some((2, ink)));
+        }
+    }
+    for x in [184, 232, 340, 388] {
+        c.rounded_rect(Rect { x, y: 490, w: 28, h: 14 }, 5, None, Some((2, ink)));
+    }
+    c.rounded_rect(Rect { x: 280, y: 477, w: 40, h: 40 }, 8, None, Some((2, ink)));
+    c.rounded_rect(Rect { x: 291, y: 488, w: 18, h: 18 }, 3, None, Some((2, ink)));
+    // Its size in millimetres.
+    let small = style(Weight::Regular, 16.0, ink);
+    c.hline(body.x, 76, body.w, 1, soft);
+    c.fill_rect(Rect { x: 104, y: body.y, w: 1, h: body.h }, soft);
+    for (x, y) in [(body.x, 76), (body.x + body.w - 1, 76)] {
+        c.fill_rect(Rect { x, y: y - 8, w: 1, h: 24 }, soft);
+        c.fill_rect(Rect { x: x - 1, y: y - 3, w: 3, h: 7 }, ink);
+    }
+    for (x, y) in [(104, body.y), (104, body.y + body.h - 1)] {
+        c.hline(x - 8, y, 42, 1, soft);
+        c.fill_rect(Rect { x: x - 3, y: y - 1, w: 7, h: 3 }, ink);
+    }
+    c.fill_rect(Rect { x: 278, y: 66, w: 44, h: 20 }, look.paper);
+    text(c, &small, 300, 82, "114");
+    c.fill_rect(Rect { x: 86, y: 310, w: 36, h: 24 }, look.paper);
+    text(c, &small, 104, 328, "166");
+    // The one thing to know while it starts.
+    c.fill_rect(Rect { x: 198, y: 504, w: 1, h: 80 }, soft);
+    c.hline(198, 584, 16, 1, soft);
+    f.draw(c, &small, 222, 590, "Hold Back for Amazon\u{2019}s screen", DARKNESS);
+    draw_block(c, f, &look, vec![(150, "PROJECT", "Revive".into()), (0, "DRAWING", "Starting…".into()), (110, "SCALE", "1 : 2.5".into())], DARKNESS);
 }
 
 /// `n` times Down, then `keys`.
@@ -609,13 +658,7 @@ fn render(screen: &str) -> Result<Canvas, String> {
         "sleep" => revive_home::sleep::draw_sleep_screen(&mut c, &f, Some(&sample_wallpaper()), &SLEEP_NOW, true, 89, NEXT, DARKNESS),
         "sleep-text" => revive_home::sleep::draw_sleep_screen(&mut c, &f, None, &SLEEP_NOW, true, 89, NEXT, DARKNESS),
         // The picture at a restart and while the Kindle starts: installer/splash.png.
-        "boot" => {
-            let (title, line) = (TextStyle { weight: Weight::Bold, size: 84.0, grey: 0 }, TextStyle { weight: Weight::Regular, size: 24.0, grey: 0 });
-            let middle = |w: i32| (SCREEN_W - w) / 2;
-            f.draw(&mut c, &title, middle(f.measure(&title, "Revive")), 380, "Revive", 10);
-            c.hline(middle(120), 420, 120, 2, 0);
-            f.draw(&mut c, &line, middle(f.measure(&line, "Starting…")), 466, "Starting…", 10);
-        }
+        "boot" => draw_boot(&mut c, &f),
         "shutdown" => revive_home::sleep::draw_shutdown_screen(&mut c, &f, DARKNESS),
         other => {
             return Err(format!(

@@ -344,7 +344,7 @@ impl Blueprint {
         let mirrored = std::mem::replace(&mut c.mirrored, false);
         let look = if self.settings.blueprint_night { NIGHT } else { PAPER };
         draw_frame(c, f, &look, dark);
-        self.draw_block(c, f, &look, dark);
+        draw_block(c, f, &look, self.block(), dark);
         let chosen = self.boxes().get(self.cursor).map(|b| b.1);
         let mut y = TEXT.y;
         for i in self.sheets.lines_of(self.sheet) {
@@ -380,33 +380,38 @@ impl Blueprint {
         }
     }
 
-    /// The title block at the bottom, as on a technical drawing.
-    fn draw_block(&self, c: &mut Canvas, f: &Fonts, look: &Look, dark: u8) {
-        let top = INNER.y + INNER.h - BLOCK_H;
+    /// What the title block says: width, label, text. The width 0 is what the others leave.
+    fn block(&self) -> Vec<(i32, &'static str, String)> {
         let (sheet, of) = self.sheet();
-        let mut cells = vec![(150, "PROJECT", self.project.clone()), (0, "DRAWING", self.name.clone()), (92, "SHEET", format!("{sheet} / {of}"))];
+        let mut cells = vec![(150, tr("PROJECT"), self.project.clone()), (0, tr("DRAWING"), self.name.clone()), (92, tr("SHEET"), format!("{sheet} / {of}"))];
         if let (done, all @ 1..) = self.done() {
-            cells.insert(2, (92, "DONE", format!("{done} / {all}")));
+            cells.insert(2, (92, tr("DONE"), format!("{done} / {all}")));
         }
-        cells[1].0 = INNER.w - cells.iter().map(|c| c.0).sum::<i32>();
-        c.fill_rect(Rect { x: INNER.x, y: top, w: INNER.w, h: BLOCK_H }, look.paper);
-        c.stroke_rect(Rect { x: INNER.x, y: top, w: INNER.w, h: BLOCK_H }, 2, look.ink);
-        let mut x = INNER.x;
-        for (w, label, text) in cells {
-            if x > INNER.x {
-                c.fill_rect(Rect { x, y: top, w: 1, h: BLOCK_H }, look.ink);
-            }
-            let small = TextStyle { weight: Weight::Regular, size: 11.0, grey: look.soft };
-            f.draw_fit(c, &small, x + 8, top + 15, w - 14, tr(label), dark);
-            let big = TextStyle { weight: Weight::Bold, size: 18.0, grey: look.ink };
-            f.draw_fit(c, &big, x + 8, top + 36, w - 14, &text, dark);
-            x += w;
+        cells
+    }
+}
+
+/// The title block at the bottom, as on a technical drawing.
+pub fn draw_block(c: &mut Canvas, f: &Fonts, look: &Look, mut cells: Vec<(i32, &str, String)>, dark: u8) {
+    let top = INNER.y + INNER.h - BLOCK_H;
+    cells[1].0 = INNER.w - cells.iter().map(|c| c.0).sum::<i32>();
+    c.fill_rect(Rect { x: INNER.x, y: top, w: INNER.w, h: BLOCK_H }, look.paper);
+    c.stroke_rect(Rect { x: INNER.x, y: top, w: INNER.w, h: BLOCK_H }, 2, look.ink);
+    let mut x = INNER.x;
+    for (w, label, text) in cells {
+        if x > INNER.x {
+            c.fill_rect(Rect { x, y: top, w: 1, h: BLOCK_H }, look.ink);
         }
+        let small = TextStyle { weight: Weight::Regular, size: 11.0, grey: look.soft };
+        f.draw_fit(c, &small, x + 8, top + 15, w - 14, label, dark);
+        let big = TextStyle { weight: Weight::Bold, size: 18.0, grey: look.ink };
+        f.draw_fit(c, &big, x + 8, top + 36, w - 14, &text, dark);
+        x += w;
     }
 }
 
 /// The empty sheet: grid, double frame, and zones 1–4 and A–F between its two lines.
-fn draw_frame(c: &mut Canvas, f: &Fonts, look: &Look, dark: u8) {
+pub fn draw_frame(c: &mut Canvas, f: &Fonts, look: &Look, dark: u8) {
     c.fill_rect(SCREEN, look.paper);
     for x in (INNER.x + GRID..INNER.x + INNER.w).step_by(GRID as usize) {
         c.fill_rect(Rect { x, w: 1, ..INNER }, look.grid);

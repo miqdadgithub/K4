@@ -47,7 +47,7 @@ check "switching on needs an installation" "[ $? = 1 ] && [ ! -e '$FLAG' ]"
 run install
 check "installs" "[ $? = 0 ] && [ -e '$FLAG' ] && grep -q 'Revive is installed' '$K/out'"
 check "start-up scripts run in the right places" \
-    "cmp -s '$K/etc/rc5.d/S94revive-boot' '$HERE/rootfs/etc/init.d/revive-boot' && cmp -s '$K/etc/rc5.d/S97revive-session' '$HERE/rootfs/etc/init.d/revive-session' && [ -x '$K/etc/init.d/revive-boot' ]"
+    "cmp -s '$K/etc/rc5.d/S01revive-boot' '$HERE/rootfs/etc/init.d/revive-boot' && cmp -s '$K/etc/rc5.d/S94revive-boot' '$HERE/rootfs/etc/init.d/revive-boot' && cmp -s '$K/etc/rc5.d/S97revive-session' '$HERE/rootfs/etc/init.d/revive-session' && [ -x '$K/etc/init.d/revive-boot' ]"
 check "the KOReader parts arrive" "[ -f '$K/mnt/us/revive/apps/koreader/app.toml' ] && [ -f '$K/mnt/us/koreader/plugins/kindlecompanion.koplugin/main.lua' ]"
 check "the system partition is read-only again" "[ \"\$(tail -1 '$K/mounts')\" = ro ]"
 check "sample blueprints arrive" "[ -f '$K/mnt/us/documents/Blueprints/Bird house.md' ]"
@@ -108,9 +108,27 @@ check "remote access goes off" "[ ! -e '$K/var/run/revive-ssh.pid' ] && [ \"\$(t
 sys stock
 check "Amazon's programs come back for Amazon's screen" "[ \"\$(tail -1 '$K/services')\" = 'browserd start' ]"
 
-printf '#!/bin/sh\nexit 1\n' > "$K/mnt/us/revive/bin/revive-session"; chmod +x "$K/mnt/us/revive/bin/revive-session"
-$SH "$K/etc/init.d/revive-boot" start
-check "a start with Amazon's screen gets Amazon's picture back" "[ \"\$(cat '$IMAGES/splash.png')\" = amazon ] && [ ! -e '$K/var/local/eink/images.amazon' ]"
+# The start itself. eips draws, mount hides it: both say what they did in one list.
+mkdir -p "$K/usr/sbin" "$K/tmp"
+printf '#!/bin/sh\nfor f; do :; done; echo "draws $(cat "$f")" >> "%s/drawn"\n' "$K" > "$K/usr/sbin/eips"
+printf '#!/bin/sh\necho hidden >> "%s/drawn"; echo "$3 $4 none rw 0 0" >> "%s/proc/mounts"\n' "$K" "$K" > "$K/tools/mount"
+printf '#!/bin/sh\necho visible >> "%s/drawn"; : > "%s/proc/mounts"\n' "$K" "$K" > "$K/tools/umount"
+chmod +x "$K/usr/sbin/eips" "$K/tools/mount" "$K/tools/umount"
+drawn() { [ "$(tr '\n' ' ' < "$K/drawn")" = "$1" ]; }
+program() { printf '#!/bin/sh\nexit %s\n' "$1" > "$K/mnt/us/revive/bin/revive-session"; chmod +x "$K/mnt/us/revive/bin/revive-session"; }
+: > "$K/drawn"; : > "$K/proc/mounts"; program 0
+$SH "$K/etc/rc5.d/S01revive-boot" start; $SH "$K/etc/rc5.d/S94revive-boot" start
+check "a start draws our picture, then nobody else draws" "drawn 'draws mine draws mine hidden ' && [ -e '$K/mnt/us/DONT_START_FRAMEWORK' ]"
+$SH "$K/etc/init.d/revive-boot" show-screen; $SH "$K/etc/init.d/revive-boot" show-screen
+check "until Revive runs" "drawn 'draws mine draws mine hidden visible '"
+
+: > "$K/drawn"; program 1
+$SH "$K/etc/rc5.d/S01revive-boot" start; $SH "$K/etc/rc5.d/S94revive-boot" start
+check "a start with Amazon's screen gets Amazon's picture back" "drawn 'draws mine draws amazon ' && [ \"\$(cat '$IMAGES/splash.png')\" = amazon ] && [ ! -e '$K/var/local/eink/images.amazon' ] && [ ! -e '$K/mnt/us/DONT_START_FRAMEWORK' ]"
+: > "$K/drawn"; rm "$FLAG"
+$SH "$K/etc/rc5.d/S01revive-boot" start; $SH "$K/etc/rc5.d/S94revive-boot" start
+check "switched off, the start is all Amazon's" "[ ! -s '$K/drawn' ]"
+touch "$FLAG"
 sys start off
 echo program > "$K/mnt/us/revive/bin/revive-session"
 

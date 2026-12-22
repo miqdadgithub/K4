@@ -191,15 +191,16 @@ update to install, another time zone), Revive starts `koreader.sh` as before.
 ## How a boot works
 
 Two small start-up scripts ([`rootfs/etc/init.d`](../rootfs/etc/init.d)) are
-added to the Kindle's root filesystem: `revive-boot` (slot `S94`, just before
-the Amazon UI starts) and `revive-session` (slot `S97`). They use the switch
+added to the Kindle's root filesystem: `revive-boot` (slot `S01` for the
+picture, and slot `S94`, just before the Amazon UI starts) and
+`revive-session` (slot `S97`). They use the switch
 the Kindle's own start-up already honours: if the file
 `/mnt/us/DONT_START_FRAMEWORK` exists, the Amazon UI is not started. No
 Amazon file is changed.
 
 ```mermaid
 flowchart TB
-    S94["S94 revive-boot<br/>runs revive-session --boot-check"] -->|"ENABLED exists<br/>and Back not held"| FLAG["create DONT_START_FRAMEWORK<br/>(Amazon UI is skipped)"]
+    S01["S01 revive-boot<br/>our picture on the screen"] --> S94["S94 revive-boot<br/>runs revive-session --boot-check"] -->|"ENABLED exists<br/>and Back not held"| FLAG["create DONT_START_FRAMEWORK<br/>(Amazon UI is skipped)"]
     S94 -->|"not enabled,<br/>or Back held"| STOCK["Amazon UI starts as usual"]
     FLAG --> S97["S97 revive-session<br/>starts the supervisor"]
     S97 --> SES["revive-session<br/>(supervisor)"]
@@ -255,13 +256,24 @@ driver or change the kernel.
 
 | What | Where | How it goes back |
 |---|---|---|
-| Two start-up scripts and their links | `/etc/init.d/revive-*`, `/etc/rc5.d/S9*revive-*` | KUAL → Revive → Remove |
+| Two start-up scripts and their links | `/etc/init.d/revive-*`, `/etc/rc5.d/S*revive-*` | KUAL → Revive → Remove |
 | Picture at a restart and while the Kindle starts | The link `/var/local/eink/images` points to a folder of ours. All pictures except `reboot.png` and `splash.png` in it are links to Amazon's | By itself at the first start without Revive |
+| Amazon's drawing command `eips` | For about 5 seconds of each start an empty program stands in front of it (a mount), otherwise Amazon's "not starting framework" covers our picture | By itself when Revive appears |
 | Amazon's web reader, browser, download and "phone home" programs | Stopped after each start, 26 MB of memory | By itself when the Amazon UI starts |
 | USB drive | Off while Revive runs | By itself when the Amazon UI starts |
 
 For a boot picture of your own, replace `revive/screens/splash.png` on the Kindle's
-drive (600 × 800, grey PNG). It shows from the second start on.
+drive (600 × 800, grey PNG). It shows from the second start on. Leave the strip between
+660 and 704 dots from the top empty and black: the Kindle's display driver draws its
+progress bar there.
+
+What the screen shows during a start, recorded on a Kindle 4:
+
+| Seconds after the kernel starts | On the screen |
+|---|---|
+| until 12 | Amazon's tree. The start program inside the kernel draws it, before any script runs |
+| 13 to 25 | [Our picture](../installer/splash.png), with the progress bar |
+| from 25 | Revive |
 
 ## Remote access
 
@@ -354,7 +366,7 @@ If `home` hangs, it ends itself after 90 seconds and starts again.
 | List of Wi-Fi networks | Works. Changing to another network with a new password was only tested on the computer |
 | A book KOReader cannot open | Works: back on the home screen with "Could not open this book" |
 | Hold Back at boot gives the Amazon UI | **Not tested on a device** |
-| Blueprints, languages, fonts | **Not tested on a device yet** (covered by tests on the computer) |
+| Blueprints, languages, fonts: speed and memory | Measured on a Kindle 4 (22 Dec 2026): a small blueprint opens in 0.03 to 0.07 s, 100 KB in 0.12 s, 1 MB in 0.9 s; a page turn takes 0.01 to 0.05 s. The first screen takes 0.05 s, in Japanese 0.1 s, in Chinese 0.16 s |
 | The KUAL menu entries, calendar files, time zones | **Not tested on a device yet** (covered by tests on the computer) |
 
 ## Known issues
@@ -416,7 +428,7 @@ Font: **Noto Sans Bold 2.003** (SIL OFL 1.1), embedded in `home`.
 ```mermaid
 flowchart TB
     subgraph boot["Boot"]
-        INIT["/etc/init.d/revive-boot (rc5 S94)"] --> BC["revive-session --boot-check"]
+        INIT["/etc/init.d/revive-boot (rc5 S01: picture, S94)"] --> BC["revive-session --boot-check"]
     end
     BC -- "disabled, or Back held" --> STOCK["Amazon UI:<br/>rm /mnt/us/DONT_START_FRAMEWORK<br/>framework starts normally"]
     BC -- "ENABLED and Back not held" --> FLAG["touch /mnt/us/DONT_START_FRAMEWORK<br/>(S95 framework skips the Amazon UI)"]
@@ -501,6 +513,7 @@ Two scripts, recovered from the device into [`rootfs/etc/init.d/`](../rootfs/etc
 
 | Script | rc5 slot | Job |
 |--------|----------|-----|
+| `revive-boot` | `S01` | Draw our start picture |
 | `revive-boot` | `S94`, just before `S95framework` | Decide Revive or Amazon for this boot through the `DONT_START_FRAMEWORK` flag |
 | `revive-session` | `S97`, after `S96boot_finished` | `start`: launch the supervisor if the flag exists. `stop`: kill it and its children, and restore e-ink defaults (`override_upd_mode=0`, `skip_buffers_equal=1`) |
 

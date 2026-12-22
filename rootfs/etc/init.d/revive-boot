@@ -1,11 +1,17 @@
 #!/bin/sh
-# Revive boot decision — rc5.d S94, runs before S95framework.
-# Revive this boot (ENABLED and Back not held) → create DONT_START_FRAMEWORK; otherwise remove
-# it and give Amazon's start-up its own picture back (system.sh had changed the link).
+# Revive's part in the Kindle's start, two times in rc5.d:
+#   S01revive-boot  our picture on the screen
+#   S94revive-boot  just before S95framework, Revive or Amazon: Revive this boot (ENABLED and
+#                   Back not held) → create DONT_START_FRAMEWORK, and nobody but Revive draws
+#                   any more; otherwise remove it and give Amazon's start-up its own picture
+#                   back (system.sh had changed the link)
 ROOT="${REVIVE_ROOT:-}"
 US=$ROOT/mnt/us
 BIN=$US/revive/bin/revive-session
+FLAG=$ROOT/var/local/revive/ENABLED
 PICTURES=$ROOT/var/local/eink/images
+EIPS=$ROOT/usr/sbin/eips
+NOTHING=$ROOT/tmp/revive-nothing
 
 amazon_picture() {
     [ -L "$PICTURES.amazon" ] || return
@@ -14,16 +20,40 @@ amazon_picture() {
     fi
 }
 
-case "$1" in
-    start)
+draw() { "$EIPS" "$@" -g "$PICTURES/splash.png" > /dev/null 2>&1; }
+
+# S95framework draws a logo and "not starting framework" with eips. An empty program stands in
+# front of it for these seconds; the file itself is not touched, and a restart always brings
+# it back.
+hide_screen() {
+    printf '#!/bin/sh\n' > "$NOTHING" && chmod 755 "$NOTHING" && mount -o bind "$NOTHING" "$EIPS"
+}
+show_screen() {
+    if grep -q " $EIPS " "$ROOT/proc/mounts"; then umount "$EIPS"; fi
+}
+
+case "${0##*/} $1" in
+    "S01revive-boot start")
+        # Not in the background: the next script moves the progress bar, and the display driver
+        # then puts back what was there before a picture that is still being drawn.
+        if [ -e "$FLAG" ] && [ -x "$BIN" ] && [ -e "$PICTURES/.revive" ]; then draw -f; fi
+        ;;
+    *" start")
         if [ -x "$BIN" ] && "$BIN" --boot-check; then
             touch "$US/DONT_START_FRAMEWORK"
+            # Once more, without a flash: USBNetwork has written over it.
+            if [ -e "$PICTURES/.revive" ]; then draw; fi
+            hide_screen
         else
             rm -f "$US/DONT_START_FRAMEWORK"
             amazon_picture
+            if [ -e "$FLAG" ]; then draw -f; fi
         fi
         ;;
-    amazon-picture)
+    *" show-screen")
+        show_screen
+        ;;
+    *" amazon-picture")
         amazon_picture
         ;;
 esac

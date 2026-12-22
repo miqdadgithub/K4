@@ -63,31 +63,32 @@ the root filesystem:
 | `/mnt/us/revive/` | Revive programs (`bin/`), logs, `TZ`, calendar and task files (`data/`) |
 | `/var/local/revive/` (rootfs) | Revive `settings.toml`, enable flag |
 | `/etc/init.d/usbnet`, `usbnet-preinit` (rootfs) | USBNetwork boot scripts (rc5 `S62`, `S82`) |
-| `/etc/init.d/revive-boot`, `revive-session` (rootfs) | Revive boot hook (rc5 `S94`, `S97`), source in [`rootfs/etc/init.d`](../rootfs/etc/init.d) |
+| `/etc/init.d/revive-boot`, `revive-session` (rootfs) | Revive boot hook (rc5 `S01`, `S94`, `S97`), source in [`rootfs/etc/init.d`](../rootfs/etc/init.d) |
 
 ## Boot sequence
 
 Runlevel 5 order (`/etc/rc5.d`), with the additions from USBNetwork and Revive in **bold**:
 
-S30network → S60dbus → **S62usbnet-preinit** → S66powerd → S70wifid → S80volumd → S81usbnetd → **S82usbnet** → S90lipc-daemon → **S94revive-boot** → S95framework → S96boot_finished → **S97revive-session** → S98governor
+**S01revive-boot** → S30network → S60dbus → **S62usbnet-preinit** → S66powerd → S70wifid → S80volumd → S81usbnetd → **S82usbnet** → S90lipc-daemon → **S94revive-boot** → S95framework → S96boot_finished → **S97revive-session** → S98governor
 
 ```mermaid
 sequenceDiagram
     participant I as init (rc5)
     participant U as S82 usbnet
-    participant RB as S94 revive-boot
+    participant RB as S01 and S94 revive-boot
     participant F as S95 framework
     participant RS as S97 revive-session
+    I->>RB: draw our picture
     I->>U: /mnt/us/usbnet/auto exists → USBNet mode + SSH
     I->>RB: revive-session --boot-check
     alt Revive enabled and Back not held
-        RB->>RB: touch /mnt/us/DONT_START_FRAMEWORK
+        RB->>RB: touch /mnt/us/DONT_START_FRAMEWORK, hide eips until S97
     else otherwise
         RB->>RB: rm /mnt/us/DONT_START_FRAMEWORK
     end
     I->>F: framework start
     alt DONT_START_FRAMEWORK exists
-        F-->>F: skip Amazon UI (draws "not starting framework" screen)
+        F-->>F: skip Amazon UI (its "not starting framework" screen stays hidden)
         I->>RS: start revive-session → runs "home"
     else
         F->>F: start Amazon Java UI (cvm)

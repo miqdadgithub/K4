@@ -27,6 +27,7 @@ fixes from the review that followed it.
 | E-ink | Greyscale updates without flashing (mode 2), clearing refresh at start, after KOReader and every 8th update (mode 3). Dark text without flashing verified on a Kindle 4 ([details](revive.md#e-ink-notes-update-modes)) |
 | Tests on the computer | All crates, including the supervisor and the calendar code |
 | Installing over SSH, own picture at a restart, Remote access, stopping Amazon's background programs, restart after a hang | Verified on a Kindle 4 ([what Revive changes](revive.md#what-revive-changes-on-the-kindle)) |
+| Blueprints, languages and fonts: speed and memory; our picture during the start | Measured on a Kindle 4 ([numbers](revive.md)) |
 | Kindle Companion (KOReader plugin) | Works ([doc](kindle-companion.md)) |
 | SSH over Wi-Fi (USBNetwork) | Recommended way to install and develop ([doc](connecting.md)) |
 
@@ -38,7 +39,6 @@ fixes from the review that followed it.
 | Long sleep | Sleeping for hours and the battery use while asleep are not measured |
 | Installer from the KUAL menu | The same script works over SSH on a Kindle 4; the menu itself is only tested on the computer. Reports are very welcome |
 | Changing to a new Wi-Fi network | The list and reconnecting work on a Kindle 4; typing a new password was only tested on the computer |
-| Blueprints, languages and fonts | Speed and memory on the Kindle are not measured yet |
 | Arabic, calendars from other programs, time zones | Tests and drawn screens on the computer |
 | USB drive after returning to the Amazon UI | Revive switches the USB drive off while it runs and on again when it hands over. The switch was tested, the full return was not |
 | Hold Back at boot | Should give the Amazon UI for that boot. Logic covered by tests only |

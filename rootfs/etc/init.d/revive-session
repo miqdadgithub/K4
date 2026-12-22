@@ -14,6 +14,7 @@ children_of() {
 
 case "$1" in
     start)
+        /etc/init.d/revive-boot show-screen
         if [ -f "$US/DONT_START_FRAMEWORK" ] && [ -x "$BIN" ]; then
             ( "$BIN" >/dev/null 2>&1 & )
         fi

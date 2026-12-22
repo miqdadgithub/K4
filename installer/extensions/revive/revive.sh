@@ -74,7 +74,9 @@ case "$1" in
         root_rw
         put "$FROM/revive-boot" "$ETC/init.d/revive-boot"
         put "$FROM/revive-session" "$ETC/init.d/revive-session"
-        ln -sf ../init.d/revive-boot "$ETC/rc5.d/S94revive-boot" || fail "cannot link revive-boot"
+        for n in S01 S94; do
+            ln -sf ../init.d/revive-boot "$ETC/rc5.d/${n}revive-boot" || fail "cannot link revive-boot"
+        done
         ln -sf ../init.d/revive-session "$ETC/rc5.d/S97revive-session" || fail "cannot link revive-session"
         mkdir -p "$REVIVE/apps/koreader" && cp "$FROM/app.toml" "$REVIVE/apps/koreader/app.toml"
         if [ -d "$US/koreader/plugins" ]; then
@@ -101,7 +103,7 @@ case "$1" in
     remove)
         switch_off
         root_rw
-        rm -f "$ETC/rc5.d/S94revive-boot" "$ETC/rc5.d/S97revive-session" "$ETC/init.d/revive-boot" "$ETC/init.d/revive-session"
+        rm -f "$ETC/rc5.d/S01revive-boot" "$ETC/rc5.d/S94revive-boot" "$ETC/rc5.d/S97revive-session" "$ETC/init.d/revive-boot" "$ETC/init.d/revive-session"
         rm -rf "$US/koreader/plugins/kindlecompanion.koplugin"
         say "Revive is removed. Restart the Kindle."
         say "Your calendar and tasks stay in the folder revive."

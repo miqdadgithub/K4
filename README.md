@@ -92,7 +92,8 @@ screens in the title picture is a drawing.
   [corrections are welcome](CONTRIBUTING.md#correct-or-add-a-language).
 - Four fonts: Noto Sans, Noto Serif, and the pixel fonts Geist Pixel and
   Departure Mono.
-- Its own picture at a restart and while the Kindle starts, instead of Amazon's.
+- Its own picture at a restart and while Revive starts. Amazon's tree still shows for the
+  first seconds, because the kernel draws it.
 - Sleeps with the power switch and wakes where you left off.
 - Starts about 24 seconds after the system does, with the
   [faster-restart setting](docs/revive.md#build-and-install-from-source).
