@@ -503,7 +503,7 @@ fn render(screen: &str) -> Result<Canvas, String> {
         // The Tasks tab with sample tasks, the cursor on the second row.
         "tasks" => return tasks_shell(f, &[Key::Down]),
         // Editing "Buy milk" (due tomorrow) with the keyboard open on its title.
-        "task-edit" => return tasks_shell(f, &[Key::Down, Key::Down, Key::Right, Key::Select]),
+        "task-edit" => return tasks_shell(f, &[Key::Down, Key::Down, Key::Menu, Key::Select, Key::Select]),
         // December 2026 with sample events and a task; Mon 14 Dec selected in the grid.
         "calendar" => return calendar_shell(f, &[]),
         // Editing "Gym" (weekly, Mon + Wed) from Mon 14 Dec, the cursor on the On row.

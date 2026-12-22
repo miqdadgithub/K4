@@ -13,8 +13,8 @@ supported by Amazon. Kindle is a trademark of Amazon.com, Inc. Revive does not
 include or modify any Amazon software; it runs alongside the original system
 and you can always return to it. Use at your own risk.
 
-Revive needs a Kindle 4 that is already jailbroken, with KUAL, MRInstaller
-and USBNetwork installed. This project does not describe or host a jailbreak;
+Revive needs a Kindle 4 that is already jailbroken, with KUAL and MRInstaller
+installed. USBNetwork is only needed for remote access. This project does not describe or host a jailbreak;
 see the [MobileRead forums](https://www.mobileread.com/forums/) for that.
 
 ## What it does
@@ -24,32 +24,39 @@ see the [MobileRead forums](https://www.mobileread.com/forums/) for that.
 - **Home**: a top bar with `REVIVE`, the weather, the clock, Wi-Fi and battery; a
   big clock, the date, a greeting with your name and the forecast; the book you
   are reading; and a **TODAY card** with today's events and the tasks that are
-  due or overdue. You can tick a task off right on the card.
+  due or overdue. You can tick a task off right on the card. Past events turn grey,
+  and below them is the next one on another day.
 - **Books**: `Recent`, your folders and your books, as a list or as covers, with
   the reading progress. Menu switches the view and the order. A book opens in
   KOReader; when you close it you are back at the same place.
 - **Calendar**: a month grid (days with something planned have a dot) and the
   agenda of the chosen day. Press Menu for a new event.
 - **Tasks**: open tasks first (overdue ones marked), done tasks below. Select
-  ticks a task, Right edits it, Menu adds a new one.
+  ticks a task; Menu edits, deletes or adds one.
 - **Event and task editor**: title, date, time, length, repeat, end; each
   value is changed with Left and Right, text with the on-screen keyboard.
 - **Repeating events**: daily, weekly on chosen days, monthly or yearly, with
   an optional end date. Changing or deleting a single day of a series
   ("this event only") is supported.
 - **On-screen keyboard**: letters, digits and punctuation, Shift and `?123`,
-  driven with the 5-way pad.
-- **Settings**: name, location, temperature unit, Wi-Fi, clock, text darkness,
-  how often the screen is fully refreshed, other apps, restart and turn off.
-  Under *Advanced*, hold Select to go back to the Amazon UI.
+  driven with the 5-way pad. The page buttons type a space and delete, Menu is
+  Done.
+- **Settings**: name, location, temperature unit, Wi-Fi, clock, time zone, text
+  darkness, how often the screen is fully refreshed, other apps, restart and turn off.
+  Under *Advanced*: back to the Amazon UI (hold Select) and
+  [Remote access](#remote-access).
 - **Weather** data by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0). The town is guessed from the internet connection
   (ip-api.com) or typed in Settings.
 - **Sleep**: the power switch shows a wallpaper from `/mnt/us/revive/wallpapers`,
-  a different one each day. If you turn Wi-Fi off in Settings, it stays off after
+  a different one each day, and the next event. If you turn Wi-Fi off in Settings, it stays off after
   waking.
 - **Keys** act when they are pressed; Up, Down and the page buttons repeat while
   held. Select waits for its release, because it also has a long press.
-- **Time zone** is read from `/mnt/us/revive/TZ`.
+- **Time zone**: chosen in Settings from 154 cities. The first weather place sets it,
+  and KOReader's clock follows it. Without a choice, `/mnt/us/revive/TZ` counts.
+- **Buttons** mean the same everywhere: Select opens or ticks, Menu shows what can be
+  done here, the page buttons go one page or month further, Back goes one step up.
+  Black marks where the cursor is.
 
 | Covers | Calendar | Editing an event | Keyboard |
 |---|---|---|---|
@@ -67,6 +74,7 @@ user drive:
 |---|---|
 | `/mnt/us/revive/data/calendar.ics` | Events (`VEVENT`) |
 | `/mnt/us/revive/data/tasks.ics` | Tasks (`VTODO`) |
+| `/mnt/us/revive/data/calendars/*.ics` | Calendars from other programs. Revive only reads them |
 
 To bring in or back up your data, copy these files over SSH, or connect the
 Kindle as a USB drive while the Amazon UI is running (they appear as
@@ -79,6 +87,11 @@ Kindle as a USB drive while the Amazon UI is running (they appear as
 - If a file changed on disk since Revive read it (for example, you copied a
   new one over SSH), Revive reloads it before saving, so your copy is not
   overwritten.
+
+**Calendars from Google, Apple or Outlook:** export the calendar as an `.ics` file and
+put it in `calendars`. Its events appear on Home, in the Calendar and on the sleep
+screen within a minute, moved to your time zone. They cannot be changed on the
+Kindle. To update them, copy a newer file over the old one.
 
 ## How it is built
 
@@ -106,6 +119,9 @@ It is built as static ARM programs (`armv7-unknown-linux-musleabihf`), so
 nothing needs to be installed on the Kindle besides the programs and the two
 start-up scripts.
 
+On the Kindle, `installer/system.sh` (as `revive/bin/system.sh`) switches the parts of
+the Kindle's own system: the boot picture, SSH and Amazon's background programs.
+
 ## How a boot works
 
 Two small start-up scripts ([`rootfs/etc/init.d`](../rootfs/etc/init.d)) are
@@ -131,7 +147,8 @@ flowchart TB
 The supervisor (`revive-session`) does four jobs: the boot check, starting and
 restarting `home`, handling hand-offs (`home` asks for KOReader or for the
 Amazon UI by writing `/tmp/revive/next.json`), and falling back to the Amazon
-UI if `home` keeps crashing. It writes its log to
+UI if `home` keeps crashing. A `home` that hangs for 90 seconds is ended by a
+timer of its own and counts as a crash. It writes its log to
 `/mnt/us/revive/logs/session.log`.
 
 ## E-ink notes: update modes
@@ -168,36 +185,49 @@ What Revive does:
 This is documentation of the driver's behaviour only; Revive does not ship a
 driver or change the kernel.
 
-## Build, install, enable, disable
+## What Revive changes on the Kindle
 
-You need Rust with the `armv7-unknown-linux-musleabihf` target and SSH access
-to the Kindle ([connecting.md](connecting.md)). The scripts are in
-[`tools/`](../tools); the Kindle's IP address is the first argument.
+| What | Where | How it goes back |
+|---|---|---|
+| Two start-up scripts and their links | `/etc/init.d/revive-*`, `/etc/rc5.d/S9*revive-*` | KUAL → Revive → Remove |
+| Picture while the Kindle starts | The link `/var/local/eink/images` points to a folder of ours. All pictures except `splash.png` in it are links to Amazon's | By itself at the first start without Revive |
+| Amazon's web reader, browser, download and "phone home" programs | Stopped after each start, 26 MB of memory | By itself when the Amazon UI starts |
+| USB drive | Off while Revive runs | By itself when the Amazon UI starts |
+
+For a boot picture of your own, replace `revive/screens/splash.png` on the Kindle's
+drive (600 × 800, grey PNG). It shows from the second start on.
+
+## Remote access
+
+SSH lets a computer on the same Wi-Fi control the Kindle. In **Settings → Advanced →
+Remote access** it is off by default. When Revive starts with it off, it also ends the
+SSH that USBNetwork may have started and closes the firewall for it.
+
+Switched on, it takes only a key, never a password. It needs the USBNetwork add-on for
+the SSH program itself, and your public key in `usbnet/etc/authorized_keys`
+([connecting.md](connecting.md)). The Kindle makes its own identity key the first time, so
+your computer asks once whether to trust it.
+
+## Build and install from source
+
+You need Rust with the `armv7-unknown-linux-musleabihf` target.
 
 ```
-tools/deploy.sh <ip>            # build and copy home + revive-session to /mnt/us/revive/bin
+tools/package.sh                # build revive-k4.zip, the same as the download
+tools/deploy.sh <ip>            # build, copy over Wi-Fi and run the installer (needs Remote access)
 tools/deploy.sh <ip> --bin home # copy one program only
-tools/enable-revive.sh <ip>     # create the ENABLED flag, install the KOReader app entry
-tools/disable-revive.sh <ip>    # next boot uses the Amazon UI again
 ```
 
-The two start-up scripts must be copied once to `/etc/init.d/` on the
-Kindle, with the links `/etc/rc5.d/S94revive-boot` and
-`/etc/rc5.d/S97revive-session` (the root filesystem is read-only; remount it
-read-write with `mntroot rw`, then back with `mntroot ro`).
-`enable-revive.sh` checks that they are present before it switches Revive on.
-A one-step MRInstaller package that does all of this is planned.
-
-`enable-revive.sh` and `disable-revive.sh` accept only the IP and an optional
-`--dry-run`; anything else is a usage error.
+`deploy.sh` uses the key `~/.ssh/kindle_k4_ed25519`. The installer on the Kindle can also
+be called over SSH: `sh /mnt/us/extensions/revive/revive.sh install`, `on`, `off` or
+`remove`. It writes to `revive/logs/install.log`.
 
 To restart the Kindle from SSH, use `shutdown -r now`. On this firmware
 `/sbin/reboot` does nothing.
 
-To restart about 20 seconds faster, set `K3_WIFI_SSHD_ONLY="true"` in
-`/mnt/us/usbnet/etc/config` (with `K3_WIFI="true"`, once SSH over Wi-Fi works).
+To restart about 20 seconds faster with USBNetwork installed, set
+`K3_WIFI_SSHD_ONLY="true"` in `/mnt/us/usbnet/etc/config` (with `K3_WIFI="true"`).
 Otherwise USBNetwork waits at every start for a USB network that is not there.
-SSH then works over Wi-Fi only.
 
 While Revive runs, the cable only charges the Kindle (and carries USBNetwork, if
 you use it). `revive-session` turns the USB drive off (`useUsbForNetwork` 1 in
@@ -206,7 +236,10 @@ as long as a computer holds the drive, the power daemon ignores the power button
 and the Kindle never sleeps. The drive is back when the Amazon UI starts.
 
 Tests run on the computer with `cargo test` in `revive/`, and
-`luajit koreader/tests/kindlecompanion_test.lua` for the KOReader plugin. Screens can be
+`luajit koreader/tests/kindlecompanion_test.lua` for the KOReader plugin and
+`sh tools/tests/installer_test.sh` for the installer, on a pretend Kindle. GitHub runs all
+three for every change. A tag such as `v0.4.0` builds the download and makes a release.
+Screens can be
 drawn to PNG with the preview tool, for example
 `cargo run -p revive-preview -- --screen calendar`.
 
@@ -223,8 +256,8 @@ There are four ways back to the Amazon UI:
 
 1. **Settings → Advanced.** Hold Select on *Start the Amazon interface* (until the
    next restart) or on *Disable Revive* (for good).
-2. **`tools/disable-revive.sh <ip>`** over SSH. Turns Revive off for good
-   (until you enable it again).
+2. **KUAL → Revive → Switch off** or **Remove**, once the Amazon UI is there. Over SSH:
+   `sh /mnt/us/extensions/revive/revive.sh off`.
 3. **Automatic:** if `home` crashes three times within two minutes, the
    supervisor starts the Amazon UI by itself.
 4. **Hold Back while the Kindle starts.** That boot uses the Amazon UI.
@@ -232,15 +265,13 @@ There are four ways back to the Amazon UI:
    tests on the computer. If you rely on it, hold Back from power-on until the
    Amazon UI appears.
 
-There is no watchdog for a program that hangs without crashing; in that case
-restart the Kindle (hold the power switch) while holding Back, or run
-`tools/disable-revive.sh` once SSH is reachable.
+If `home` hangs, it ends itself after 90 seconds and starts again.
 
 ## What has been tested
 
 | Check | Result |
 |-------|--------|
-| Unit and integration tests on the computer (all crates, supervisor included) | Pass |
+| Unit and integration tests on the computer (all crates, supervisor and installer included) | Pass |
 | Today page, fonts, time zone, battery and Wi-Fi on the Kindle | Works |
 | Keys and tab switching on the Kindle | Works |
 | Boot straight into Revive after a restart | Works |
@@ -253,13 +284,14 @@ restart the Kindle (hold the power switch) while holding Back, or run
 | Dark greyscale text without flashing (mode 2) | Works |
 | Plan 2 on the Kindle: adding, editing and ticking events and tasks with the 5-way pad | **Not yet walked through on the device** (covered by tests on the computer) |
 | Hold Back at boot gives the Amazon UI | **Not tested on a device** |
+| Installer, boot picture, Remote access switch, stopping Amazon's programs, restart after a hang, Arabic, calendar files, time zones | **Not tested on a device yet** (covered by tests on the computer) |
 
 ## Known issues
 
 - If the TODAY card becomes empty at midnight while it has the focus, the
   next Down or Select press is ignored. Press it again.
-- Titles in Arabic and other scripts the font lacks are shown by their file name.
-- A `home` that hangs without crashing is not detected.
+- Titles in scripts the font lacks (Arabic and Latin are there) are shown by their file name.
+- The on-screen keyboard has no Arabic letters.
 
 ## History of the work
 
@@ -269,7 +301,8 @@ restart the Kindle (hold the power switch) while holding Back, or run
 | Plan 2: Calendar and Tasks | 13 Dec 2026 | `revive-cal` (dates, repeats, iCalendar, safe stores), keyboard, list and form widgets, Tasks, Calendar, TODAY card, e-ink mode fix |
 | Plan 3: settings, power, books | 22 Dec 2026 | Settings, weather, sleep and wake, Books with folders and covers, continue reading |
 | Review fixes | 22 Dec 2026 | Darker text in books, PDF covers, faster drawing and restart, keys that act when pressed and repeat, sleep with the USB cable connected |
-| Next | | Installer, own start-up picture, faster book opening, Wi-Fi network list |
+| Second review round | 22 Dec 2026 | Installer, boot picture, Remote access, one button rule, Arabic, calendar files, time zones, restart after a hang |
+| Next | | [Roadmap](roadmap.md) |
 
 The design and the detailed plans are in [`superpowers/`](superpowers/).
 

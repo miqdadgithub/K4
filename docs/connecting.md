@@ -62,6 +62,10 @@ switches the computer to RNDIS (it needs sudo).
 
 This is the easiest way to work with the Kindle during development.
 
+**With Revive installed** you need only step 2 (your key) and **Settings → Advanced →
+Remote access → On**, then step 4. Revive's switch takes keys only
+([details](revive.md#remote-access)). The other steps are for a Kindle without Revive.
+
 1. **Enable Wi-Fi SSH.** The KUAL menu item *Allow SSH over WiFi* does not show
    up on the K4 (the menu's `-g` conditions fail on firmware 4), so set it in the
    config file instead, with the Kindle mounted as a drive:
@@ -100,7 +104,7 @@ Setting up SSH over Wi-Fi changes two files on the user drive, nothing else:
 | File | Change |
 |------|--------|
 | `/mnt/us/usbnet/etc/authorized_keys` | One line added: your public key |
-| `/mnt/us/usbnet/etc/config` | `K3_WIFI="false"` → `"true"` |
+| `/mnt/us/usbnet/etc/config` | `K3_WIFI="false"` → `"true"` (not needed with Revive's switch) |
 
 ## Known problem: USB cable networking
 

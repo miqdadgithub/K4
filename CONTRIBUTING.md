@@ -38,6 +38,14 @@ own small test, run from the top folder with `luajit`:
 luajit koreader/tests/kindlecompanion_test.lua
 ```
 
+The installer has a test that runs on a pretend Kindle:
+
+```bash
+sh tools/tests/installer_test.sh
+```
+
+Looking for something to do? The [roadmap](docs/roadmap.md) says what comes next.
+
 Then open a pull request. Say what changed and whether you tried it on a Kindle.
 "Not tried on a Kindle" is fine; we can test it. For something big, open an issue
 first, so nobody does work that cannot be used.
