@@ -1,18 +1,6 @@
 [
   {
     "category": "classic",
-    "name": "hokusai-great-wave.png",
-    "url": "https://raw.githubusercontent.com/mortenlein/kindle-special-offers-killer/main/examples/thewave.png",
-    "source": "https://github.com/mortenlein/kindle-special-offers-killer",
-    "credit": "Katsushika Hokusai, The Great Wave; public-domain underlying artwork. Creator-published Kindle image from mortenlein repository; no repository scripts used.",
-    "width": 600,
-    "height": 800,
-    "mode": "P",
-    "sha256": "b2deb9f6206664b3bd3b68cb392f24ffa27ee12098065522d968339adbe3c42d",
-    "bytes": 419329
-  },
-  {
-    "category": "classic",
     "name": "kira-bambooSketch.jpg",
     "url": "https://www.kiragrogg.com/interests/kindle/images/doodles/bambooSketch.jpg",
     "source": "https://www.kiragrogg.com/interests/kindle/",

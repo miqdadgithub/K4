@@ -40,8 +40,7 @@ flowchart TD
 
 ## Wallpapers
 
-The images are third-party art (Kira Grogg CC BY-NC-SA, Hokusai via mortenlein,
-Octocat, fan art from r/koreader and dmellok/eink-screens), so they are **not**
+The images are third-party art (Kira Grogg CC BY-NC-SA, Octocat, fan art from r/koreader and dmellok/eink-screens), so they are **not**
 stored in this repo. [`companion/art-manifest.json`](../companion/art-manifest.json)
 lists every image with its source URL, credit, size and SHA-256, so the
 collection can be downloaded again. Full credits are in

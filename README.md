@@ -14,6 +14,10 @@ Revive replaces the home screen of that Kindle with one made for reading and
 for planning your day. It is written from scratch in Rust, needs no account,
 and leaves Amazon's files as they are, so you can always go back.
 
+Revive was made with **[Claude](https://claude.com/claude-code)** and
+**[REA](https://github.com/morluto/rea)**. [How it was made](#how-it-was-made)
+says who did what.
+
 **Looking for people to help.** Revive runs on one Kindle 4 today, and it needs
 testers, an easy installer and more apps. See [Take part](#take-part).
 
@@ -65,7 +69,7 @@ screens in the title picture is a drawing.
 
 **Privacy**
 
-- No account and no tracking. Revive uses the internet only for the weather:
+- No account and no tracking. Revive itself uses the internet only for the weather:
   [Open-Meteo](https://open-meteo.com) for the forecast, and
   [ip-api.com](https://ip-api.com) to guess your town. Type your town in
   Settings and the second one is not used.
@@ -161,6 +165,14 @@ The home screen is one program of 1.7 MB with no other libraries to install.
 [docs/revive.md](docs/revive.md) explains the start-up, the e-ink modes and the
 code.
 
+## How it was made
+
+| Who | What |
+|---|---|
+| **The author** | Decides what Revive should do, chooses the design and tests it on a real Kindle 4 |
+| **[Claude](https://claude.com/claude-code)**, the AI assistant by Anthropic | Wrote the code, the tests, the documentation and the pictures, in Claude Code. Commits made with it name it as co-author |
+| **[REA](https://github.com/morluto/rea)** (Reverse Engineer Anything) with [Ghidra](https://ghidra-sre.org) | Read the two compiled programs of the first Revive after its source code was lost, so that the new version could keep their behaviour. [The steps](docs/reverse-engineering.md) |
+
 ## Questions
 
 **Do I lose my books?** No. Revive reads the same `documents` folder and does not
@@ -243,17 +255,29 @@ docs/                documentation and pictures
 share it, as long as you **keep the copyright line and the licence text**. That is
 how the credit stays with the work.
 
-Revive builds on the work of others:
+The licence covers the code, the documentation and the pictures in this
+repository. These parts belong to others and keep their own licences:
 
-- [KOReader](https://koreader.rocks), which opens the books and draws PDF covers.
+| Part | In this repository? | Licence |
+|---|---|---|
+| **Noto Sans** font, © The Noto Project Authors | Yes, a Latin subset | [SIL Open Font License 1.1](revive/crates/ink-ui/fonts/OFL.txt) |
+| Rust libraries, such as **fontdue**, which draws the letters | No, downloaded when you build. [Full list](revive/Cargo.lock) | MIT, Apache 2.0, Zlib and similar free licences |
+| **[KOReader](https://koreader.rocks)**, which opens the books and draws PDF covers | No, installed separately | AGPL 3.0 |
+| Weather data by **[Open-Meteo.com](https://open-meteo.com)** | No, fetched by the Kindle | [CC BY 4.0](https://open-meteo.com/en/licence); the free service is for non-commercial use |
+| Town lookup by **[ip-api.com](https://ip-api.com)** | No, fetched by the Kindle | The free service is for non-commercial use |
+| Wallpapers | No, only a [list with credits](companion/SOURCES-AND-CREDITS.txt) | Each artist's own |
+
+If you sell something based on Revive, you need your own plan with the two weather
+services.
+
+Thank you also to:
+
 - The [MobileRead](https://www.mobileread.com/forums/) community, among them
   NiLuJe and twobob, for KUAL, MRInstaller and USBNetwork.
-- The **Noto Sans** font, © The Noto Project Authors, SIL Open Font License 1.1
-  ([licence](revive/crates/ink-ui/fonts/OFL.txt)).
-- **fontdue**, the Rust library that draws the letters.
-- Wallpaper artists, listed in
-  [`companion/SOURCES-AND-CREDITS.txt`](companion/SOURCES-AND-CREDITS.txt).
+- [REA](https://github.com/morluto/rea) and Ghidra, which made it possible to
+  study the lost first version.
 
 Revive is an independent project. It is not affiliated with, endorsed by or
-supported by Amazon. Kindle is a trademark of Amazon.com, Inc. This repository
-contains no Amazon software.
+supported by Amazon, Anthropic or the makers of the tools above. Kindle is a
+trademark of Amazon.com, Inc. This repository contains no Amazon software,
+firmware, fonts or books.

@@ -313,7 +313,9 @@ impl App for TodayApp {
         // The weather has its own line, so it never cuts the name; none without data.
         if let Some(weather) = cx.weather {
             y += 26;
-            f.draw_fit(cx.canvas, &muted, x, y, w, &weather.line(cx.settings.temp_unit, now_unix()), dark);
+            // Open-Meteo's licence (CC BY 4.0) asks for its name next to the data.
+            let line = format!("{} · Open-Meteo.com", weather.line(cx.settings.temp_unit, now_unix()));
+            f.draw_fit(cx.canvas, &muted, x, y, w, &line, dark);
         }
 
         let head = TextStyle { weight: Weight::Bold, size: 18.0, grey: 0 };

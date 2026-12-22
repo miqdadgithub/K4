@@ -2,11 +2,6 @@ Kindle Companion — downloaded artwork sources
 Images are original downloaded files. They are fitted by KOReader at display time.
 Fan imagery retains the rights of its respective artists and rightsholders.
 
-hokusai-great-wave.png
-Katsushika Hokusai, The Great Wave; public-domain underlying artwork. Creator-published Kindle image from mortenlein repository; no repository scripts used.
-https://github.com/mortenlein/kindle-special-offers-killer
-SHA256: b2deb9f6206664b3bd3b68cb392f24ffa27ee12098065522d968339adbe3c42d
-
 kira-bambooSketch.jpg
 Kira Grogg, CC BY-NC-SA 3.0; original unmodified file.
 https://www.kiragrogg.com/interests/kindle/

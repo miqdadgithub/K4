@@ -42,7 +42,7 @@ see the [MobileRead forums](https://www.mobileread.com/forums/) for that.
 - **Settings**: name, location, temperature unit, Wi-Fi, clock, text darkness,
   how often the screen is fully refreshed, other apps, restart and turn off.
   Under *Advanced*, hold Select to go back to the Amazon UI.
-- **Weather** from Open-Meteo. The town is guessed from the internet connection
+- **Weather** data by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0). The town is guessed from the internet connection
   (ip-api.com) or typed in Settings.
 - **Sleep**: the power switch shows a wallpaper from `/mnt/us/revive/wallpapers`,
   a different one each day. If you turn Wi-Fi off in Settings, it stays off after
