@@ -390,7 +390,7 @@ and the Kindle never sleeps. The drive is back when the Amazon UI starts.
 Tests run on the computer with `cargo test` in `revive/`, and
 `luajit koreader/tests/kindlecompanion_test.lua` and `ready_test.lua` for the KOReader plugin and
 `sh tools/tests/installer_test.sh` for the installer, on a pretend Kindle. GitHub runs all
-three for every change. A tag such as `v0.5.0` builds the download and makes a release.
+three for every change. A tag such as `v0.6.0` builds the download and makes a release.
 Screens can be
 drawn to PNG with the preview tool, for example
 `cargo run -p revive-preview -- --screen calendar`.

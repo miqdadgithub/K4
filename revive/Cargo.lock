@@ -94,7 +94,7 @@ dependencies = [
 
 [[package]]
 name = "ink-ui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ab_glyph_rasterizer",
  "k4-platform",
@@ -116,7 +116,7 @@ checksum = "00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07"
 
 [[package]]
 name = "k4-platform"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "libc",
 ]
@@ -197,18 +197,18 @@ dependencies = [
 
 [[package]]
 name = "revive-cal"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "revive-chess"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "cozy-chess",
 ]
 
 [[package]]
 name = "revive-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ink-ui",
  "jpeg-decoder",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "revive-home"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ink-ui",
  "k4-platform",
@@ -238,7 +238,7 @@ dependencies = [
 
 [[package]]
 name = "revive-preview"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ink-ui",
  "k4-platform",
@@ -249,7 +249,7 @@ dependencies = [
 
 [[package]]
 name = "revive-session"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ink-ui",
  "k4-platform",
