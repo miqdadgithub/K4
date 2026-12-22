@@ -1,5 +1,5 @@
 //! Host-only tool: renders a screen to a PNG so layouts can be checked without a Kindle.
-//! Usage: revive-preview [--language it] [--font "Geist Pixel"] [--koreader <folder>] --screen <topbar|tabbar|today|today-empty|today-arabic|today-book|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-language|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|sleep|sleep-text|boot|shutdown> --out <file.png>
+//! Usage: revive-preview [--language it] [--font "Geist Pixel"] [--koreader <folder>] [--file <file.md>] [--sheet <n>] --screen <topbar|tabbar|today|today-empty|today-arabic|today-book|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-language|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|blueprint|blueprint-night|blueprint-contents|blueprint-menu|blueprint-home|blueprint-covers|sleep|sleep-text|boot|shutdown> --out <file.png>
 use ink_ui::lang::turned;
 use ink_ui::{Family, Language, TextStyle, Weight, draw_tab_bar, Keyboard, KEYBOARD_H, draw_header, ListRow, ListView, draw_top_bar, save_png, Canvas, Fonts, Icon, TabItem, TopBarModel, SCREEN_H, SCREEN_W};
 use k4_platform::{DeviceStatus, System, WifiState};
@@ -19,6 +19,9 @@ const DARKNESS: u8 = 9;
 
 /// `--language`, `--font` and `--koreader` (its folder, for Japanese and Chinese letters).
 static LOOK: OnceLock<(Language, Family, Option<PathBuf>)> = OnceLock::new();
+
+/// `--file` and `--sheet` for the blueprint screens.
+static FILE: OnceLock<(Option<PathBuf>, usize)> = OnceLock::new();
 
 /// The default settings in the language and font asked for.
 fn chosen() -> Settings {
@@ -233,6 +236,34 @@ fn sample_books(paths: &Paths) -> Result<(), String> {
         write(rel, "")?;
     }
     Ok(())
+}
+
+/// The sample blueprint, or `--file` at `--sheet`, opened from the covers of its folder; then `keys`.
+fn blueprint_shell(f: Fonts, night: bool, keys: &[Key]) -> Result<Canvas, String> {
+    let root = SampleRoot::new();
+    let paths = root.paths();
+    let folder = paths.documents_dir().join("Blueprints");
+    let sample = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../blueprints/Bird house.md");
+    let (file, sheet) = FILE.get().cloned().unwrap_or((None, 1));
+    let file = file.unwrap_or(sample.into());
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    // Its pictures too.
+    for e in std::fs::read_dir(file.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?.flatten() {
+        if e.path().is_file() && (e.path() == file || e.path().extension().is_some_and(|x| x != "md")) {
+            std::fs::copy(e.path(), folder.join(e.file_name())).map_err(|e| e.to_string())?;
+        }
+    }
+    let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
+    let settings = Settings { books_covers: true, blueprint_night: night, ..chosen() };
+    let mut shell = Shell::new(f, settings, &[koreader()], NOW, status, root.agenda(), &paths, System::unavailable());
+    shell.weather = Some(sample_weather());
+    let open = [Key::Right, Key::Down, Key::Select, Key::Select];
+    let turns = vec![Key::RightNext; sheet - 1];
+    for &k in open.iter().chain(&turns).chain(keys) {
+        shell.on_gesture(Gesture::Tap(turned(k)));
+        shell.render();
+    }
+    Ok(shell.canvas)
 }
 
 /// Puts the made-up covers in the cache.
@@ -561,6 +592,12 @@ fn render(screen: &str) -> Result<Canvas, String> {
         // The Books tab's top level with the sample books, the cursor on "Want to Read".
         "books" => return books_shell(f, &[Key::Down, Key::Down, Key::Down]),
         // Inside "Want to Read", the cursor on "Confessions".
+        "blueprint" => return blueprint_shell(f, false, &[]),
+        "blueprint-night" => return blueprint_shell(f, true, &[Key::RightNext]),
+        "blueprint-contents" => return blueprint_shell(f, false, &[Key::Menu, Key::Select]),
+        "blueprint-menu" => return blueprint_shell(f, false, &[Key::Menu]),
+        "blueprint-home" => return blueprint_shell(f, false, &[Key::RightNext, Key::Home]),
+        "blueprint-covers" => return blueprint_shell(f, false, &[Key::Back]),
         "books-folder" => return books_shell(f, &[Key::Down, Key::Down, Key::Down, Key::Select, Key::Down]),
         // The Books menu over the top level.
         "books-menu" => return books_shell(f, &[Key::Menu]),
@@ -593,6 +630,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (mut screen, mut out) = (None, None);
     let mut look = (Language::English, Family::Sans, None);
+    let mut file = (None, 1);
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -600,6 +638,8 @@ fn main() -> ExitCode {
             "--out" => out = args.get(i + 1).cloned(),
             "--language" => look.0 = Language::parse(args.get(i + 1).map_or("", String::as_str)),
             "--font" => look.1 = Family::parse(args.get(i + 1).map_or("", String::as_str)),
+            "--file" => file.0 = args.get(i + 1).map(PathBuf::from),
+            "--sheet" => file.1 = args.get(i + 1).and_then(|n| n.parse().ok()).unwrap_or(1).max(1),
             "--koreader" => look.2 = args.get(i + 1).map(PathBuf::from),
             other => {
                 eprintln!("unexpected argument '{other}'");
@@ -609,10 +649,11 @@ fn main() -> ExitCode {
         i += 2;
     }
     let (Some(screen), Some(out)) = (screen, out) else {
-        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-arabic|today-book|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-language|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|sleep|sleep-text|shutdown> --out <file.png> [--language it] [--font \"Geist Pixel\"] [--koreader <folder>]");
+        eprintln!("usage: revive-preview --screen <topbar|tabbar|today|today-empty|today-arabic|today-book|today-focused|today-crowded|keyboard|list|tasks|task-edit|calendar|event-edit|settings|settings-language|settings-advanced|books|books-folder|books-menu|books-covers|books-covers-folder|blueprint|blueprint-night|blueprint-contents|blueprint-menu|blueprint-home|blueprint-covers|sleep|sleep-text|shutdown> --out <file.png> [--language it] [--font \"Geist Pixel\"] [--koreader <folder>] [--file <file.md>] [--sheet <n>]");
         return ExitCode::from(2);
     };
     let _ = LOOK.set(look);
+    let _ = FILE.set(file);
     match render(&screen) {
         Ok(c) => match save_png(&c.frame, Path::new(&out)) {
             Ok(()) => ExitCode::SUCCESS,

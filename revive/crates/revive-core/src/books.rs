@@ -4,12 +4,20 @@ use ink_ui::{fill, tr};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use crate::fsutil::write_atomic;
+
 /// File types listed, lower case. Not `txt`: the Kindle's own notes ("You are
 /// Jailbroken.txt") would show up as books.
-pub const BOOK_EXTENSIONS: [&str; 8] = ["epub", "pdf", "mobi", "azw", "azw3", "fb2", "djvu", "cbz"];
+pub const BOOK_EXTENSIONS: [&str; 9] = ["md", "epub", "pdf", "mobi", "azw", "azw3", "fb2", "djvu", "cbz"];
+
+/// Markdown files, which Revive shows itself, as blueprints.
+pub fn is_blueprint(book: &Path) -> bool {
+    book.extension().is_some_and(|e| e.eq_ignore_ascii_case("md"))
+}
 
 /// From this far on a book counts as finished.
 pub const DONE_AT: f32 = 0.995;
@@ -128,7 +136,8 @@ fn entries(dir: &Path) -> (Vec<String>, Vec<String>) {
 /// The book `name` (a book file name from `entries`) in `dir`.
 fn book(dir: &Path, name: &str, title_ok: &impl Fn(&str) -> bool) -> Book {
     let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
-    let sidecar = dir.join(format!("{stem}.sdr")).join(format!("metadata.{ext}.lua"));
+    let path = dir.join(name);
+    let sidecar = if is_blueprint(&path) { place_file(&path) } else { dir.join(format!("{stem}.sdr")).join(format!("metadata.{ext}.lua")) };
     let (mut percent, mut title, mut author, mut last_opened) = (None, None, None, None);
     if let Ok(bytes) = fs::read(&sidecar) {
         let text = String::from_utf8_lossy(&bytes);
@@ -141,7 +150,34 @@ fn book(dir: &Path, name: &str, title_ok: &impl Fn(&str) -> bool) -> Book {
     let title = title
         .or_else(|| Some(file_title).filter(|t| !t.is_empty() && title_ok(t)))
         .unwrap_or_else(|| fill("Untitled ({1})", &[&ext.to_ascii_lowercase()]));
-    Book { path: dir.join(name), title, author, ext: ext.into(), percent, last_opened }
+    Book { path, title, author, ext: ext.into(), percent, last_opened }
+}
+
+/// Where the owner is in a blueprint.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place {
+    /// The byte of the file the sheet starts with.
+    pub at: usize,
+    /// 0..=1
+    pub percent: f32,
+}
+
+/// Beside KOReader's own files and written like them, so that `book` reads both.
+fn place_file(blueprint: &Path) -> PathBuf {
+    blueprint.with_extension("sdr").join("revive.lua")
+}
+
+pub fn read_place(blueprint: &Path) -> Option<Place> {
+    let text = fs::read_to_string(place_file(blueprint)).ok()?;
+    Some(Place { at: top_level(&text, "at")?.parse().ok()?, percent: top_level(&text, "percent_finished")?.parse().ok()? })
+}
+
+pub fn save_place(blueprint: &Path, p: &Place) -> io::Result<()> {
+    let file = place_file(blueprint);
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    write_atomic(&file, format!("return {{\n    [\"at\"] = {},\n    [\"percent_finished\"] = {},\n}}\n", p.at, p.percent).as_bytes())
 }
 
 /// The value of `    ["key"] = value,` at the top level of a sidecar (indented 4 spaces).

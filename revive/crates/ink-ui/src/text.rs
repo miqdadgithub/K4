@@ -90,6 +90,9 @@ const LIBRARY: [&str; 2] = ["noto/NotoSans-Regular.ttf", "noto/NotoSansCJKsc-Reg
 /// Letters kept ready; a long Chinese text would otherwise fill the memory.
 const CACHED: usize = 4000;
 
+/// Latin letters with their accents.
+const LATIN: usize = 0x180;
+
 type GlyphKey = (char, Weight, u32);
 
 struct Glyph {
@@ -104,6 +107,8 @@ pub struct Fonts {
     faces: [OnceCell<Option<Face>>; FILES.len() + LIBRARY.len()],
     library: RefCell<PathBuf>,
     cache: RefCell<HashMap<GlyphKey, Glyph>>,
+    /// The widths of the first letters of Unicode, for each style in use.
+    widths: RefCell<Vec<((Weight, u32), [f32; LATIN])>>,
     shades: RefCell<Shades>,
 }
 
@@ -131,6 +136,41 @@ fn alpha(coverage: u8, darkness: u8) -> f32 {
     (((a - t) / (1.0 - 2.0 * t)).clamp(0.0, 1.0)).max(a)
 }
 
+/// A part of a text that stays on one line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Piece<'a> {
+    /// Empty: only the space at the end of the text.
+    pub text: &'a str,
+    pub space: bool,
+    /// A line may end before it.
+    pub breaks: bool,
+}
+
+/// `text` cut where a line may end: at spaces, and between Chinese or Japanese letters.
+pub fn pieces(text: &str) -> impl Iterator<Item = Piece<'_>> {
+    const NOT_FIRST: &str = "、。，．・！？：；）」』】〉》〕ーぁぃぅぇぉっゃゅょァィゥェォッャュョ々.,!?:;)]%";
+    const NOT_LAST: &str = "（「『【〈《〔([";
+    let wide = |c: char| matches!(c, '\u{2e80}'..='\u{9fff}' | '\u{ac00}'..='\u{d7ff}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ffef}' | '\u{20000}'..='\u{3ffff}');
+    let mut rest = text;
+    let mut start = true;
+    std::iter::from_fn(move || {
+        let word = rest.trim_start();
+        let space = word.len() < rest.len();
+        if rest.is_empty() {
+            return None;
+        }
+        let mut before = None;
+        let end = word.char_indices().find(|&(_, c)| {
+            let cut = c.is_whitespace() || before.is_some_and(|b| (wide(b) || wide(c)) && !NOT_FIRST.contains(c) && !NOT_LAST.contains(b));
+            before = Some(c);
+            cut
+        });
+        let (piece, after) = word.split_at(end.map_or(word.len(), |(i, _)| i));
+        rest = after;
+        Some(Piece { text: piece, space, breaks: space || !std::mem::take(&mut start) })
+    })
+}
+
 /// Grey of a pixel with `coverage` of `ink` over white.
 pub fn coverage_to_grey(coverage: u8, ink: u8, darkness: u8) -> u8 {
     let v = 255.0 + (ink as f32 - 255.0) * alpha(coverage, darkness);
@@ -144,6 +184,7 @@ impl Fonts {
             faces: std::array::from_fn(|_| OnceCell::new()),
             library: RefCell::default(),
             cache: RefCell::new(HashMap::new()),
+            widths: RefCell::default(),
             shades: RefCell::new(Shades::new(10)),
         }
     }
@@ -156,6 +197,7 @@ impl Fonts {
     pub fn set_family(&self, family: Family) {
         if self.family.replace(family) != family {
             self.cache.borrow_mut().clear();
+            self.widths.borrow_mut().clear();
         }
     }
 
@@ -207,7 +249,35 @@ impl Fonts {
         }
     }
 
-    fn width_f(&self, style: &TextStyle, text: &str) -> f32 {
+    /// `width` of a text of plain Latin letters, from a table: laying out a long text asks for
+    /// a million of them.
+    fn latin_width(&self, style: &TextStyle, text: &str) -> Option<f32> {
+        let key = (style.weight, style.size.to_bits());
+        let mut tables = self.widths.borrow_mut();
+        let i = tables.iter().position(|(k, _)| *k == key).unwrap_or_else(|| {
+            if tables.len() >= 16 {
+                tables.clear();
+            }
+            tables.push((key, [f32::NAN; LATIN]));
+            tables.len() - 1
+        });
+        let table = &mut tables[i].1;
+        let mut sum = 0.0;
+        for c in text.chars() {
+            let w = table.get_mut(c as usize)?;
+            if w.is_nan() {
+                *w = self.glyph(style, c, |g| g.advance);
+            }
+            sum += *w;
+        }
+        Some(sum)
+    }
+
+    /// Advance width, not rounded.
+    pub fn width(&self, style: &TextStyle, text: &str) -> f32 {
+        if let Some(w) = self.latin_width(style, text) {
+            return w;
+        }
         rtl::visual(text).chars().map(|c| self.glyph(style, c, |g| g.advance)).sum()
     }
 
@@ -216,19 +286,20 @@ impl Fonts {
         rtl::known(c) || self.pick(Weight::Regular, c).is_some()
     }
 
-    /// `text` broken at spaces into lines of at most `max_w` pixels, at most `max_lines` of
+    /// `text` broken at spaces (Chinese and Japanese: between letters) into lines of at most `max_w` pixels, at most `max_lines` of
     /// them: the last one holds the rest (drawn with `draw_fit`, it is cut with `…`). A word
     /// wider than `max_w` stays whole on its line.
     pub fn wrap(&self, style: &TextStyle, text: &str, max_w: i32, max_lines: usize) -> Vec<String> {
         let mut lines: Vec<String> = Vec::new();
-        for word in text.split_whitespace() {
+        for p in pieces(text).filter(|p| !p.text.is_empty()) {
             let full = lines.len() >= max_lines;
+            let space = if p.space { " " } else { "" };
             match lines.last_mut() {
-                Some(line) if full || self.measure(style, &format!("{line} {word}")) <= max_w => {
-                    line.push(' ');
-                    line.push_str(word);
+                Some(line) if full || self.measure(style, &format!("{line}{space}{}", p.text)) <= max_w => {
+                    line.push_str(space);
+                    line.push_str(p.text);
                 }
-                _ => lines.push(word.to_string()),
+                _ => lines.push(p.text.to_string()),
             }
         }
         lines
@@ -236,7 +307,7 @@ impl Fonts {
 
     /// Advance width in pixels.
     pub fn measure(&self, style: &TextStyle, text: &str) -> i32 {
-        self.width_f(style, text).round() as i32
+        self.width(style, text).round() as i32
     }
 
     /// Draws `text` with its left edge at `x` and baseline at `baseline`; nothing is
@@ -458,6 +529,15 @@ mod tests {
         assert_eq!(lines[1], "three four five six seven", "draw_fit cuts it with …");
         assert!(f.wrap(&s, "   ", 100, 3).is_empty());
         assert_eq!(f.wrap(&s, "Supercalifragilistic", 20, 3), ["Supercalifragilistic"], "a long word stays whole");
+    }
+
+    #[test]
+    fn pieces_keep_spaces_between_looks_and_break_chinese_anywhere() {
+        let cut = |t| pieces(t).map(|p| (p.text, p.space, p.breaks)).collect::<Vec<_>>();
+        assert_eq!(cut("a word "), [("a", false, false), ("word", true, true), ("", true, true)]);
+        assert_eq!(cut(" x"), [("x", true, true)]);
+        assert_eq!(cut("我读书。好"), [("我", false, false), ("读", false, true), ("书。", false, true), ("好", false, true)]);
+        assert_eq!(cut(""), []);
     }
 
     #[test]

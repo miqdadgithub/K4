@@ -8,7 +8,7 @@
 //! with the Home tab's CONTINUE READING card.
 use ink_ui::{draw_header, Canvas, Fonts, Icon, ListRow, ListView, RowStyle, HEADER_HINT, HEADER_TITLE, MARGIN, tr};
 use k4_platform::{Key, Rect};
-use revive_core::books::{read_folder, scan_books, sort_books, Book, BooksPlace, Folder, DONE_AT};
+use revive_core::books::{is_blueprint, read_folder, scan_books, sort_books, Book, BooksPlace, Folder, DONE_AT};
 use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, RenderCx, Settings};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -106,11 +106,15 @@ impl Library {
     }
 
     /// KOReader opening `book`, or its own library for `None`; `None` without KOReader.
-    pub fn open(&self, book: Option<&Path>) -> Option<Handoff> {
+    /// Blueprints are opened by Revive.
+    pub fn open(&self, book: Option<&Path>) -> Option<AppAction> {
+        if let Some(b) = book.filter(|b| is_blueprint(b)) {
+            return Some(AppAction::Blueprint(b.into()));
+        }
         let m = self.koreader.as_ref()?;
         let mut args = m.args.clone();
         args.extend(book.map(|p| p.to_string_lossy().into_owned()));
-        Some(Handoff::LaunchExternal { program: m.exec.to_string_lossy().into_owned(), args, handles_power: m.handles_power })
+        Some(AppAction::Handoff(Handoff::LaunchExternal { program: m.exec.to_string_lossy().into_owned(), args, handles_power: m.handles_power }))
     }
 }
 
@@ -302,9 +306,9 @@ impl BooksApp {
     }
 
     fn open(&mut self, book: Option<PathBuf>) -> AppAction {
-        let handoff = self.library.borrow().open(book.as_deref());
-        match handoff {
-            Some(h) => AppAction::Handoff(h),
+        let opened = self.library.borrow().open(book.as_deref());
+        match opened {
+            Some(a) => a,
             None => {
                 self.message = Some(tr(NOT_INSTALLED).into());
                 AppAction::Redraw

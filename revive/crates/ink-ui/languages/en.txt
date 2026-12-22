@@ -212,3 +212,21 @@ Restarting…
 Turning off…
 Could not open this book
 The app stopped by itself
+
+# Blueprints: Markdown files shown as technical drawings. PROJECT, DRAWING and SHEET are
+# the small labels of the title block; Blueprint is the style with white lines on black
+Contents
+Text size
+Small
+Normal
+Large
+Style
+Paper
+Blueprint
+PROJECT
+DRAWING
+SHEET
+DONE
+the file is too big
+The file has changed; this is the new one
+Could not open the file: {1}

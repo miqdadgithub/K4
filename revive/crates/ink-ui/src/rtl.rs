@@ -95,7 +95,11 @@ fn kind(c: char) -> Kind {
 
 /// `text` as its characters are drawn from left to right. Text without Arabic is returned
 /// as it is.
+///
+/// A right-to-left mark (U+200F) in front: the line runs from the right whatever its first
+/// letter is.
 pub(crate) fn visual(text: &str) -> Cow<'_, str> {
+    let (text, from_right) = text.strip_prefix('\u{200f}').map_or((text, false), |t| (t, true));
     if !text.chars().any(arabic) {
         return Cow::Borrowed(text);
     }
@@ -108,7 +112,8 @@ pub(crate) fn visual(text: &str) -> Cow<'_, str> {
         }
     }
     // The first letter says which way the line runs.
-    let base = kinds.iter().copied().find(|k| matches!(k, Kind::Left | Kind::Right)).unwrap_or(Kind::Right);
+    let first = kinds.iter().copied().find(|k| matches!(k, Kind::Left | Kind::Right));
+    let base = first.filter(|_| !from_right).unwrap_or(Kind::Right);
     let left = if base == Kind::Right { 2 } else { 0 };
     let mut levels = vec![0u8; chars.len()];
     let mut before = base;

@@ -6,6 +6,7 @@ use crate::settings::Settings;
 use crate::weather::Weather;
 use ink_ui::{Canvas, Fonts};
 use k4_platform::{DeviceStatus, Key, KeyAction, KeyEvent, Rect};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +113,8 @@ pub enum AppAction {
     /// that never brings on the periodic full-screen flash.
     RedrawQuiet,
     Handoff(Handoff),
+    /// Show this Markdown file over everything.
+    Blueprint(PathBuf),
     /// Show tab `n` (the layout leaves the app's content and switches, like Left/Right).
     SwitchTab(usize),
     /// The settings changed (already saved): the shell draws everything with them from now

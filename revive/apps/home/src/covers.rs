@@ -2,12 +2,14 @@
 //! one cover at a time and only while the owner is idle) and the tiles of the grid.
 use ink_ui::{draw_icon, Canvas, Fonts, Icon, TextStyle, Weight, fill, tr};
 use k4_platform::{GrayFrame, Rect};
-use revive_core::books::Book;
+use revive_core::books::{is_blueprint, Book};
 use revive_core::covers::{build_cover, build_pdf_cover, cached_cover, Cached, COVER_H, COVER_W};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+
+use crate::sheet::NIGHT;
 
 /// Three columns and three rows of tiles fill the Books tab under its header.
 pub const COLUMNS: usize = 3;
@@ -224,6 +226,9 @@ fn centred(c: &mut Canvas, f: &Fonts, at: Rect, gap: i32, style: &TextStyle, lin
 /// A made-up cover: a double border, the format at the top, the title (up to 3 lines), a
 /// short rule and the author. "Author - Title" file names are split.
 fn made_up_cover(c: &mut Canvas, f: &Fonts, r: Rect, book: &Book, dark: u8) {
+    if is_blueprint(&book.path) {
+        return blueprint_cover(c, f, r, &book.title, dark);
+    }
     c.fill_rect(r, 255);
     c.stroke_rect(r, 2, 0);
     c.stroke_rect(Rect { x: r.x + 6, y: r.y + 6, w: r.w - 12, h: r.h - 12 }, 1, 102);
@@ -246,6 +251,30 @@ fn made_up_cover(c: &mut Canvas, f: &Fonts, r: Rect, book: &Book, dark: u8) {
         c.fill_rect(Rect { x: r.x + r.w / 2 - 14, y: after - 11, w: 28, h: 2 }, 0);
         centred(c, f, Rect { y: after + 10, ..text }, 17, &s, &author, dark);
     }
+}
+
+/// A small drawing sheet: white lines on black, the title in its title block.
+fn blueprint_cover(c: &mut Canvas, f: &Fonts, r: Rect, title: &str, dark: u8) {
+    c.fill_rect(r, NIGHT.paper);
+    for i in 1..11 {
+        c.fill_rect(Rect { x: r.x + i * 12, w: 1, ..r }, NIGHT.grid);
+        c.fill_rect(Rect { y: r.y + i * 16, h: 1, ..r }, NIGHT.grid);
+    }
+    let frame = Rect { x: r.x + 6, y: r.y + 6, w: r.w - 12, h: r.h - 12 };
+    c.stroke_rect(frame, 1, NIGHT.ink);
+    let style = TextStyle { weight: Weight::Bold, size: 16.0, grey: NIGHT.ink };
+    let lines = f.wrap(&style, title, frame.w - 14, 4);
+    let h = lines.len() as i32 * 20 + 12;
+    // Above the bar that shows how far it is.
+    let block = Rect { y: frame.y + frame.h - h - 16, h, ..frame };
+    c.fill_rect(block, NIGHT.paper);
+    c.stroke_rect(block, 1, NIGHT.ink);
+    // A box in two views, as such a sheet would show it.
+    let (x, y) = (frame.x + 18, frame.y + (frame.h - h) / 2 - 24);
+    c.stroke_rect(Rect { x, y, w: 46, h: 32 }, 2, NIGHT.ink);
+    c.stroke_rect(Rect { x: x + 62, y, w: 22, h: 32 }, 2, NIGHT.ink);
+    c.fill_rect(Rect { x: x - 6, y: y + 16, w: 96, h: 1 }, NIGHT.soft);
+    centred(c, f, Rect { x: block.x + 7, y: block.y + 21, w: block.w - 14, h }, 20, &style, &lines, dark);
 }
 
 /// A folder or Recent tile: a rounded frame, a big icon and how many it holds (the name

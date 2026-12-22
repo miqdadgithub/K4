@@ -214,9 +214,9 @@ impl TodayApp {
     }
 
     fn open_book(&mut self, book: &Book) -> AppAction {
-        let handoff = self.library.borrow().open(Some(&book.path));
-        match handoff {
-            Some(h) => AppAction::Handoff(h),
+        let opened = self.library.borrow().open(Some(&book.path));
+        match opened {
+            Some(a) => a,
             None => {
                 self.message = Some(tr(NOT_INSTALLED).into());
                 AppAction::Redraw

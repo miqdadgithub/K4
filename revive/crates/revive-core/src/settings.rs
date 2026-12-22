@@ -72,6 +72,10 @@ pub struct Settings {
     pub language: Language,
     /// Revive's own screens; books have their font in KOReader.
     pub font: Family,
+    /// Letters of blueprints (Markdown files), in dots.
+    pub blueprint_text: u8,
+    /// White lines on black (`blueprint_style = "blueprint"`), else black on white (`"paper"`).
+    pub blueprint_night: bool,
 }
 
 impl Default for Settings {
@@ -95,6 +99,8 @@ impl Default for Settings {
             remote_access: false,
             language: Language::English,
             font: Family::Sans,
+            blueprint_text: 22,
+            blueprint_night: false,
         }
     }
 }
@@ -202,6 +208,8 @@ pub fn load_settings(path: &Path) -> Settings {
         },
         wifi_on_wake: get_bool(&doc, "wifi_on_wake", d.wifi_on_wake),
         books_by_title: get_str(&doc, "books_sort").as_deref() == Some("title"),
+        blueprint_text: get_int(&doc, "blueprint_text", 40, d.blueprint_text as i64) as u8,
+        blueprint_night: get_str(&doc, "blueprint_style").as_deref() == Some("blueprint"),
         books_covers: get_str(&doc, "books_view").as_deref() == Some("covers"),
         remote_access: get_bool(&doc, "remote_access", d.remote_access),
         language: get_str(&doc, "language").map_or(d.language, |code| Language::parse(&code)),
@@ -242,6 +250,8 @@ pub fn save_settings(path: &Path, s: &Settings) -> io::Result<()> {
     doc["temp_unit"] = value(if s.temp_unit == TempUnit::F { "f" } else { "c" });
     doc["wifi_on_wake"] = value(s.wifi_on_wake);
     doc["books_sort"] = value(if s.books_by_title { "title" } else { "recent" });
+    doc["blueprint_text"] = value(s.blueprint_text as i64);
+    doc["blueprint_style"] = value(if s.blueprint_night { "blueprint" } else { "paper" });
     doc["books_view"] = value(if s.books_covers { "covers" } else { "list" });
     doc["remote_access"] = value(s.remote_access);
     doc["language"] = value(s.language.code());
@@ -381,6 +391,17 @@ mod tests {
         assert!(s.wifi_on_wake);
         assert!(!s.books_by_title);
         assert!(!s.books_covers);
+    }
+
+    #[test]
+    fn blueprint_look_is_kept() {
+        let s = load_from_str("blueprint_text = 27\nblueprint_style = \"blueprint\"\n");
+        assert_eq!((s.blueprint_text, s.blueprint_night), (27, true));
+        assert_eq!(load_from_str("blueprint_text = 400\n").blueprint_text, 22);
+        let d = std::env::temp_dir().join(format!("revive-blueprint-{}", std::process::id()));
+        save_settings(&d.join("s.toml"), &s).unwrap();
+        assert_eq!(load_settings(&d.join("s.toml")), s);
+        fs::remove_dir_all(&d).ok();
     }
 
     #[test]

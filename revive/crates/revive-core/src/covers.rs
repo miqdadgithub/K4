@@ -4,7 +4,7 @@
 //! usable cover gets an empty `.none` marker instead, so it is not tried again.
 use k4_platform::GrayFrame;
 use std::fs::{self, File};
-use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Cursor, Read, Seek, SeekFrom};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -317,7 +317,7 @@ fn pdf_first_page(book: &Path, koreader: &Path) -> Result<GrayFrame, String> {
         return Err(format!("KOReader cannot draw page 1: {}", out.status));
     }
     let (w, h, grey) = read_pgm(&out.stdout).ok_or("KOReader drew no page")?;
-    Ok(dither(fit(w, h, grey)))
+    Ok(dither(fit(w, h, grey, (COVER_W, COVER_H))))
 }
 
 /// The PGM in `out`, after any warnings the PDF library printed.
@@ -335,8 +335,24 @@ fn read_pgm(out: &[u8]) -> Option<(u32, u32, &[u8])> {
 /// A JPEG or PNG made into a cover: grey, fitted into `COVER_W`×`COVER_H` on white and
 /// dithered to 16 greys.
 pub fn cover_from_image(bytes: &[u8]) -> Result<GrayFrame, String> {
+    picture(bytes, (COVER_W, COVER_H))
+}
+
+/// Width and height of the PNG or JPEG in `file`, read from its first bytes.
+pub fn picture_size(file: &Path) -> Option<(u32, u32)> {
+    let mut f = BufReader::new(File::open(file).ok()?);
+    if f.fill_buf().ok()?.starts_with(b"\x89PNG") {
+        return Some(png::Decoder::new(f).read_info().ok()?.info().size());
+    }
+    let mut d = jpeg_decoder::Decoder::new(f);
+    d.read_info().ok()?;
+    d.info().map(|i| (i.width as u32, i.height as u32)).filter(|&(w, h)| w > 0 && h > 0)
+}
+
+/// `cover_from_image` for a place of `size`.
+pub fn picture(bytes: &[u8], size: (u32, u32)) -> Result<GrayFrame, String> {
     let (w, h, grey) = if bytes.starts_with(&[0xff, 0xd8]) {
-        decode_jpeg(bytes)?
+        decode_jpeg(bytes, size)?
     } else if bytes.starts_with(b"\x89PNG") {
         decode_png(bytes, MAX_PIXELS)?
     } else {
@@ -345,7 +361,7 @@ pub fn cover_from_image(bytes: &[u8]) -> Result<GrayFrame, String> {
     if w == 0 || h == 0 || grey.len() != w as usize * h as usize {
         return Err("bad image size".into());
     }
-    Ok(dither(fit(w, h, &grey)))
+    Ok(dither(fit(w, h, &grey, size)))
 }
 
 fn luma(r: u8, g: u8, b: u8) -> u8 {
@@ -357,7 +373,7 @@ fn over_white(grey: u8, alpha: u8) -> u8 {
     (255 - ((255 - grey as u32) * alpha as u32) / 255) as u8
 }
 
-fn decode_jpeg(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
+fn decode_jpeg(bytes: &[u8], size: (u32, u32)) -> Result<(u32, u32, Vec<u8>), String> {
     use jpeg_decoder::{CodingProcess, PixelFormat};
     let mut d = jpeg_decoder::Decoder::new(Cursor::new(bytes));
     d.read_info().map_err(|e| e.to_string())?;
@@ -377,8 +393,8 @@ fn decode_jpeg(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     if !fits {
         return Err("image too large".into());
     }
-    // Decoding at 1/2, 1/4 or 1/8 size (still at least the cover's) is much faster.
-    d.scale(COVER_W as u16, COVER_H as u16).map_err(|e| e.to_string())?;
+    // Decoding at 1/2, 1/4 or 1/8 size (still at least `size`) is much faster.
+    d.scale(size.0 as u16, size.1 as u16).map_err(|e| e.to_string())?;
     let px = d.decode().map_err(|e| e.to_string())?;
     let info = d.info().ok_or("no JPEG header")?;
     let grey = match info.pixel_format {
@@ -417,15 +433,15 @@ pub fn decode_png(bytes: &[u8], max_pixels: u64) -> Result<(u32, u32, Vec<u8>), 
     Ok((w, h, grey))
 }
 
-/// Scales `grey` (`w`×`h`) to fit the cover, averaging the pixels each one covers, centred
+/// Scales `grey` (`w`×`h`) to fit `size`, averaging the pixels each one covers, centred
 /// on white.
-fn fit(w: u32, h: u32, grey: &[u8]) -> GrayFrame {
-    let scale = (COVER_W as f64 / w as f64).min(COVER_H as f64 / h as f64);
-    let fw = ((w as f64 * scale).round() as u64).clamp(1, COVER_W as u64);
-    let fh = ((h as f64 * scale).round() as u64).clamp(1, COVER_H as u64);
+fn fit(w: u32, h: u32, grey: &[u8], (to_w, to_h): (u32, u32)) -> GrayFrame {
+    let scale = (to_w as f64 / w as f64).min(to_h as f64 / h as f64);
+    let fw = ((w as f64 * scale).round() as u64).clamp(1, to_w as u64);
+    let fh = ((h as f64 * scale).round() as u64).clamp(1, to_h as u64);
     let (w, h) = (w as u64, h as u64);
-    let (ox, oy) = ((COVER_W as u64 - fw) / 2, (COVER_H as u64 - fh) / 2);
-    let mut out = GrayFrame::new(COVER_W, COVER_H, 255);
+    let (ox, oy) = ((to_w as u64 - fw) / 2, (to_h as u64 - fh) / 2);
+    let mut out = GrayFrame::new(to_w, to_h, 255);
     for y in 0..fh {
         let y0 = y * h / fh;
         let y1 = ((y + 1) * h / fh).max(y0 + 1);
@@ -433,7 +449,7 @@ fn fit(w: u32, h: u32, grey: &[u8]) -> GrayFrame {
             let x0 = x * w / fw;
             let x1 = ((x + 1) * w / fw).max(x0 + 1);
             let sum: u64 = (y0..y1).flat_map(|sy| grey[(sy * w + x0) as usize..(sy * w + x1) as usize].iter()).map(|&p| p as u64).sum();
-            out.pixels[((oy + y) * COVER_W as u64 + ox + x) as usize] = (sum / ((y1 - y0) * (x1 - x0))) as u8;
+            out.pixels[((oy + y) * to_w as u64 + ox + x) as usize] = (sum / ((y1 - y0) * (x1 - x0))) as u8;
         }
     }
     out

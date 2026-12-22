@@ -16,6 +16,7 @@ path = "src/main.rs"
 ink-ui = { path = "../../crates/ink-ui" }
 k4-platform = { path = "../../crates/k4-platform" }
 libc = "0.2"
+pulldown-cmark = { version = "0.13.6", default-features = false }
 revive-cal = { path = "../../crates/revive-cal" }
 revive-core = { path = "../../crates/revive-core" }
 

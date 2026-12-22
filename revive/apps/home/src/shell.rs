@@ -12,7 +12,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::agenda::SharedAgenda;
-use crate::books::{BooksApp, Library, KOREADER_ID};
+use crate::blueprint::Blueprint;
+use crate::books::{BooksApp, Library, SharedLibrary, KOREADER_ID};
 use crate::calendar::CalendarApp;
 use crate::settings_app::SettingsApp;
 use crate::tasks::TasksApp;
@@ -21,17 +22,15 @@ use crate::today::TodayApp;
 /// Home tabs in order: Home, Books, Calendar, Tasks, Settings. The `koreader` manifest
 /// opens the books in the documents folder (Books tab, Home card); other plugins with `placement = more` are listed under Settings →
 /// Apps. The Calendar and Tasks tabs and the Home card share `agenda`.
-pub fn build_apps(manifests: &[AppManifest], agenda: SharedAgenda, settings: &Settings, paths: &Paths, system: System, fonts: &Rc<Fonts>) -> Vec<Box<dyn App>> {
-    let koreader = manifests.iter().find(|m| m.id == KOREADER_ID).cloned();
+pub fn build_apps(manifests: &[AppManifest], agenda: SharedAgenda, settings: &Settings, paths: &Paths, system: System, library: &SharedLibrary) -> Vec<Box<dyn App>> {
     for m in manifests.iter().filter(|m| m.id != KOREADER_ID && m.placement == Placement::Tab) {
         eprintln!("home: plugin '{}' has placement = tab, which is not supported yet; not shown", m.id);
     }
     let plugins: Vec<AppManifest> =
         manifests.iter().filter(|m| m.id != KOREADER_ID && m.placement == Placement::More).cloned().collect();
-    let library = Library::new(paths.documents_dir(), koreader, fonts.clone()).shared();
     vec![
         Box::new(TodayApp::new(agenda.clone(), library.clone(), paths.covers_dir())),
-        Box::new(BooksApp::new(library, settings, paths.covers_dir())),
+        Box::new(BooksApp::new(library.clone(), settings, paths.covers_dir())),
         Box::new(CalendarApp::new(agenda.clone())),
         Box::new(TasksApp::new(agenda)),
         Box::new(SettingsApp::new(settings.clone(), plugins, paths.clone(), system)),
@@ -48,6 +47,9 @@ fn dress(s: &Settings, fonts: &Fonts, canvas: &mut Canvas) {
 
 pub struct Shell {
     apps: Vec<Box<dyn App>>,
+    library: SharedLibrary,
+    /// Shown over everything while it is open.
+    blueprint: Option<Blueprint>,
     layout: TodayTabsLayout,
     selected: usize,
     /// Shared with the books library, which shows titles these fonts can draw.
@@ -84,8 +86,12 @@ impl Shell {
         fonts.set_library(paths.koreader_dir().join("fonts"));
         let mut canvas = Canvas::new(SCREEN_W as u32, SCREEN_H as u32);
         dress(&settings, &fonts, &mut canvas);
+        let koreader = manifests.iter().find(|m| m.id == KOREADER_ID).cloned();
+        let library = Library::new(paths.documents_dir(), koreader, fonts.clone()).shared();
         let mut shell = Shell {
-            apps: build_apps(manifests, agenda.clone(), &settings, paths, system.clone(), &fonts),
+            apps: build_apps(manifests, agenda.clone(), &settings, paths, system.clone(), &library),
+            library,
+            blueprint: None,
             layout: TodayTabsLayout::new(),
             selected: 0,
             fonts,
@@ -111,6 +117,9 @@ impl Shell {
         for app in &mut self.apps {
             app.set_now(&now);
         }
+        if let Some(b) = &mut self.blueprint {
+            b.save();
+        }
     }
 
     pub fn settings(&self) -> &Settings {
@@ -128,6 +137,9 @@ impl Shell {
         dress(&self.settings, &self.fonts, &mut self.canvas);
         for app in &mut self.apps {
             app.settings_changed(&self.settings);
+        }
+        if let Some(b) = &mut self.blueprint {
+            b.settings_changed(&self.settings, &self.fonts);
         }
         save_settings(&self.settings_path, &self.settings)
     }
@@ -202,6 +214,9 @@ impl Shell {
 
     /// Draws the whole screen into `canvas`.
     pub fn render(&mut self) {
+        if let Some(b) = &mut self.blueprint {
+            return b.render(&mut self.canvas, &self.fonts);
+        }
         let mut cx = RenderCx {
             canvas: &mut self.canvas,
             fonts: &self.fonts,
@@ -242,6 +257,7 @@ impl Shell {
     /// bar every repeat would switch (and flash) one more tab.
     pub fn repeats(&self, key: Key) -> bool {
         match key {
+            Key::Left | Key::Right if self.blueprint.is_some() => true,
             Key::Up | Key::Down | Key::LeftNext | Key::LeftPrev | Key::RightNext | Key::RightPrev => true,
             Key::Left | Key::Right => self.focused() && self.apps[self.selected].slides(),
             _ => false,
@@ -287,12 +303,45 @@ impl Shell {
         r
     }
 
+    /// Back to the tab it was opened from, or Home for the Home button.
+    fn close_blueprint(&mut self, key: Key) -> AppAction {
+        if let Some(mut b) = self.blueprint.take() {
+            b.save();
+        }
+        // Its progress has changed.
+        let mut library = self.library.borrow_mut();
+        library.expire();
+        library.refresh();
+        drop(library);
+        if self.layout.focused() {
+            self.apps[self.selected].set_focused(true);
+        }
+        if key == Key::Home {
+            self.layout.on_gesture(Gesture::Tap(key), &mut self.apps, &mut self.selected);
+        }
+        AppAction::Redraw
+    }
+
     pub fn on_gesture(&mut self, g: Gesture) -> AppAction {
         let g = match g {
             Gesture::Tap(key) => Gesture::Tap(turned(key)),
             hold => hold,
         };
-        match self.layout.on_gesture(g, &mut self.apps, &mut self.selected) {
+        let action = match &mut self.blueprint {
+            Some(b) => match g {
+                Gesture::Tap(key) => b.key(key, &self.fonts).unwrap_or_else(|| self.close_blueprint(key)),
+                Gesture::Hold(_) => AppAction::None,
+            },
+            None => self.layout.on_gesture(g, &mut self.apps, &mut self.selected),
+        };
+        match action {
+            AppAction::Blueprint(path) => {
+                match Blueprint::open(&path, &self.fonts, &self.settings) {
+                    Ok(b) => self.blueprint = Some(b),
+                    Err(e) => self.tell(fill("Could not open the file: {1}", &[&e])),
+                }
+                AppAction::Redraw
+            }
             // From the Settings tab; everything is drawn with them from now on.
             AppAction::SettingsChanged(s) => {
                 if let Err(e) = self.set_settings(s) {
@@ -323,7 +372,7 @@ impl Update {
         match a {
             AppAction::Redraw | AppAction::SwitchTab(_) | AppAction::SettingsChanged(_) => Update::Counted,
             AppAction::RedrawQuiet => Update::Quiet,
-            AppAction::None | AppAction::Handoff(_) | AppAction::Power(_) => Update::None,
+            AppAction::None | AppAction::Blueprint(_) | AppAction::Handoff(_) | AppAction::Power(_) => Update::None,
         }
     }
 }
