@@ -6,7 +6,9 @@
 # Usage: tools/deploy.sh <kindle-ip> [--bin NAME | --wallpapers DIR]     (NAME: home | revive-session)
 set -eu
 
-IP="${1:?usage: deploy.sh <kindle-ip> [--bin NAME | --wallpapers DIR]}"; shift
+USAGE="usage: deploy.sh <kindle-ip> [--bin NAME | --wallpapers DIR]"
+IP="${1:?$USAGE}"; shift
+case "$IP" in -*) echo "$USAGE" >&2; exit 2 ;; esac
 BINS="home revive-session"
 WALLPAPERS=""
 case "${1:-}" in
@@ -38,20 +40,11 @@ fi
 
 (cd "$HERE/../revive" && cargo build --release --target "$TARGET")
 
-# Keep Wi-Fi up while developing.
+# No sleep while copying (Wi-Fi goes with it); allowed again whatever happens.
 $SSH 'lipc-set-prop com.lab126.powerd preventScreenSaver 1' || true
+trap '$SSH "lipc-set-prop com.lab126.powerd preventScreenSaver 0" || true' EXIT
 
 $SSH "mkdir -p $DEST"
-
-# First run only: preserve the v1 binaries, those that exist (none on a fresh device).
-# Atomic: build in bin-v1.tmp, then mv, so a partial copy never counts as a backup.
-$SSH 'cd /mnt/us/revive && if [ ! -d bin-v1 ]; then
-  have=""
-  for f in home revive-session; do [ -f bin/$f ] && have="$have bin/$f"; done
-  if [ -n "$have" ]; then
-    rm -rf bin-v1.tmp && mkdir bin-v1.tmp && cp $have bin-v1.tmp/ && mv bin-v1.tmp bin-v1
-  fi
-fi'
 
 for b in $BINS; do
   # Temp name then mv, so a running binary is never overwritten in place.
@@ -71,4 +64,3 @@ if [ "$BINS" = "home revive-session" ] && $SSH "[ -d /mnt/us/koreader/plugins ]"
   done
   echo "deployed kindlecompanion.koplugin"
 fi
-echo "idle sleep is blocked until reboot or: lipc-set-prop com.lab126.powerd preventScreenSaver 0"

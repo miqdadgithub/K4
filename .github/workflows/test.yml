@@ -1,0 +1,30 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y luajit busybox-static
+      - name: Rust
+        working-directory: revive
+        run: cargo test --workspace --no-fail-fast
+      - name: KOReader plugin
+        run: luajit koreader/tests/kindlecompanion_test.lua
+      - name: Installer, in the Kindle's kind of shell
+        run: SH="busybox sh" busybox sh tools/tests/installer_test.sh
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: tools/package.sh
+      # To try a change on a Kindle without building it.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: revive-k4
+          path: revive/target/package/kindle

@@ -1,0 +1,14 @@
+{
+	"items": [
+	{
+		"name": "Revive",
+		"priority": 0,
+		"items": [
+		{ "name": "Install or update", "priority": 1, "action": "./revive.sh", "params": "install", "exitmenu": false, "refresh": false, "internal": "status Installing Revive . . ." },
+		{ "name": "Switch on", "priority": 2, "action": "./revive.sh", "params": "on", "exitmenu": false, "refresh": false },
+		{ "name": "Switch off", "priority": 3, "action": "./revive.sh", "params": "off", "exitmenu": false, "refresh": false },
+		{ "name": "Remove", "priority": 4, "action": "./revive.sh", "params": "remove", "exitmenu": false, "refresh": false, "internal": "status Removing Revive . . ." }
+		]
+	}
+	]
+}

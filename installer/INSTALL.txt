@@ -1,0 +1,29 @@
+REVIVE for the Kindle 4 (no touch)
+https://github.com/miqdadgithub/K4
+
+You need: a Kindle 4 that is already jailbroken, with KUAL. KOReader opens the books.
+(Help with that: https://www.mobileread.com/forums/)
+
+INSTALL
+1. Connect the Kindle to a computer. It appears as a drive.
+2. Copy the two folders "extensions" and "revive" onto the drive. If the computer
+   asks, choose to merge the folders.
+3. Eject the drive, then unplug the cable.
+4. On the Kindle open KUAL > Revive > Install or update.
+5. When it says "Revive is installed", restart the Kindle:
+   Menu > Settings > Menu > Restart.
+
+UPDATE
+Revive > Settings > Advanced > hold Select on "Start the Amazon interface", then the
+same steps again. Your calendar, tasks and settings stay.
+
+BACK TO AMAZON'S SCREEN
+- Once: hold Back while the Kindle starts, or Settings > Advanced.
+- For good: KUAL > Revive > Switch off.
+
+REMOVE
+KUAL > Revive > Remove, then restart. After that you can delete the folders
+"revive" and "extensions/revive". Your calendar and tasks are in revive/data.
+
+Revive is free software (MIT licence, see LICENSE.txt). Use it at your own risk.
+It is not made or supported by Amazon.

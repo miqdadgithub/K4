@@ -1,0 +1,16 @@
+# A tag like v0.4.0 becomes a release with the ready download.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: tools/package.sh
+      - run: gh release create "$GITHUB_REF_NAME" revive/target/package/revive-k4.zip --title "Revive $GITHUB_REF_NAME" --notes-file installer/INSTALL.txt --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}
