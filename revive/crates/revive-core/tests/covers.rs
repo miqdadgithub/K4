@@ -1,11 +1,11 @@
-use revive_core::covers::{build_cover, cached_cover, cover_file, cover_from_image, epub_cover_image, store_cover, Cached, COVER_H, COVER_W};
+use revive_core::covers::{build_cover, build_pdf_cover, cached_cover, cover_file, cover_from_image, epub_cover_image, store_cover, Cached, COVER_H, COVER_W};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
 
 mod support;
-use support::{container, epub, opf, png, zip, JPEG};
+use support::{container, epub, fake_koreader, opf, png, zip, JPEG};
 
 struct Dir(PathBuf);
 impl Dir {
@@ -232,6 +232,24 @@ fn a_build_that_never_finished_is_tried_once_more_then_given_up() {
     assert!(!build_cover(&cache, &other));
     assert!(matches!(cached_cover(&cache, &other), Cached::NoCover));
     assert!(!try_other.exists());
+}
+
+#[test]
+fn koreader_draws_the_first_page_of_a_pdf() {
+    let d = Dir::new("pdf");
+    let cache = d.0.join("cache");
+    let koreader = fake_koreader(&d.0);
+    let good = d.write("good.pdf", b"%PDF");
+    assert!(build_pdf_cover(&cache, &good, &koreader));
+    // The page is 1 wide and 2 high, black over white: centred, as high as the cover.
+    let Cached::Cover(f) = cached_cover(&cache, &good) else { panic!("the cover is cached") };
+    assert_eq!((f.get(COVER_W / 2, 10), f.get(COVER_W / 2, COVER_H - 10), f.get(2, 10)), (0, 255, 255));
+    // A failure, half a page and no page at all: a made-up cover.
+    for name in ["broken.pdf", "short.pdf", "silent.pdf"] {
+        let book = d.write(name, b"x");
+        assert!(!build_pdf_cover(&cache, &book, &koreader));
+        assert!(matches!(cached_cover(&cache, &book), Cached::NoCover), "{name}");
+    }
 }
 
 #[test]

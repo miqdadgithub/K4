@@ -1,12 +1,14 @@
 //! Book covers for the Books tab's cover view. An EPUB's cover image (the one its OPF
-//! names) is made grey, fitted into `COVER_W`×`COVER_H` on white, dithered to the panel's
+//! names) or a PDF's first page (drawn by KOReader) is made grey, fitted into `COVER_W`×`COVER_H` on white, dithered to the panel's
 //! 16 greys and cached as a PNG named after the book's path, size and time. A book with no
 //! usable cover gets an empty `.none` marker instead, so it is not tried again.
 use k4_platform::GrayFrame;
 use std::fs::{self, File};
 use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::time::UNIX_EPOCH;
 
 use crate::fsutil::write_atomic;
@@ -29,6 +31,10 @@ const MAX_PNG_BUFFER: usize = 32 << 20;
 /// A progressive JPEG keeps every coefficient (2 bytes, each component) until it is done.
 const MAX_JPEG_COEFFICIENTS: u64 = 32 << 20;
 
+/// What drawing a PDF's first page may take: the owner's need 1.6 s at most.
+const PDF_CPU_S: libc::rlim_t = 30;
+const PDF_MEMORY: libc::rlim_t = 128 << 20;
+
 pub enum Cached {
     Cover(GrayFrame),
     /// The book has no usable cover (or cannot be read): draw a made-up one.
@@ -49,9 +55,18 @@ pub fn cached_cover(dir: &Path, book: &Path) -> Cached {
     }
 }
 
-/// Builds `book`'s cover into the cache, or its `.none` marker when it has no usable
+/// Builds an EPUB's cover into the cache, or its `.none` marker when it has no usable
 /// cover; true if a cover was made. Problems are printed to stderr.
 pub fn build_cover(dir: &Path, book: &Path) -> bool {
+    build(dir, book, || epub_cover_image(book).and_then(|image| cover_from_image(&image)))
+}
+
+/// As `build_cover`, for a PDF: its first page, drawn by the KOReader in folder `koreader`.
+pub fn build_pdf_cover(dir: &Path, book: &Path, koreader: &Path) -> bool {
+    build(dir, book, || pdf_first_page(book, koreader))
+}
+
+fn build(dir: &Path, book: &Path, make: impl FnOnce() -> Result<GrayFrame, String>) -> bool {
     let Some(file) = cover_file(dir, book) else { return false };
     // Each start is counted in `.try`, which a finished build removes: a build cut short
     // (home quit, or the Kindle killed it) is tried once more, then given up for good.
@@ -67,7 +82,7 @@ pub fn build_cover(dir: &Path, book: &Path) -> bool {
         eprintln!("revive: covers: cannot write {}: {e}", try_file.display());
         return false;
     }
-    let made = match epub_cover_image(book).and_then(|image| cover_from_image(&image)) {
+    let made = match make() {
         Ok(cover) => store_cover(dir, book, &cover),
         Err(e) => {
             eprintln!("revive: covers: {}: {e}", book.display());
@@ -271,6 +286,48 @@ fn read_entry(f: &mut File, e: &Entry) -> Result<Vec<u8>, String> {
         8 => miniz_oxide::inflate::decompress_to_vec_with_limit(&packed, e.size as usize).map_err(|_| format!("{}: bad compressed data", e.name)),
         m => Err(format!("{}: compression method {m}", e.name)),
     }
+}
+
+// ---------------------------------------------------------------- PDF
+
+/// Page 1 of a PDF as a cover. KOReader's own PDF library draws it at twice the cover's
+/// size, which `fit` then smooths; a page that needs too much time or memory is given up.
+fn pdf_first_page(book: &Path, koreader: &Path) -> Result<GrayFrame, String> {
+    let mut cmd = Command::new(koreader.join("luajit"));
+    cmd.args(["-e", include_str!("pdf_cover.lua")])
+        .current_dir(koreader)
+        .env("REVIVE_BOOK", book)
+        .env("REVIVE_W", (2 * COVER_W).to_string())
+        .env("REVIVE_H", (2 * COVER_H).to_string())
+        .stdin(Stdio::null())
+        .stderr(Stdio::inherit());
+    // SAFETY: setrlimit is async-signal-safe.
+    unsafe {
+        cmd.pre_exec(|| {
+            for (what, max) in [(libc::RLIMIT_CPU, PDF_CPU_S), (libc::RLIMIT_AS, PDF_MEMORY)] {
+                if libc::setrlimit(what, &libc::rlimit { rlim_cur: max, rlim_max: max }) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
+    let out = cmd.output().map_err(|e| format!("cannot run KOReader's luajit: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("KOReader cannot draw page 1: {}", out.status));
+    }
+    let (w, h, grey) = read_pgm(&out.stdout).ok_or("KOReader drew no page")?;
+    Ok(dither(fit(w, h, grey)))
+}
+
+/// The PGM in `out`, after any warnings the PDF library printed.
+fn read_pgm(out: &[u8]) -> Option<(u32, u32, &[u8])> {
+    let start = out.windows(3).position(|w| w == b"P5\n")? + 3;
+    let mut parts = out[start..].splitn(3, |&b| b == b'\n');
+    let (w, h) = std::str::from_utf8(parts.next()?).ok()?.split_once(' ')?;
+    let (w, h): (u32, u32) = (w.parse().ok()?, h.parse().ok()?);
+    let grey = parts.nth(1)?;
+    (w > 0 && h > 0 && grey.len() as u64 == w as u64 * h as u64).then_some((w, h, grey))
 }
 
 // ---------------------------------------------------------------- images

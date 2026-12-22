@@ -30,6 +30,19 @@ pub struct Fonts {
     regular: Font, // Noto Sans Medium
     bold: Font,
     cache: RefCell<HashMap<GlyphKey, (Metrics, Vec<u8>)>>,
+    shades: RefCell<Shades>,
+}
+
+/// `alpha` of every coverage at one darkness: `powf` for each pixel is slow on the Kindle.
+struct Shades {
+    darkness: u8,
+    alpha: [f32; 256],
+}
+
+impl Shades {
+    fn new(darkness: u8) -> Shades {
+        Shades { darkness, alpha: std::array::from_fn(|c| alpha(c as u8, darkness)) }
+    }
 }
 
 fn alpha(coverage: u8, darkness: u8) -> f32 {
@@ -57,6 +70,7 @@ impl Fonts {
             regular: load(include_bytes!("../fonts/NotoSans-Medium.ttf")),
             bold: load(include_bytes!("../fonts/NotoSans-Bold.ttf")),
             cache: RefCell::new(HashMap::new()),
+            shades: RefCell::new(Shades::new(10)),
         }
     }
 
@@ -132,6 +146,10 @@ impl Fonts {
         let mut pen = x as f32;
         let mut it = text.chars().peekable();
         let mut touched: Option<Rect> = None;
+        let mut shades = self.shades.borrow_mut();
+        if shades.darkness != darkness {
+            *shades = Shades::new(darkness);
+        }
         while let Some(c) = it.next() {
             let key = (c, style.weight, style.size.to_bits());
             let mut cache = self.cache.borrow_mut();
@@ -147,7 +165,7 @@ impl Fonts {
                     if cov == 0 || px >= clip_x {
                         continue;
                     }
-                    canvas.blend_pixel(px, gy.saturating_add(row as i32), style.grey, alpha(cov, darkness));
+                    canvas.blend_pixel(px, gy.saturating_add(row as i32), style.grey, shades.alpha[cov as usize]);
                 }
             }
             if m.width > 0 && m.height > 0 {
@@ -444,5 +462,19 @@ mod tests {
         assert!(coverage_to_grey(128, 0, 8) < coverage_to_grey(128, 0, 2));
         assert_eq!(coverage_to_grey(255, 0, 6), 0);
         assert_eq!(coverage_to_grey(0, 0, 6), 255);
+    }
+
+    /// The kept shades follow the darkness, whichever one was used last.
+    #[test] fn a_new_darkness_changes_the_shades() {
+        let draw = |f: &Fonts, dark| {
+            let mut c = Canvas::new(200, 40);
+            f.draw(&mut c, &TextStyle { weight: Weight::Regular, size: 24.0, grey: 0 }, 4, 30, "Aegis 14:32", dark);
+            c.frame.pixels
+        };
+        let used = Fonts::embedded();
+        for dark in [10, 0, 5, 10] {
+            assert!(draw(&used, dark) == draw(&Fonts::embedded(), dark), "darkness {dark}");
+        }
+        assert!(draw(&used, 0) != draw(&used, 10));
     }
 }

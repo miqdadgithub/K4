@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "apps/home", "apps/session", "apps/preview"]
 
 [profile.release]
-opt-level = "s"
+opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"

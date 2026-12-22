@@ -33,7 +33,10 @@ impl TempRoot {
         p
     }
     fn app(&self, settings: &Settings) -> BooksApp {
-        let library = Library::new(self.paths().documents_dir(), Some(koreader()), Rc::new(Fonts::embedded())).shared();
+        self.app_with(settings, Some(koreader()))
+    }
+    fn app_with(&self, settings: &Settings, koreader: Option<AppManifest>) -> BooksApp {
+        let library = Library::new(self.paths().documents_dir(), koreader, Rc::new(Fonts::embedded())).shared();
         let mut app = BooksApp::new(library, settings, self.paths().covers_dir());
         render(&mut app);
         app.set_focused(true);
@@ -156,20 +159,21 @@ fn select_and_back_work_in_the_grid() {
 }
 
 #[test]
-fn epub_covers_are_built_in_the_background_only_when_idle() {
+fn covers_are_built_in_the_background_only_when_idle() {
     let root = TempRoot::new("build");
     root.book("A Book.epub", &support::epub(support::JPEG));
     root.book("Broken.epub", b"not a zip");
     root.book("Paper.pdf", b"x");
-    let mut app = root.app(&covers());
+    let reader = AppManifest { exec: support::fake_koreader(&root.0).join("koreader.sh"), ..koreader() };
+    let mut app = root.app_with(&covers(), Some(reader));
     let before = render(&mut app);
-    assert!(app.busy(), "two EPUB covers to build");
+    assert!(app.busy(), "three covers to build");
     assert!(!app.tick(false));
     std::thread::sleep(Duration::from_millis(50));
     assert!(!app.tick(false));
     assert!(!root.paths().covers_dir().exists(), "nothing is built while keys are pressed");
     settle(&mut app);
-    assert_eq!((root.cache_files("png"), root.cache_files("none")), (1, 1), "a cover and a no-cover marker; no PDF work");
+    assert_eq!((root.cache_files("png"), root.cache_files("none")), (2, 1), "an EPUB's cover, a PDF's and a no-cover marker");
     let after = render(&mut app);
     // The first tile shows the JPEG's black box in the middle of its cover.
     let (x, y) = (CONTENT.x as u32 + 34 + 66, (CONTENT.y + HEADER_H) as u32 + 6 + 66);
@@ -179,6 +183,10 @@ fn epub_covers_are_built_in_the_background_only_when_idle() {
     let mut again = root.app(&covers());
     render(&mut again);
     assert!(!again.busy());
+    // Without KOReader nothing can draw a PDF: no work.
+    let root = TempRoot::new("no-koreader");
+    root.book("Paper.pdf", b"x");
+    assert!(!root.app_with(&covers(), None).busy());
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! The home screen as a whole: the five tabs, the layout, and getting frames onto the
 //! e-ink panel with as little refreshing as possible.
 use ink_ui::{draw_card, Canvas, Fonts, TextStyle, Weight, RefreshPolicy, MARGIN, SCREEN_H, SCREEN_W, TAB_BAR_H};
-use k4_platform::{DeviceStatus, Display, GrayFrame, Rect, Refresh, System, UpdateMode};
+use k4_platform::{DeviceStatus, Display, GrayFrame, Key, Rect, Refresh, System, UpdateMode};
 use revive_core::layout::CONTENT;
 use revive_core::weather::Weather;
 use revive_core::ui_state::UiState;
@@ -9,7 +9,7 @@ use revive_core::{save_settings, App, AppAction, AppManifest, Gesture, Handoff, 
 use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::agenda::SharedAgenda;
 use crate::books::{BooksApp, Library, KOREADER_ID};
@@ -222,6 +222,16 @@ impl Shell {
         self.fonts.draw_fit(&mut self.canvas, &style, inner.x + (inner.w - w) / 2, inner.y + inner.h / 2 + 8, inner.w, text, dark);
     }
 
+    /// Whether holding `key` repeats it. Left/Right only inside a tab's content: on the tab
+    /// bar every repeat would switch (and flash) one more tab.
+    pub fn repeats(&self, key: Key) -> bool {
+        match key {
+            Key::Up | Key::Down | Key::LeftNext | Key::LeftPrev | Key::RightNext | Key::RightPrev => true,
+            Key::Left | Key::Right => self.focused() && self.apps[self.selected].slides(),
+            _ => false,
+        }
+    }
+
     /// Before exiting for a hand-off: draw the message and show it as a partial update, so
     /// the screen does not look frozen while the next program starts.
     pub fn announce_handoff<D: Display>(&mut self, presenter: &mut Presenter, d: &mut D, h: &Handoff) -> io::Result<()> {
@@ -319,7 +329,7 @@ pub fn diff_rect(a: &GrayFrame, b: &GrayFrame) -> Option<Rect> {
     (x0 != usize::MAX).then(|| Rect { x: x0 as i32, y: y0 as i32, w: (x1 - x0 + 1) as i32, h: (y1 - y0 + 1) as i32 })
 }
 
-/// The bottom tab bar strip, flashed after a tab switch to clear the old highlight's ghost.
+/// The bottom tab bar strip, flashed after tab switches to clear the old highlight's ghost.
 pub const TAB_BAR_STRIP: Rect = Rect { x: 0, y: SCREEN_H - TAB_BAR_H, w: SCREEN_W, h: TAB_BAR_H };
 
 /// How long a clearing (GC) update is given to finish before the update mode goes back to
@@ -330,15 +340,20 @@ pub const CLEAR_SETTLE: Duration = Duration::from_millis(400);
 /// refresh; otherwise only the changed rectangle as a partial refresh, except that every
 /// `full_every`-th update (via `RefreshPolicy`) becomes a full-screen full refresh.
 ///
-/// The driver runs in `UpdateMode::GrayNoFlash` (GC16 partials, no flash). Every clearing
-/// refresh (full screen, or the tab-bar strip after a tab switch) is sent as
-/// `[GrayClear, Full, wait CLEAR_SETTLE, GrayNoFlash]`, so it flashes and wipes the residue
-/// of earlier screens. Partials never write the mode.
+/// The driver runs in `UpdateMode::GrayNoFlash` (GC16 partials, no flash). A clearing
+/// refresh (full screen, or the tab-bar strip after a tab switch) is sent in `GrayClear`, so
+/// it flashes and wipes the residue of earlier screens. The mode goes back `CLEAR_SETTLE`
+/// later, in `settle`: the main loop goes on reading keys until then (`settling`), and
+/// anything sent earlier waits first.
 pub struct Presenter {
     last: Option<GrayFrame>,
     policy: RefreshPolicy,
     set_mode: Box<dyn FnMut(UpdateMode)>,
     wait: Box<dyn FnMut(Duration)>,
+    /// After a clearing refresh: when the mode may go back.
+    settled_at: Option<Instant>,
+    /// The tab bar strip still shows a trace of an earlier highlight.
+    ghost: bool,
 }
 
 impl Presenter {
@@ -350,7 +365,7 @@ impl Presenter {
     /// `set_mode` writes the driver's update mode (it should log, not fail, when the sysfs
     /// file cannot be written); `wait` sleeps (injectable so tests do not).
     pub fn with_modes(full_every: u32, set_mode: Box<dyn FnMut(UpdateMode)>, wait: Box<dyn FnMut(Duration)>) -> Self {
-        Presenter { last: None, policy: RefreshPolicy::new(full_every), set_mode, wait }
+        Presenter { last: None, policy: RefreshPolicy::new(full_every), set_mode, wait, settled_at: None, ghost: false }
     }
 
     /// A new "Full refresh every" from Settings; the count so far is kept.
@@ -358,15 +373,30 @@ impl Presenter {
         self.policy.set_full_every(full_every);
     }
 
-    /// A clearing GC flash of `rect`, then back to GrayNoFlash.
+    /// A clearing GC flash of `rect`; `settle` ends it.
     fn clear<D: Display>(&mut self, d: &mut D, frame: &GrayFrame, rect: Rect) -> io::Result<()> {
+        self.settle();
         (self.set_mode)(UpdateMode::GrayClear);
         let r = d.present(frame, rect, Refresh::Full);
-        if r.is_ok() {
-            (self.wait)(CLEAR_SETTLE);
+        match r {
+            Ok(()) => self.settled_at = Some(Instant::now() + CLEAR_SETTLE),
+            Err(_) => (self.set_mode)(UpdateMode::GrayNoFlash),
         }
-        (self.set_mode)(UpdateMode::GrayNoFlash);
         r
+    }
+
+    /// Time left until `settle` need not wait; `None` when there is nothing to settle.
+    pub fn settling(&self) -> Option<Duration> {
+        self.settled_at.map(|at| at.saturating_duration_since(Instant::now()))
+    }
+
+    /// Ends a clearing refresh: waits for what is left, then back to GrayNoFlash.
+    pub fn settle(&mut self) {
+        if let Some(left) = self.settling() {
+            self.settled_at = None;
+            (self.wait)(left);
+            (self.set_mode)(UpdateMode::GrayNoFlash);
+        }
     }
 
     /// Returns the refresh used, or `None` if nothing changed.
@@ -381,6 +411,7 @@ impl Presenter {
         let mode = self.policy.decide(force);
         if mode == Refresh::Full {
             self.clear(d, frame, screen)?;
+            self.ghost = false;
             self.remember(frame);
             Ok(Some(Refresh::Full))
         } else {
@@ -388,15 +419,29 @@ impl Presenter {
         }
     }
 
-    /// A tab switch: the normal `present`, then (if that was partial) a clearing GC flash of
-    /// just the tab bar strip so the previous black highlight does not linger. The strip
-    /// flash does not count toward, or reset, the periodic full refresh.
+    /// A tab switch: the normal `present`. If that was partial, the previous black highlight
+    /// lingers in the tab bar until `wipe_ghost`.
     pub fn present_tab_switch<D: Display>(&mut self, d: &mut D, frame: &GrayFrame) -> io::Result<Option<Refresh>> {
         let mode = self.present(d, frame, false)?;
-        if mode == Some(Refresh::Partial) {
-            self.clear(d, frame, TAB_BAR_STRIP)?;
-        }
+        self.ghost |= mode == Some(Refresh::Partial);
         Ok(mode)
+    }
+
+    pub fn has_ghost(&self) -> bool {
+        self.ghost
+    }
+
+    /// A clearing GC flash of just the tab bar strip, if a tab switch left a ghost there. The
+    /// driver blocks for about 0.6 s, so the main loop does this once the keys rest. It does
+    /// not count toward, or reset, the periodic full refresh.
+    pub fn wipe_ghost<D: Display>(&mut self, d: &mut D) -> io::Result<()> {
+        if !std::mem::take(&mut self.ghost) {
+            return Ok(());
+        }
+        let Some(shown) = self.last.take() else { return Ok(()) };
+        let r = self.clear(d, &shown, TAB_BAR_STRIP);
+        self.last = Some(shown);
+        r
     }
 
     /// Presents `frame` the way `u` asks for.
@@ -422,6 +467,7 @@ impl Presenter {
     }
 
     fn send<D: Display>(&mut self, d: &mut D, frame: &GrayFrame, rect: Rect, mode: Refresh) -> io::Result<Option<Refresh>> {
+        self.settle();
         d.present(frame, rect, mode)?;
         self.remember(frame);
         Ok(Some(mode))
@@ -432,5 +478,12 @@ impl Presenter {
             Some(prev) if prev.pixels.len() == frame.pixels.len() => prev.pixels.copy_from_slice(&frame.pixels),
             _ => self.last = Some(frame.clone()),
         }
+    }
+}
+
+impl Drop for Presenter {
+    /// The driver must not be left in the flashing mode.
+    fn drop(&mut self) {
+        self.settle();
     }
 }

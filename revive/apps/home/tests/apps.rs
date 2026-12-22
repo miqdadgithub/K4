@@ -142,25 +142,88 @@ fn tab_switch_flashes_only_the_tab_bar_and_eighth_is_full_screen() {
         shell.render();
         let diff = diff_rect(&prev, &shell.canvas.frame).unwrap();
         p.present_tab_switch(&mut d, &shell.canvas.frame).unwrap();
-        if i < 8 {
-            assert_eq!(d.0, vec![(diff, Refresh::Partial), (TAB_BAR_STRIP, Refresh::Full)], "switch {i}");
-        } else {
-            assert_eq!(d.0, vec![(full, Refresh::Full)], "switch {i}");
+        // The tab at once; the slow flash of the strip waits until the keys rest.
+        assert_eq!(d.0, vec![if i < 8 { (diff, Refresh::Partial) } else { (full, Refresh::Full) }], "switch {i}");
+        assert_eq!(p.has_ghost(), i < 8, "a full refresh leaves no ghost");
+        if i == 2 || i == 8 {
+            d.0.clear();
+            p.wipe_ghost(&mut d).unwrap();
+            p.wipe_ghost(&mut d).unwrap();
+            assert_eq!(d.0, if i < 8 { vec![(TAB_BAR_STRIP, Refresh::Full)] } else { vec![] }, "one flash, however many switches");
+            assert!(!p.has_ghost());
         }
     }
 }
 
 #[derive(Debug, PartialEq, Clone)]
-enum Ev { Mode(UpdateMode), Show(Rect, Refresh), Wait(std::time::Duration) }
+enum Ev { Mode(UpdateMode), Show(Rect, Refresh), Wait }
 struct RecDisplay(std::rc::Rc<std::cell::RefCell<Vec<Ev>>>);
 impl Display for RecDisplay {
     fn size(&self) -> (u32, u32) { (600, 800) }
     fn present(&mut self, _f: &GrayFrame, rect: Rect, mode: Refresh) -> std::io::Result<()> { self.0.borrow_mut().push(Ev::Show(rect, mode)); Ok(()) }
 }
 
-/// The clearing sequence: GC flash of `rect`, wait for the driver, back to GU.
+/// A GC flash of `rect`; and what comes before the next update: wait for the driver, back to GU.
 fn clear(rect: Rect) -> Vec<Ev> {
-    vec![Ev::Mode(UpdateMode::GrayClear), Ev::Show(rect, Refresh::Full), Ev::Wait(CLEAR_SETTLE), Ev::Mode(UpdateMode::GrayNoFlash)]
+    vec![Ev::Mode(UpdateMode::GrayClear), Ev::Show(rect, Refresh::Full)]
+}
+fn settled() -> Vec<Ev> {
+    vec![Ev::Wait, Ev::Mode(UpdateMode::GrayNoFlash)]
+}
+/// A presenter whose mode writes and waits go to `log`.
+fn logged(log: &std::rc::Rc<std::cell::RefCell<Vec<Ev>>>) -> Presenter {
+    let (modes, waits) = (log.clone(), log.clone());
+    Presenter::with_modes(
+        8,
+        Box::new(move |m| modes.borrow_mut().push(Ev::Mode(m))),
+        Box::new(move |t| {
+            assert!(t <= CLEAR_SETTLE);
+            waits.borrow_mut().push(Ev::Wait)
+        }),
+    )
+}
+
+#[test]
+fn a_clearing_refresh_returns_at_once_and_settles_later() {
+    let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut d = RecDisplay(log.clone());
+    let mut p = logged(&log);
+    assert_eq!(p.settling(), None);
+    let mut frame = GrayFrame::new(600, 800, 255);
+    let full = Rect { x: 0, y: 0, w: 600, h: 800 };
+    p.present(&mut d, &frame, true).unwrap();
+    assert_eq!(log.take(), clear(full), "no wait: the main loop goes on reading keys");
+    assert!(p.settling().is_some_and(|left| left <= CLEAR_SETTLE));
+    p.settle();
+    assert_eq!(log.take(), settled());
+    assert_eq!(p.settling(), None);
+    p.settle();
+    assert!(log.take().is_empty(), "once");
+    // An update sent too early waits first, so it does not flash.
+    p.present(&mut d, &frame, true).unwrap();
+    log.take();
+    frame.set(3, 4, 0);
+    p.present_quiet(&mut d, &frame).unwrap();
+    assert_eq!(log.take(), [settled(), vec![Ev::Show(Rect { x: 3, y: 4, w: 1, h: 1 }, Refresh::Partial)]].concat());
+    // Leaving right after a flash still puts the mode back.
+    p.present(&mut d, &frame, true).unwrap();
+    log.take();
+    drop(p);
+    assert_eq!(log.take(), settled());
+}
+
+#[test]
+fn a_failed_clearing_refresh_puts_the_mode_back_at_once() {
+    struct Broken;
+    impl Display for Broken {
+        fn size(&self) -> (u32, u32) { (600, 800) }
+        fn present(&mut self, _f: &GrayFrame, _r: Rect, _m: Refresh) -> std::io::Result<()> { Err(std::io::Error::other("no panel")) }
+    }
+    let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut p = logged(&log);
+    assert!(p.present(&mut Broken, &GrayFrame::new(600, 800, 255), true).is_err());
+    assert_eq!(log.take(), [Ev::Mode(UpdateMode::GrayClear), Ev::Mode(UpdateMode::GrayNoFlash)]);
+    assert_eq!(p.settling(), None);
 }
 
 #[test]
@@ -168,13 +231,8 @@ fn clearing_refreshes_flash_gc_then_return_to_gray_no_flash() {
     use std::{cell::RefCell, rc::Rc};
     assert_eq!(CLEAR_SETTLE, std::time::Duration::from_millis(400));
     let log = Rc::new(RefCell::new(Vec::new()));
-    let (modes, waits) = (log.clone(), log.clone());
     let mut d = RecDisplay(log.clone());
-    let mut p = Presenter::with_modes(
-        8,
-        Box::new(move |m| modes.borrow_mut().push(Ev::Mode(m))),
-        Box::new(move |t| waits.borrow_mut().push(Ev::Wait(t))),
-    );
+    let mut p = logged(&log);
     let mut shell = Shell::new(Fonts::embedded(), Settings::default(), &[], SUNDAY, status(), agenda(), &paths(), System::unavailable());
     let full = Rect { x: 0, y: 0, w: 600, h: 800 };
     shell.render();
@@ -188,17 +246,17 @@ fn clearing_refreshes_flash_gc_then_return_to_gray_no_flash() {
         shell.render();
         let diff = diff_rect(&prev, &shell.canvas.frame).unwrap();
         p.present_tab_switch(&mut d, &shell.canvas.frame).unwrap();
+        p.wipe_ghost(&mut d).unwrap();
         let want = if i < 8 {
-            // Partial without any mode write, then a GC flash of only the tab-bar strip.
-            let mut v = vec![Ev::Show(diff, Refresh::Partial)];
-            v.extend(clear(TAB_BAR_STRIP));
-            v
+            // Partial in the session's mode, then a GC flash of only the tab-bar strip.
+            [settled(), vec![Ev::Show(diff, Refresh::Partial)], clear(TAB_BAR_STRIP)].concat()
         } else {
-            clear(full)
+            [settled(), clear(full)].concat()
         };
         assert_eq!(log.borrow().clone(), want, "update {i}");
     }
     // Counted partials and quiet (clock) updates never write the mode.
+    p.settle();
     log.borrow_mut().clear();
     shell.on_gesture(Gesture::Tap(Key::Down));
     shell.render();

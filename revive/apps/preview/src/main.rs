@@ -66,6 +66,7 @@ fn tasks_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
     sample_tasks(&agenda)?;
     let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
     let mut shell = Shell::new(f, Settings::default(), &[], NOW, status, agenda, &root.paths(), System::unavailable());
+    shell.weather = Some(sample_weather());
     shell.render();
     for &k in [Key::Right, Key::Right, Key::Right, Key::Down].iter().chain(keys) {
         shell.on_gesture(Gesture::Tap(k));
@@ -108,6 +109,7 @@ fn calendar_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
     sample_calendar(&agenda)?;
     let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
     let mut shell = Shell::new(f, Settings::default(), &[], CAL_NOW, status, agenda, &root.paths(), System::unavailable());
+    shell.weather = Some(sample_weather());
     shell.render();
     for &k in [Key::Right, Key::Right, Key::Down].iter().chain(keys) {
         shell.on_gesture(Gesture::Tap(k));
@@ -168,7 +170,7 @@ fn koreader() -> AppManifest {
     }
 }
 
-/// Ten books under `documents` in three folders, four read in KOReader (one finished, one
+/// Ten free classics under `documents` in three folders, four read in KOReader (one finished, one
 /// with an Arabic title the fonts cannot draw), a note that is not a book and Amazon's
 /// dictionaries.
 fn sample_books(paths: &Paths) -> Result<(), String> {
@@ -181,8 +183,8 @@ fn sample_books(paths: &Paths) -> Result<(), String> {
         Ok(p)
     };
     let read = [
-        ("The_Stranger", "pdf", Some(("The Stranger", "Albert Camus")), "0.42", 600),
-        ("Classics/Communist Manifesto", "pdf", None, "1", 86_400),
+        ("The_Time_Machine", "pdf", Some(("The Time Machine", "H. G. Wells")), "0.42", 600),
+        ("Classics/The Republic", "pdf", None, "1", 86_400),
         ("Arabic/Al_Muqaddimah", "epub", Some(("المقدمة", "ابن خلدون")), "0.18", 3 * 86_400),
         ("Want to Read/Confessions", "pdf", None, "0.07", 9 * 86_400),
     ];
@@ -200,9 +202,9 @@ fn sample_books(paths: &Paths) -> Result<(), String> {
         "Want to Read/Meditations.epub",
         "Want to Read/Pride_and_Prejudice.epub",
         "Want to Read/Moby Dick.mobi",
-        "Want to Read/Sci-Fi/Dune.epub",
+        "Want to Read/Sci-Fi/The War of the Worlds.epub",
         "Classics/Don Quixote.epub",
-        "Tintin in Tibet.cbz",
+        "Frankenstein.epub",
         "Flatland.epub",
         "Walden.epub",
         "You are Jailbroken.txt",
@@ -214,45 +216,79 @@ fn sample_books(paths: &Paths) -> Result<(), String> {
     Ok(())
 }
 
-/// Made-up cover art for the sample EPUBs (they are empty files): a disc and the title,
-/// light on dark or dark on light.
-fn cover_art(f: &Fonts, title: &str, author: &str, dark: bool) -> k4_platform::GrayFrame {
+/// Made-up cover art for the sample books (they are empty files): one of four pictures over
+/// the title, light on dark or dark on light.
+fn cover_art(f: &Fonts, title: &str, author: &str, picture: usize, dark: bool) -> k4_platform::GrayFrame {
+    use k4_platform::Rect;
     use revive_core::covers::{COVER_H, COVER_W};
     let (w, h) = (COVER_W as i32, COVER_H as i32);
     let mut c = Canvas::new(COVER_W, COVER_H);
-    let (bg, disc, ink) = if dark { (34, 136, 255) } else { (238, 102, 0) };
-    c.fill_rect(k4_platform::Rect { x: 0, y: 0, w, h }, bg);
-    for i in 0..6 {
-        c.fill_rect(k4_platform::Rect { x: 0, y: 96 + i * 4, w, h: 2 }, disc);
+    let (bg, art, ink) = if dark { (34, 153, 255) } else { (238, 85, 0) };
+    c.fill_rect(Rect { x: 0, y: 0, w, h }, bg);
+    match picture {
+        // A sun over the sea.
+        0 => {
+            c.rounded_rect(Rect { x: 38, y: 22, w: 56, h: 56 }, 28, Some(art), None);
+            for i in 0..6 {
+                c.fill_rect(Rect { x: 0, y: 92 + i * 4, w, h: 2 }, art);
+            }
+        }
+        // Rings.
+        1 => {
+            for i in 0..5 {
+                let r = 44 - i * 9;
+                c.rounded_rect(Rect { x: w / 2 - r, y: 62 - r, w: 2 * r, h: 2 * r }, r, None, Some((3, art)));
+            }
+        }
+        // A mountain.
+        2 => {
+            for y in 0..76 {
+                c.fill_rect(Rect { x: w / 2 - y * 3 / 4, y: 32 + y, w: y * 3 / 2, h: 1 }, if y < 20 { ink } else { art });
+            }
+        }
+        // Columns.
+        _ => {
+            c.fill_rect(Rect { x: 22, y: 28, w: 88, h: 8 }, art);
+            for i in 0..5 {
+                c.fill_rect(Rect { x: 27 + i * 17, y: 40, w: 10, h: 58 }, art);
+            }
+            c.fill_rect(Rect { x: 18, y: 102, w: 96, h: 8 }, art);
+        }
     }
-    c.rounded_rect(k4_platform::Rect { x: 38, y: 26, w: 56, h: 56 }, 28, Some(disc), None);
-    let size = if title.len() > 8 { 16.0 } else { 19.0 };
-    let ts = TextStyle { weight: Weight::Bold, size, grey: ink };
-    let tw = f.measure(&ts, title).min(w - 12);
-    f.draw_fit(&mut c, &ts, (w - tw) / 2, 140, w - 12, title, DARKNESS);
-    let a = TextStyle { weight: Weight::Regular, size: 11.0, grey: ink };
-    let aw = f.measure(&a, author).min(w - 12);
-    f.draw_fit(&mut c, &a, (w - aw) / 2, 160, w - 12, author, DARKNESS);
+    let mut size = 19.0;
+    while f.measure(&TextStyle { weight: Weight::Bold, size, grey: ink }, title) > w - 12 && size > 11.0 {
+        size -= 1.0;
+    }
+    for (y, style, text) in [(138, TextStyle { weight: Weight::Bold, size, grey: ink }, title), (157, TextStyle { weight: Weight::Regular, size: 10.0, grey: ink }, author)] {
+        let tw = f.measure(&style, text).min(w - 8);
+        f.draw_fit(&mut c, &style, (w - tw) / 2, y, w - 8, text, DARKNESS);
+    }
     c.frame
 }
 
 /// The Books tab with the sample books, the list (or with `covers`, the grid) focused,
-/// after `keys`. In the grid, three EPUBs have cover art in the cache; the worker finds no
+/// after `keys`. In the grid, most books have cover art in the cache; the worker finds no
 /// cover in the others (they are empty files) before the last frame is drawn.
 fn books_shell_view(f: Fonts, keys: &[Key], covers: bool) -> Result<Canvas, String> {
     let root = SampleRoot::new();
     let paths = root.paths();
     sample_books(&paths)?;
-    for (rel, title, author, dark) in [
-        ("Flatland.epub", "FLATLAND", "EDWIN A. ABBOTT", false),
-        ("Walden.epub", "WALDEN", "HENRY DAVID THOREAU", true),
-        ("Want to Read/Meditations.epub", "MEDITATIONS", "MARCUS AURELIUS", true),
+    for (rel, title, author, picture, dark) in [
+        ("The_Time_Machine.pdf", "THE TIME MACHINE", "H. G. WELLS", 1, true),
+        ("Flatland.epub", "FLATLAND", "EDWIN A. ABBOTT", 0, false),
+        ("Frankenstein.epub", "FRANKENSTEIN", "MARY SHELLEY", 2, false),
+        ("Walden.epub", "WALDEN", "HENRY DAVID THOREAU", 0, true),
+        ("Classics/The Republic.pdf", "THE REPUBLIC", "PLATO", 3, false),
+        ("Want to Read/Confessions.pdf", "CONFESSIONS", "LEO TOLSTOY", 1, false),
+        ("Want to Read/Meditations.epub", "MEDITATIONS", "MARCUS AURELIUS", 3, true),
+        ("Want to Read/Pride_and_Prejudice.epub", "PRIDE & PREJUDICE", "JANE AUSTEN", 0, false),
     ] {
-        revive_core::covers::store_cover(&paths.covers_dir(), &paths.documents_dir().join(rel), &cover_art(&f, title, author, dark));
+        revive_core::covers::store_cover(&paths.covers_dir(), &paths.documents_dir().join(rel), &cover_art(&f, title, author, picture, dark));
     }
     let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
     let settings = Settings { books_covers: covers, ..Settings::default() };
     let mut shell = Shell::new(f, settings, &[koreader()], NOW, status, root.agenda(), &paths, System::unavailable());
+    shell.weather = Some(sample_weather());
     shell.render();
     for &k in [Key::Right, Key::Down].iter().chain(keys) {
         shell.on_gesture(Gesture::Tap(k));
@@ -273,6 +309,12 @@ fn books_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
     books_shell_view(f, keys, false)
 }
 
+/// Cloudy 12° (H 14° L 6°) in Torino, just fetched.
+fn sample_weather() -> Weather {
+    let fetched_unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    Weather { temp_c: 12.0, code: 3, high_c: 14.0, low_c: 6.0, fetched_unix, place: "Torino".into(), located_unix: 0 }
+}
+
 /// The home shell on the Home tab with "Alex", Cloudy 12° (H 14° L 6°, just fetched),
 /// rendered, after `fill` wrote the sample data (and the sample books, with `books`).
 fn today_shell_with(f: Fonts, fill: fn(&SharedAgenda) -> Result<(), String>, books: bool) -> Result<Shell, String> {
@@ -285,8 +327,7 @@ fn today_shell_with(f: Fonts, fill: fn(&SharedAgenda) -> Result<(), String>, boo
     }
     let settings = Settings { user_name: "Alex".into(), ..Settings::default() };
     let mut shell = Shell::new(f, settings, &[koreader()], NOW, status, agenda, &root.paths(), System::unavailable());
-    let fetched_unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    shell.weather = Some(Weather { temp_c: 12.0, code: 3, high_c: 14.0, low_c: 6.0, fetched_unix, place: "Torino".into(), located_unix: 0 });
+    shell.weather = Some(sample_weather());
     shell.render();
     Ok(shell)
 }
@@ -330,6 +371,7 @@ fn settings_shell(f: Fonts, keys: &[Key]) -> Result<Canvas, String> {
     };
     let status = DeviceStatus { battery_pct: 72, charging: false, wifi: WifiState::Connected };
     let mut shell = Shell::new(f, settings, &[chess], NOW, status, root.agenda(), &root.paths(), wifi_on());
+    shell.weather = Some(sample_weather());
     shell.render();
     for &k in [Key::Left, Key::Down].iter().chain(keys) {
         shell.on_gesture(Gesture::Tap(k));

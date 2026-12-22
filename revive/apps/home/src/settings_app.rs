@@ -188,7 +188,11 @@ impl SettingsApp {
     fn toggle_wifi(&mut self) -> AppAction {
         let on = !self.wifi().unwrap_or(false);
         match self.system.set_wifi(on) {
-            Ok(()) => self.wifi = Some(Some(on)),
+            Ok(()) => {
+                self.wifi = Some(Some(on));
+                // Remembered, so waking up does not turn Wi-Fi back on after it was turned off.
+                return self.update(|s| s.wifi_on_wake = on);
+            }
             Err(e) => {
                 self.wifi = None;
                 self.message = Some(format!("Could not switch Wi-Fi: {e}"));
@@ -409,6 +413,10 @@ impl App for SettingsApp {
             self.list = ListView::default();
             self.main_list = ListView::default();
         }
+    }
+
+    fn slides(&self) -> bool {
+        self.input.is_open()
     }
 
     fn settings_changed(&mut self, settings: &Settings) {

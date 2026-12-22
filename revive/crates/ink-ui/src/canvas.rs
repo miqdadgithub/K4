@@ -72,10 +72,8 @@ impl Canvas {
 
     pub fn fill_rect(&mut self, r: Rect, grey: u8) {
         let Some(c) = r.intersect(self.bounds()) else { return };
-        for y in c.y..c.y + c.h {
-            for x in c.x..c.x + c.w {
-                self.frame.set(x as u32, y as u32, grey);
-            }
+        for row in self.frame.pixels.chunks_exact_mut(self.frame.width as usize).skip(c.y as usize).take(c.h as usize) {
+            row[c.x as usize..(c.x + c.w) as usize].fill(grey);
         }
         self.mark(c);
     }

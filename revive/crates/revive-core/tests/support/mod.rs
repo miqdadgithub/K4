@@ -76,3 +76,25 @@ pub fn epub(cover: &[u8]) -> Vec<u8> {
         (&format!("OEBPS/{href}"), cover, false),
     ])
 }
+
+/// A KOReader folder in `dir` whose `luajit` "draws" a page 1 wide and 2 high, black over
+/// white, for `$REVIVE_BOOK`; books named broken, short and silent go wrong.
+#[allow(dead_code)]
+pub fn fake_koreader(dir: &std::path::Path) -> std::path::PathBuf {
+    let k = dir.join("koreader");
+    std::fs::create_dir_all(&k).unwrap();
+    let luajit = k.join("luajit");
+    let script = r#"#!/bin/sh
+echo "warning: repairing PDF document"
+[ "$1" = -e ] && [ "$PWD" -ef "$(dirname "$0")" ] || exit 1
+case "$REVIVE_BOOK" in
+    *broken*) printf 'P5\n1 2\n255\n\000\377'; exit 1 ;;
+    *short*) printf 'P5\n1 2\n255\n\000' ;;
+    *silent*) ;;
+    *) printf 'P5\n1 2\n255\n\000\377' ;;
+esac
+"#;
+    std::fs::write(&luajit, script).unwrap();
+    std::fs::set_permissions(&luajit, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    k
+}

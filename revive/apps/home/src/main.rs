@@ -3,7 +3,7 @@ use k4_platform::{
     Refresh, System, UpdateMode, SKIP_BUFFERS_EQUAL_PATH, UPDATE_OVERRIDE_PATH,
 };
 use revive_core::ui_state::{load_ui_state, save_ui_state};
-use revive_core::{load_settings, local_now, scan_apps, write_handoff, AppAction, GestureTracker, Paths};
+use revive_core::{load_settings, local_now, scan_apps, write_handoff, AppAction, Gesture, GestureTracker, Paths};
 use revive_home::agenda::Agenda;
 use revive_home::shell::{Presenter, Shell, Update};
 use revive_home::sleep::{PowerSignal, Sleeper};
@@ -49,6 +49,8 @@ impl Drop for RestoreDriver {
 const STATUS_EVERY: Duration = Duration::from_secs(60);
 /// No key for this long: background work (book covers) may start.
 const IDLE_AFTER: Duration = Duration::from_millis(300);
+/// No key for this long after a tab switch: the tab bar's ghost is flashed away.
+const WIPE_AFTER: Duration = Duration::from_millis(500);
 /// How long one weather fetch may take before wget is killed, in seconds.
 const WGET_TIMEOUT_S: u32 = 15;
 /// How long the "Restarting…" screen waits for init to stop home before giving up.
@@ -129,21 +131,42 @@ fn run() -> std::io::Result<()> {
 
     let mut last_status = Instant::now();
     let mut last_key = Instant::now();
+    // What the screen still has to show.
+    let mut pending = Update::None;
     while !STOP.load(Ordering::SeqCst) {
         // Quicker ticks while covers are being built, so they appear soon.
-        let timeout = if POWER.load(Ordering::SeqCst) != 0 { 0 } else if sleeper.awake() && shell.busy() { 100 } else { 1000 };
+        let mut timeout = if POWER.load(Ordering::SeqCst) != 0 { 0 } else if sleeper.awake() && shell.busy() { 100 } else { 1000 };
+        // Back in time for a held key's next move, the end of a flash and the start of one.
+        let wipe_in = (sleeper.awake() && presenter.has_ghost()).then(|| WIPE_AFTER.saturating_sub(last_key.elapsed()));
+        for wait in [tracker.repeat_in(Instant::now()), presenter.settling(), wipe_in].into_iter().flatten() {
+            timeout = timeout.min(wait.as_millis() as i32 + 1);
+        }
         let events = input.poll(timeout)?;
+        if presenter.settling().is_some_and(|left| left.is_zero()) {
+            presenter.settle();
+        }
         if let Some(sig) = PowerSignal::from_signal(POWER.swap(0, Ordering::SeqCst)) {
             if let Err(e) = sleeper.handle(sig, &mut shell, &mut presenter, &mut fb, &mut weather, local_now(), read_status()) {
                 eprintln!("home: cannot draw the {sig:?} screen: {e}");
             }
             last_status = Instant::now();
+            pending = Update::None;
             // Keys pressed before the signal must not act on the new screen.
+            tracker.reset();
             continue;
         }
         // Asleep or shutting down: keys do nothing; the clock, status, weather and covers wait.
         let awake = sleeper.awake();
-        if !events.is_empty() {
+        let mut gestures: Vec<Gesture> = events.iter().filter_map(|ev| tracker.feed(ev)).collect();
+        if let Some(key) = tracker.held() {
+            // Asking the driver too: a release that got lost must not leave a key repeating.
+            if awake && shell.repeats(key) && input.any_key_held().unwrap_or(false) {
+                gestures.extend(tracker.repeat(Instant::now()));
+            } else {
+                tracker.reset();
+            }
+        }
+        if !events.is_empty() || !gestures.is_empty() {
             last_key = Instant::now();
         }
         // The clock first, so apps see a fresh "today" (after midnight or a suspend) when
@@ -154,9 +177,8 @@ fn run() -> std::io::Result<()> {
             shell.set_now(now);
             update = Update::Quiet;
         }
-        for ev in &events {
-            let Some(g) = tracker.feed(ev) else { continue };
-            // Tab switches are ordinary redraws (partial, every Nth full) plus a tab-bar flash.
+        for g in gestures {
+            // Tab switches are ordinary redraws (partial, every Nth full) plus a later tab-bar flash.
             let before = shell.selected();
             let action = sleeper.on_gesture(&mut shell, g);
             if let AppAction::Handoff(h) = &action {
@@ -218,7 +240,10 @@ fn run() -> std::io::Result<()> {
         if shell.tick(last_key.elapsed() >= IDLE_AFTER) {
             update = update.max(Update::Quiet);
         }
-        if update != Update::None {
+        pending = pending.max(update);
+        // During a flash keys keep acting; the screen catches up right after it.
+        if pending != Update::None && presenter.settling().is_none() {
+            let update = std::mem::replace(&mut pending, Update::None);
             let t = Instant::now();
             shell.render();
             timing.mark("render", t);
@@ -227,6 +252,8 @@ fn run() -> std::io::Result<()> {
             if timing.0 {
                 eprintln!("timing: present {update:?} {mode:?}: {} ms", t.elapsed().as_millis());
             }
+        } else if presenter.settling().is_none() && last_key.elapsed() >= WIPE_AFTER {
+            presenter.wipe_ghost(&mut fb)?;
         }
     }
     Ok(())

@@ -3,7 +3,7 @@ use ink_ui::{Canvas, Fonts, SCREEN_H, SCREEN_W};
 use k4_platform::{DeviceStatus, Display, GrayFrame, Key, Rect, Refresh, System, UpdateMode, WifiState};
 use revive_core::{AppAction, Gesture, LocalTime, Paths, Settings};
 use revive_home::agenda::Agenda;
-use revive_home::shell::{Presenter, Shell, CLEAR_SETTLE};
+use revive_home::shell::{Presenter, Shell};
 use revive_home::sleep::{load_wallpaper, strip_text, wallpaper_for, PowerSignal, PowerState, Sleeper, STRIP_H};
 use revive_home::weather_task::WeatherTask;
 use std::cell::RefCell;
@@ -124,7 +124,7 @@ fn wallpapers_are_decoded_centred_or_refused() {
 // ---------------------------------------------------------------- the state machine
 
 #[derive(Debug, PartialEq, Clone)]
-enum Ev { Mode(UpdateMode), Show(Rect, Refresh), Wait(Duration), Cmd(String) }
+enum Ev { Mode(UpdateMode), Show(Rect, Refresh), Wait, Cmd(String) }
 type Log = Rc<RefCell<Vec<Ev>>>;
 struct RecDisplay(Log);
 impl Display for RecDisplay {
@@ -137,9 +137,9 @@ impl Display for RecDisplay {
 
 const WIFI_GET: &str = "/usr/bin/lipc-get-prop -i com.lab126.cmd wirelessEnable";
 
-/// A clean full refresh: GC flash of the whole screen, wait for the driver, back to GU.
+/// A clean full refresh: GC flash of the whole screen (the mode goes back later).
 fn clean_full() -> Vec<Ev> {
-    vec![Ev::Mode(UpdateMode::GrayClear), Ev::Show(FULL, Refresh::Full), Ev::Wait(CLEAR_SETTLE), Ev::Mode(UpdateMode::GrayNoFlash)]
+    vec![Ev::Mode(UpdateMode::GrayClear), Ev::Show(FULL, Refresh::Full)]
 }
 
 /// A system whose Wi-Fi reads `wifi` ("1"/"0"), its commands logged.
@@ -178,14 +178,14 @@ impl Rig {
             Err(std::io::Error::other("offline"))
         });
         let (modes, waits) = (log.clone(), log.clone());
-        let presenter = Presenter::with_modes(8, Box::new(move |m| modes.borrow_mut().push(Ev::Mode(m))), Box::new(move |t| waits.borrow_mut().push(Ev::Wait(t))));
+        let presenter = Presenter::with_modes(8, Box::new(move |m| modes.borrow_mut().push(Ev::Mode(m))), Box::new(move |_| waits.borrow_mut().push(Ev::Wait)));
         let mut rig = Rig { sleeper: Sleeper::new(paths.wallpapers_dir(), sys), root, display: RecDisplay(log.clone()), log, shell, presenter, weather, fetches };
         for k in [Key::Right, Key::Right] {
             rig.shell.on_gesture(Gesture::Tap(k));
         }
         rig.shell.render();
         rig.presenter.present(&mut rig.display, &rig.shell.canvas.frame, true).unwrap();
-        rig.log.borrow_mut().clear();
+        rig.take_log();
         rig
     }
 
@@ -193,7 +193,13 @@ impl Rig {
         self.sleeper.handle(s, &mut self.shell, &mut self.presenter, &mut self.display, &mut self.weather, EVENING, status(WifiState::Connected)).unwrap();
     }
 
-    fn take_log(&self) -> Vec<Ev> { std::mem::take(&mut *self.log.borrow_mut()) }
+    /// What was sent and run so far; then the panel settles, as in the main loop.
+    fn take_log(&mut self) -> Vec<Ev> {
+        let log = self.log.take();
+        self.presenter.settle();
+        self.log.take();
+        log
+    }
 
     /// What the current tab looks like, rendered afresh.
     fn tab_frame(&mut self) -> GrayFrame {

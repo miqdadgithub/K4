@@ -60,6 +60,7 @@ pub struct Settings {
     /// The typed city (manual) or the last one found (auto); empty if none.
     pub location_name: String,
     pub temp_unit: TempUnit,
+    /// Wi-Fi is switched back on after a sleep; false once it was turned off in Settings.
     pub wifi_on_wake: bool,
     /// Books sorted by title (`books_sort = "title"`), else most recently read first
     /// (`"recent"`).

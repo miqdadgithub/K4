@@ -100,6 +100,11 @@ impl Library {
         if self.drawable(name) { name.into() } else { UNTITLED_FOLDER.into() }
     }
 
+    /// The folder KOReader is installed in.
+    pub fn koreader_dir(&self) -> Option<PathBuf> {
+        Some(self.koreader.as_ref()?.exec.parent()?.to_path_buf())
+    }
+
     /// KOReader opening `book`, or its own library for `None`; `None` without KOReader.
     pub fn open(&self, book: Option<&Path>) -> Option<Handoff> {
         let m = self.koreader.as_ref()?;
@@ -164,6 +169,7 @@ pub struct BooksApp {
 impl BooksApp {
     /// `covers` is the folder of the covers cache.
     pub fn new(library: SharedLibrary, settings: &Settings, covers: PathBuf) -> Self {
+        let koreader = library.borrow().koreader_dir();
         BooksApp {
             library,
             place: top(),
@@ -172,7 +178,7 @@ impl BooksApp {
             list: ListView::default(),
             remembered: HashMap::new(),
             settings: settings.clone(),
-            covers: Covers::new(covers),
+            covers: Covers::new(covers, koreader),
             menu: None,
             page: 1,
             focused: false,

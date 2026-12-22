@@ -6,6 +6,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use k4_platform::System;
 use revive_core::{take_handoff, write_atomic, Handoff, Paths};
 
 use crate::log::Logger;
@@ -217,6 +218,11 @@ pub fn run(paths: &Paths) -> i32 {
         log.log(&format!("cannot write {}: {e}", paths.pid_file().display()));
     }
     log.log("session start");
+    // Only the stock UI can share the books with a computer; for Revive a drive on the cable
+    // would just block sleep.
+    if let Err(e) = System::real().set_usb_drive(false) {
+        log.log(&format!("cannot switch the USB drive off: {e}"));
+    }
     let power = PowerWatcher::start(log.clone());
     // A hand-off left over from an earlier session must not be acted on.
     let _ = take_handoff(&paths.handoff());

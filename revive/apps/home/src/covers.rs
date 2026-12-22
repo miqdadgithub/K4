@@ -3,9 +3,9 @@
 use ink_ui::{draw_icon, Canvas, Fonts, Icon, TextStyle, Weight};
 use k4_platform::{GrayFrame, Rect};
 use revive_core::books::Book;
-use revive_core::covers::{build_cover, cached_cover, Cached, COVER_H, COVER_W};
+use revive_core::covers::{build_cover, build_pdf_cover, cached_cover, Cached, COVER_H, COVER_W};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
@@ -25,9 +25,11 @@ const KEEP: usize = 90;
 /// The covers of the books shown, from the cache or built in the background.
 pub struct Covers {
     dir: PathBuf,
+    /// KOReader's folder; it draws the PDFs' covers.
+    koreader: Option<PathBuf>,
     /// Covers looked up: `None` means a made-up one is drawn.
     known: HashMap<PathBuf, Option<Rc<GrayFrame>>>,
-    /// EPUBs on the page shown whose covers are not built yet.
+    /// Books on the page shown whose covers are not built yet.
     wanted: Vec<PathBuf>,
     /// The book the worker is building.
     building: Option<PathBuf>,
@@ -35,8 +37,8 @@ pub struct Covers {
 }
 
 impl Covers {
-    pub fn new(dir: PathBuf) -> Self {
-        Covers { dir, known: HashMap::new(), wanted: Vec::new(), building: None, worker: None }
+    pub fn new(dir: PathBuf, koreader: Option<PathBuf>) -> Self {
+        Covers { dir, koreader, known: HashMap::new(), wanted: Vec::new(), building: None, worker: None }
     }
 
     /// Forgets the books wanted on the last page drawn (call before drawing a page).
@@ -44,8 +46,8 @@ impl Covers {
         self.wanted.clear();
     }
 
-    /// The cover to draw for `book` (`None`: a made-up one). An EPUB without a cached cover
-    /// is wanted, so the worker builds it.
+    /// The cover to draw for `book` (`None`: a made-up one). An EPUB or PDF without a cached
+    /// cover is wanted, so the worker builds it.
     pub fn get(&mut self, book: &Book) -> Option<Rc<GrayFrame>> {
         if let Some(c) = self.known.get(&book.path) {
             return c.clone();
@@ -53,7 +55,7 @@ impl Covers {
         if self.known.len() >= KEEP {
             self.known.clear();
         }
-        let cover = if book.ext.eq_ignore_ascii_case("epub") {
+        let cover = if book.ext.eq_ignore_ascii_case("epub") || (is_pdf(&book.path) && self.koreader.is_some()) {
             match cached_cover(&self.dir, &book.path) {
                 Cached::Cover(f) => Some(Rc::new(f)),
                 Cached::NoCover => None,
@@ -99,7 +101,7 @@ impl Covers {
         }
         if idle && self.building.is_none() && !self.wanted.is_empty() {
             let book = self.wanted.remove(0);
-            let sent = self.worker.get_or_insert_with(|| spawn(self.dir.clone())).0.send(book.clone());
+            let sent = self.worker.get_or_insert_with(|| spawn(self.dir.clone(), self.koreader.clone())).0.send(book.clone());
             match sent {
                 Ok(()) => self.building = Some(book),
                 Err(_) => self.give_up(),
@@ -118,18 +120,26 @@ impl Covers {
     }
 }
 
+fn is_pdf(book: &Path) -> bool {
+    book.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+}
+
 /// A thread that builds the covers it is sent, at the lowest priority so key presses
 /// always come first, and sends each book back when its cache file is written.
-fn spawn(dir: PathBuf) -> (Sender<PathBuf>, Receiver<PathBuf>) {
+fn spawn(dir: PathBuf, koreader: Option<PathBuf>) -> (Sender<PathBuf>, Receiver<PathBuf>) {
     let (jobs, inbox) = mpsc::channel::<PathBuf>();
     let (outbox, done) = mpsc::channel();
     let started = std::thread::Builder::new().name("covers".into()).spawn(move || {
-        // On Linux the nice value of `PRIO_PROCESS, 0` is this thread's only.
+        // On Linux the nice value of `PRIO_PROCESS, 0` is this thread's only (and that of
+        // the KOReader it starts).
         unsafe {
             libc::setpriority(libc::PRIO_PROCESS, 0, 19);
         }
         for book in inbox {
-            build_cover(&dir, &book);
+            match &koreader {
+                Some(k) if is_pdf(&book) => build_pdf_cover(&dir, &book, k),
+                _ => build_cover(&dir, &book),
+            };
             if outbox.send(book).is_err() {
                 break;
             }

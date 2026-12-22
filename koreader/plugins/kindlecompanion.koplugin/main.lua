@@ -5,7 +5,6 @@ local InfoMessage = require("ui/widget/infomessage")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local lfs = require("libs/libkoreader-lfs")
-local logger = require("logger")
 local util = require("util")
 
 local Companion = WidgetContainer:extend{
@@ -44,7 +43,7 @@ local revive_book = os.getenv("REVIVE_LAUNCHED") == "1"
 
 function Companion:init()
     self.ui.menu:registerToMainMenu(self)
-    self:darkerTextByDefault()
+    self:darkerText()
     if not self.ui.document then
         revive_book = false
     elseif revive_book then
@@ -55,42 +54,40 @@ function Companion:init()
     end
 end
 
--- Darker book text by default, unless a default was already chosen: Font Weight +1 (the
--- Medium weight) for EPUB-like books, Contrast 1.5 for PDFs and DjVu (stock: 0 and 1.0).
-local darker_defaults = {
-    { key = "copt_font_base_weight", option = "font_base_weight", stock = 0, darker = 1 },
-    { key = "kopt_contrast", option = "contrast", stock = 1, darker = 1.5 },
+-- Darker book text: Font Weight +1 and Contrast 1.45 for EPUB-like books, Contrast 4 for PDFs
+-- and DjVu (measured on the Kindle: about as black as an EPUB page). `pale` holds the values to raise: KOReader's own, and this plugin's first default.
+local darker_text = {
+    { key = "copt_font_base_weight", option = "font_base_weight", pale = { [0] = true }, dark = 1 },
+    { key = "copt_font_gamma", option = "font_gamma", pale = { [15] = true }, dark = 25 },
+    { key = "kopt_contrast", option = "contrast", pale = { [1] = true, [1.5] = true }, dark = 4 },
 }
 
-function Companion:darkerTextByDefault()
+-- Raises the pale values in the defaults and in the open book, once each, so a value chosen
+-- later is never changed. Plugins start before KOReader reads the book's own settings, so the
+-- page is drawn darker at once. Not in onDocSettingsLoad: docsettingtweak ends that event.
+function Companion:darkerText()
     local configurable = self.ui.document and self.ui.document.configurable
-    for _, d in ipairs(darker_defaults) do
-        if G_reader_settings:readSetting(d.key) == nil then
-            G_reader_settings:saveSetting(d.key, d.darker)
-            -- The open book loaded its defaults before plugins start; a value saved with
-            -- the book still wins when its settings are read next.
-            if configurable and configurable[d.option] == d.stock then
-                configurable[d.option] = d.darker
+    if not G_reader_settings:isTrue("revive_darker_text") then
+        for _, d in ipairs(darker_text) do
+            local value = G_reader_settings:readSetting(d.key)
+            if value == nil or d.pale[value] then
+                G_reader_settings:saveSetting(d.key, d.dark)
+                -- The open book has loaded its defaults already.
+                if configurable and d.pale[configurable[d.option]] then
+                    configurable[d.option] = d.dark
+                end
             end
         end
+        G_reader_settings:saveSetting("revive_darker_text", true)
     end
-end
-
--- PDFs and DjVu opened before then keep the contrast saved with them, usually the stock
--- 1.0: raise that to 1.5, once per book, in every session. KOReader sends this event after
--- loading a book's settings and before applying them, so the page is drawn darker at once.
--- The flag is set on the first look either way, so a contrast chosen later is never changed.
-function Companion:onDocSettingsLoad(doc_settings, document)
-    -- An error here would stop the book from opening: log it and carry on.
-    local ok, err = pcall(function()
-        if not (document and document.koptinterface) or doc_settings:isTrue("revive_contrast_bumped") then return end
-        if doc_settings:readSetting("kopt_contrast") == 1 then
-            doc_settings:saveSetting("kopt_contrast", 1.5)
+    local book = self.ui.document and self.ui.doc_settings
+    if book and not book:isTrue("revive_darker_text") then
+        for _, d in ipairs(darker_text) do
+            if d.pale[book:readSetting(d.key)] then
+                book:saveSetting(d.key, d.dark)
+            end
         end
-        doc_settings:saveSetting("revive_contrast_bumped", true)
-    end)
-    if not ok then
-        logger.warn("Kindle Companion: could not raise the contrast:", err)
+        book:saveSetting("revive_darker_text", true)
     end
 end
 

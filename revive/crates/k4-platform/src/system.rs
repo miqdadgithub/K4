@@ -10,6 +10,7 @@ pub type Runner = Rc<dyn Fn(&str, &[&str]) -> io::Result<String>>;
 
 const WIFI: [&str; 3] = ["-i", "com.lab126.cmd", "wirelessEnable"];
 const SHUTDOWN: &str = "/sbin/shutdown";
+const RMMOD: &str = "/sbin/rmmod";
 
 #[derive(Clone)]
 pub struct System {
@@ -45,6 +46,17 @@ impl System {
 
     pub fn set_wifi(&self, on: bool) -> io::Result<()> {
         (self.run)(SET, &[WIFI[0], WIFI[1], WIFI[2], if on { "1" } else { "0" }]).map(drop)
+    }
+
+    /// Whether the USB cable offers the Kindle as a drive (else as a network card). While a
+    /// computer holds the drive, volumd is in drive mode and powerd ignores the power button.
+    pub fn set_usb_drive(&self, on: bool) -> io::Result<()> {
+        let (network, old_module) = if on { ("0", "g_ether") } else { ("1", "g_file_storage") };
+        (self.run)(SET, &["-i", "com.lab126.volumd", "useUsbForNetwork", network])?;
+        // With a computer connected, volumd changes over only once the old module is gone;
+        // without one it has done so already and this fails.
+        let _ = (self.run)(RMMOD, &[old_module]);
+        Ok(())
     }
 
     /// `shutdown` hands the restart to init and returns, so its failure can be reported.
@@ -91,6 +103,26 @@ mod tests {
         assert_eq!(log.borrow()[0], "/usr/bin/lipc-get-prop -s com.lab126.powerd state");
         assert!(!fake("active\n").0.screen_saver().unwrap());
         assert!(System::unavailable().screen_saver().is_err());
+    }
+
+    #[test]
+    fn the_usb_drive_switch_also_works_with_a_computer_connected() {
+        let (sys, log) = fake("");
+        sys.set_usb_drive(false).unwrap();
+        sys.set_usb_drive(true).unwrap();
+        assert_eq!(
+            *log.borrow(),
+            [
+                "/usr/bin/lipc-set-prop -i com.lab126.volumd useUsbForNetwork 1",
+                "/sbin/rmmod g_file_storage",
+                "/usr/bin/lipc-set-prop -i com.lab126.volumd useUsbForNetwork 0",
+                "/sbin/rmmod g_ether",
+            ]
+        );
+        // volumd may have taken the module out itself; without volumd it is left alone.
+        let no_module = System::new(Rc::new(|p: &str, _: &[&str]| if p == RMMOD { Err(io::Error::other("not loaded")) } else { Ok(String::new()) }));
+        assert!(no_module.set_usb_drive(false).is_ok());
+        assert!(System::unavailable().set_usb_drive(false).is_err());
     }
 
     #[test]

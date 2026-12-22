@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use k4_platform::set_update_override_at;
+use k4_platform::{set_update_override_at, System};
 use revive_core::Paths;
 
 use crate::log::Logger;
@@ -49,8 +49,9 @@ pub fn return_to_stock(paths: &Paths, reason: &str) -> ! {
 }
 
 /// The work of `return_to_stock` without the exit: log `reason`, remove
-/// DONT_START_FRAMEWORK, reset the e-ink driver (both before starting the framework), run
-/// `<cmd> start`, remove the pid file. Returns whether the framework start command succeeded.
+/// DONT_START_FRAMEWORK, reset the e-ink driver, offer the USB drive again (all before
+/// starting the framework), run `<cmd> start`, remove the pid file. Returns whether the
+/// framework start command succeeded.
 pub fn leave_to_stock(paths: &Paths, reason: &str, cmd: &str, eink_dir: &Path) -> bool {
     let log = Logger::new(paths.log_file());
     log.log(reason);
@@ -61,6 +62,9 @@ pub fn leave_to_stock(paths: &Paths, reason: &str, cmd: &str, eink_dir: &Path) -
         Err(e) => log.log(&format!("cannot remove {}: {e}", flag.display())),
     }
     reset_eink_driver(eink_dir, &log);
+    if let Err(e) = System::real().set_usb_drive(true) {
+        log.log(&format!("cannot switch the USB drive on: {e}"));
+    }
     let ok = match Command::new(cmd)
         .arg("start")
         .stdin(Stdio::null())

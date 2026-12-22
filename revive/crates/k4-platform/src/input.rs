@@ -106,15 +106,25 @@ impl InputReader {
         Ok(out)
     }
 
-    /// True if `code` is currently held on any opened device (EVIOCGKEY).
+    /// True if `code` is currently held on any opened device.
     pub fn key_held(&self, code: u16) -> io::Result<bool> {
+        self.any_state(|keys| key_bit_set(keys, code))
+    }
+
+    /// True if any key is currently held on any opened device.
+    pub fn any_key_held(&self) -> io::Result<bool> {
+        self.any_state(|keys| keys.iter().any(|&b| b != 0))
+    }
+
+    /// `test` on each device's bitmap of held keys (EVIOCGKEY).
+    fn any_state(&self, test: impl Fn(&[u8]) -> bool) -> io::Result<bool> {
         for &fd in &self.fds {
             let mut bm = [0u8; 64];
             let r = unsafe { libc::ioctl(fd, eviocgkey(64) as _, bm.as_mut_ptr()) };
             if r < 0 {
                 return Err(io::Error::last_os_error());
             }
-            if key_bit_set(&bm, code) {
+            if test(&bm) {
                 return Ok(true);
             }
         }

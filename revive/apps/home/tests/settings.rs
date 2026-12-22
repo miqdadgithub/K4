@@ -146,17 +146,16 @@ fn wifi_toggle_calls_lipc() {
     let mut a = focused(&root, Settings::default(), vec![], sys);
     assert_eq!(detail(&mut a, "Wi-Fi").as_deref(), Some("‹ On ›"));
     go(&mut a, "Wi-Fi");
-    assert_eq!(tap(&mut a, Key::Select), AppAction::Redraw);
+    // The choice is remembered: a wake must not turn Wi-Fi back on.
+    assert!(!changed(tap(&mut a, Key::Select)).wifi_on_wake);
     assert_eq!(log.borrow().last().unwrap(), "/usr/bin/lipc-set-prop -i com.lab126.cmd wirelessEnable 0");
     assert_eq!(detail(&mut a, "Wi-Fi").as_deref(), Some("‹ Off ›"));
     // Left and Right switch too; the state is read once, then cached.
-    tap(&mut a, Key::Right);
+    assert!(changed(tap(&mut a, Key::Right)).wifi_on_wake);
     assert_eq!(log.borrow().last().unwrap(), "/usr/bin/lipc-set-prop -i com.lab126.cmd wirelessEnable 1");
     tap(&mut a, Key::Left);
     assert_eq!(log.borrow().last().unwrap(), "/usr/bin/lipc-set-prop -i com.lab126.cmd wirelessEnable 0");
     assert_eq!(log.borrow().iter().filter(|l| l.contains("lipc-get-prop")).count(), 1);
-    // The Wi-Fi switch is not a settings-file change.
-    assert!(!root.paths().settings().exists());
 }
 
 #[test]
@@ -528,4 +527,23 @@ fn a_city_that_was_not_found_says_so_on_the_place_row() {
     a.settings_changed(&s);
     a.location_not_found(None);
     assert!(a.labels().contains(&"Atlantis".to_string()), "{:?}", a.labels());
+}
+
+#[test]
+fn holding_left_or_right_repeats_only_where_it_moves() {
+    let root = TempRoot::new("repeat");
+    let (sys, _) = fake_system(Some("1"));
+    let mut shell = settings_shell(&root, sys);
+    assert!(shell.repeats(Key::Down) && shell.repeats(Key::Up) && shell.repeats(Key::RightNext));
+    assert!(!shell.repeats(Key::Back) && !shell.repeats(Key::Menu));
+    // On a settings row they change (and save) a value; on the tab bar they switch tabs.
+    assert!(!shell.repeats(Key::Right));
+    shell_tap(&mut shell, &[Key::Select]);
+    assert!(shell.repeats(Key::Right), "along the keyboard's keys");
+    shell_tap(&mut shell, &[Key::Back, Key::Back]);
+    assert!(!shell.focused() && !shell.repeats(Key::Left));
+    // The calendar's days.
+    shell_tap(&mut shell, &[Key::Left, Key::Left, Key::Down]);
+    assert_eq!(shell.tab_titles()[shell.selected()], "Calendar");
+    assert!(shell.focused() && shell.repeats(Key::Left));
 }
