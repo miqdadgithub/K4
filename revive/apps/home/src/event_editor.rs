@@ -6,12 +6,12 @@
 //! event only" it is the date of the new single event; for "All events in the series" it
 //! is the new series start, and only if the owner changed it: otherwise the series keeps
 //! its original start. "This event only" ignores changes to Repeats, On and Ends.
-use ink_ui::{draw_form, draw_header, Canvas, Fonts, FormRow, ListRow, ListView, TextStyle, Weight, FORM_ROW_H};
+use ink_ui::{draw_form, draw_header, Canvas, Caps, Fonts, FormRow, ListRow, ListView, TextStyle, Weight, FORM_ROW_H};
 use k4_platform::{Key, Rect};
 use revive_cal::{format_short_date, Date, Event, Freq, Rule, Time};
 use revive_core::LocalTime;
 
-use crate::editor::{draw_message, keyboard_area, TextInput, DELETE, DELETE_CONFIRM, SAVE, TITLE_EMPTY};
+use crate::editor::{draw_message, keyboard_area, TextInput, DELETE, DELETE_CONFIRM, DISCARD_CONFIRM, KEYBOARD_HINT, SAVE, TITLE_EMPTY};
 use crate::event_choices::{length_label, minutes, step_length, step_start, step_until, time_label, time_of, until_label};
 
 pub const NEW_EVENT: &str = "New event";
@@ -21,7 +21,6 @@ pub const THIS_ONLY: &str = "This event only";
 pub const ALL_EVENTS: &str = "All events in the series";
 pub const NEVER: &str = "Never";
 const FORM_HINT: &str = "Back: discard";
-const KEYBOARD_HINT: &str = "Menu: done · Back: cancel";
 const QUESTION_HINT: &str = "Back: cancel";
 pub const WEEKDAY_LETTERS: [&str; 7] = ["M", "T", "W", "T", "F", "S", "S"];
 
@@ -110,6 +109,9 @@ pub struct EventEditor {
     day_cursor: usize,
     input: TextInput,
     confirm_delete: bool,
+    confirm_discard: bool,
+    /// The form as it opened, to know if anything would be lost.
+    before: Option<Event>,
     asking: Option<Asking>,
 }
 
@@ -132,8 +134,16 @@ impl EventEditor {
             day_cursor: 0,
             input: TextInput::default(),
             confirm_delete: false,
+            confirm_discard: false,
+            before: None,
             asking: None,
         }
+        .opened()
+    }
+
+    fn opened(mut self) -> Self {
+        self.before = Some(self.form_event(self.date));
+        self
     }
 
     /// Edit `e` as it occurs on `on`.
@@ -158,6 +168,7 @@ impl EventEditor {
             until: e.rule.as_ref().and_then(|r| r.until),
             ..Self::new_event(on, on, &LocalTime { year: on.year, month: on.month, day: on.day, weekday: 0, hour: 9, minute: 0 })
         }
+        .opened()
     }
 
     pub fn is_new(&self) -> bool {
@@ -211,8 +222,13 @@ impl EventEditor {
         let fields = self.fields();
         let row = self.row(&fields);
         let armed = std::mem::take(&mut self.confirm_delete);
+        let discard = std::mem::take(&mut self.confirm_discard);
         let dir = if key == Key::Left { -1 } else { 1 };
         match (key, self.field) {
+            (Key::Back, _) if !discard && self.before.as_ref() != Some(&self.form_event(self.date)) => {
+                self.confirm_discard = true;
+                *message = Some(DISCARD_CONFIRM.into());
+            }
             (Key::Back, _) => return EventOutcome::Discard,
             (Key::Up, _) => self.field = fields[row.saturating_sub(1)],
             (Key::Down, _) => self.field = fields[(row + 1).min(fields.len() - 1)],
@@ -238,7 +254,7 @@ impl EventEditor {
             (Key::Left | Key::Right, Field::On) => self.day_cursor = (self.day_cursor as i32 + dir).rem_euclid(7) as usize,
             (Key::Left | Key::Right, Field::Ends) => self.until = step_until(self.until, self.date, dir),
             (Key::Select, Field::Title) => {
-                self.input.open(&self.title);
+                self.input.open(&self.title, Caps::First);
                 return EventOutcome::Redraw;
             }
             (Key::Select, Field::On) => self.days[self.day_cursor] = !self.days[self.day_cursor],

@@ -18,7 +18,7 @@ pub const MUTED: u8 = 40;
 pub use card::draw_card;
 pub use form::{draw_form, draw_header, FormRow, FORM_ROW_H, HEADER_H, HEADER_TITLE};
 pub use icons::{draw_icon, Icon};
-pub use keyboard::{Keyboard, KeyboardEvent, KEYBOARD_H};
+pub use keyboard::{Caps, Keyboard, KeyboardEvent, KEYBOARD_H};
 pub use list::{ListRow, ListView, RowStyle, ROW_H};
 pub use tab_bar::{draw_tab_bar, TabItem};
 pub use top_bar::{draw_top_bar, top_bar_title_max_x, TopBarModel};

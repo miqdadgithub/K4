@@ -1,5 +1,5 @@
-//! The Tasks tab: open tasks by due date, then recently done ones; tick with Select, edit
-//! with Right, add with Menu or the "New task" row. Every change is saved at once.
+//! The Tasks tab: open tasks by due date, then recently done ones; tick with Select, add
+//! with the "New task" row, edit or add with Menu. Every change is saved at once.
 //!
 //! "Today" (for the due choice and `overdue`) comes from `set_now` (the shell calls it
 //! before handing over gestures) and from every `render`.
@@ -13,9 +13,9 @@ use revive_cal::{now_unix, format_short_date, Date, Task};
 use revive_core::{App, AppAction, Gesture, LocalTime, RenderCx};
 
 use crate::agenda::{Agenda, SharedAgenda};
-use crate::editor::{draw_message, EditorOutcome, TaskEditor, NEW_TASK};
+use crate::editor::{draw_message, EditorOutcome, TaskEditor, EDIT_TASK, NEW_TASK};
+use crate::menu::{action, Menu, MenuEvent, HINT};
 
-pub const HINT: &str = "Select: done · Right: edit · Menu: new";
 pub const NO_TASKS: &str = "No tasks";
 pub const DONE: &str = "Done";
 pub const OVERDUE: &str = "overdue";
@@ -39,6 +39,7 @@ pub struct TasksApp {
     focused: bool,
     today: Date,
     editor: Option<TaskEditor>,
+    menu: Option<Menu>,
     message: Option<String>,
 }
 
@@ -55,6 +56,7 @@ impl TasksApp {
             focused: false,
             today: Date { year: 1970, month: 1, day: 1 },
             editor: None,
+            menu: None,
             message: None,
         }
     }
@@ -194,21 +196,43 @@ impl TasksApp {
             }
             Key::LeftNext | Key::RightNext => self.page_by(1),
             Key::LeftPrev | Key::RightPrev => self.page_by(-1),
-            Key::Menu => self.open_editor(TaskEditor::new_task()),
-            Key::Select | Key::Right => match current {
+            Key::Menu => {
+                self.menu = Some(Menu::default());
+                AppAction::Redraw
+            }
+            Key::Select => match current {
                 Row::New => self.open_editor(TaskEditor::new_task()),
-                Row::Task { uid, done } if key == Key::Select => self.toggle(&uid, done),
-                Row::Task { uid, .. } => {
-                    let task = self.agenda.borrow().tasks.tasks().iter().find(|t| t.uid == uid).cloned();
-                    match task {
-                        Some(t) => self.open_editor(TaskEditor::edit(&t)),
-                        None => AppAction::Redraw,
-                    }
-                }
+                Row::Task { uid, done } => self.toggle(&uid, done),
                 Row::Note => AppAction::None,
             },
-            // Back, Left, Home and the rest are the layout's.
+            // Back, Home and the rest are the layout's.
             _ => AppAction::None,
+        }
+    }
+
+    /// On a task: edit it first, for it is what the cursor is on.
+    fn menu_rows(&self) -> Vec<ListRow> {
+        let new = action(NEW_TASK);
+        if self.selected_uid().is_some() { vec![action(EDIT_TASK), new] } else { vec![new] }
+    }
+
+    fn menu_key(&mut self, mut menu: Menu, key: Key) -> AppAction {
+        let rows = self.menu_rows();
+        let event = menu.on_key(key, rows.len());
+        self.menu = matches!(event, MenuEvent::Moved | MenuEvent::None).then_some(menu);
+        match event {
+            MenuEvent::Moved => AppAction::RedrawQuiet,
+            MenuEvent::None => AppAction::None,
+            MenuEvent::Closed => AppAction::Redraw,
+            MenuEvent::Chosen(i) if i + 1 == rows.len() => self.open_editor(TaskEditor::new_task()),
+            MenuEvent::Chosen(_) => {
+                let uid = self.selected_uid();
+                let task = self.agenda.borrow().tasks.tasks().iter().find(|t| Some(&t.uid) == uid.as_ref()).cloned();
+                match task {
+                    Some(t) => self.open_editor(TaskEditor::edit(&t)),
+                    None => AppAction::Redraw,
+                }
+            }
         }
     }
 
@@ -272,7 +296,10 @@ impl App for TasksApp {
         let body = draw_message(cx.canvas, cx.fonts, body, message.as_deref(), dark);
         let (_, shown) = self.rows();
         self.page = ListView::visible(body);
-        self.list.draw(cx.canvas, cx.fonts, body, &shown, self.focused, dark);
+        self.list.draw(cx.canvas, cx.fonts, body, &shown, self.focused && self.menu.is_none(), dark);
+        if let Some(menu) = &self.menu {
+            menu.draw(cx.canvas, cx.fonts, body, &self.menu_rows(), dark);
+        }
     }
 
     fn on_gesture(&mut self, g: Gesture) -> AppAction {
@@ -280,9 +307,12 @@ impl App for TasksApp {
         if self.editor.is_some() {
             return self.editor_key(key);
         }
+        if let Some(menu) = self.menu {
+            return self.menu_key(menu, key);
+        }
         let had_message = self.message.take().is_some();
         // Keys the layout acts on keep `None`; its own redraw clears the message.
-        let layout_key = matches!(key, Key::Back | Key::Up | Key::Left | Key::Right);
+        let layout_key = matches!(key, Key::Back | Key::Up);
         match self.list_key(key) {
             AppAction::None if had_message && !layout_key => AppAction::Redraw,
             a => a,
@@ -302,6 +332,7 @@ impl App for TasksApp {
     fn set_focused(&mut self, focused: bool) {
         self.focused = focused;
         if !focused {
+            self.menu = None;
             self.message = None;
         }
     }

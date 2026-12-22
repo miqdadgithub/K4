@@ -98,15 +98,16 @@ impl KbSim {
             self.col -= 1;
         }
     }
-    /// Deletes `n` characters, then types `text` (letters; capitals via Shift).
+    /// Deletes the `n` characters there are, then types `text` (letters; the first is a
+    /// capital by itself, later capitals via Shift).
     fn keys(&mut self, delete: usize, text: &str) -> Vec<Key> {
         let mut out = Vec::new();
         if delete > 0 {
             self.goto(4, 3, &mut out);
             out.extend(std::iter::repeat_n(Key::Select, delete));
         }
-        for ch in text.chars() {
-            if ch.is_ascii_uppercase() {
+        for (i, ch) in text.chars().enumerate() {
+            if i > 0 && ch.is_ascii_uppercase() {
                 self.goto(4, 0, &mut out);
                 out.push(Key::Select);
             }
@@ -134,6 +135,8 @@ fn add_weekly_event_through_the_ui() {
     let mut app = app_at(&agenda, at(d(2026, 12, 7), 9));
     assert_eq!(app.selected_day(), d(2026, 12, 7));
     assert_eq!(app.on_gesture(tap(Key::Menu)), AppAction::Redraw);
+    assert!(!app.editing(), "the menu first");
+    assert_eq!(app.on_gesture(tap(Key::Select)), AppAction::Redraw);
     assert!(app.editing());
     retitle(&mut app, 0, "Gym");
     app.on_gesture(tap(Key::Down)); // Date
@@ -417,7 +420,7 @@ fn crowded_day_and_unset_clock() {
         }
     }
     // The grid goes back before 1970 without trouble; an editor opens and renders.
-    press(&mut app, &[Key::Back, Key::Left, Key::Up, Key::LeftPrev, Key::Menu]);
+    press(&mut app, &[Key::Back, Key::Left, Key::Up, Key::LeftPrev, Key::Menu, Key::Select]);
     assert!(app.editing());
     render_at(&mut app, EPOCH);
 }
@@ -430,20 +433,20 @@ fn new_event_defaults() {
     let mut now = at(d(2026, 12, 14), 14);
     now.minute = 32;
     let mut app = app_at(&agenda, now);
-    app.on_gesture(tap(Key::Menu));
+    press(&mut app, &[Key::Menu, Key::Select]); // Menu → New event
     retitle(&mut app, 0, "a");
     press(&mut app, &[Key::Down; 5]); // Date, Time, Length, Repeats, Save
     app.on_gesture(tap(Key::Select));
     // Another day → 09:00.
-    press(&mut app, &[Key::Right, Key::Menu]);
+    press(&mut app, &[Key::Right, Key::Menu, Key::Select]);
     retitle(&mut app, 0, "b");
     press(&mut app, &[Key::Down; 5]);
     app.on_gesture(tap(Key::Select));
     let cal = &agenda.borrow().calendar;
     let a = &cal.on(d(2026, 12, 14))[0];
-    assert_eq!((a.summary.as_str(), a.time, a.repeating), ("a", Some((t(15, 0), t(16, 0))), false));
+    assert_eq!((a.summary.as_str(), a.time, a.repeating), ("A", Some((t(15, 0), t(16, 0))), false));
     let b = &cal.on(d(2026, 12, 15))[0];
-    assert_eq!((b.summary.as_str(), b.time), ("b", Some((t(9, 0), t(10, 0)))));
+    assert_eq!((b.summary.as_str(), b.time), ("B", Some((t(9, 0), t(10, 0)))));
 }
 
 #[test]
@@ -455,7 +458,7 @@ fn read_only_calendar_turns_editing_off() {
     let agenda = agenda(&root);
     let mut app = app_at(&agenda, at(d(2026, 12, 14), 8));
     assert_eq!(app.message(), Some("calendar.ics could not be read; editing is off"));
-    app.on_gesture(tap(Key::Menu));
+    press(&mut app, &[Key::Menu, Key::Select]); // Menu → New event
     assert!(!app.editing());
     render_at(&mut app, at(d(2026, 12, 14), 8));
     assert_eq!(fs::read(paths.calendar_file()).unwrap(), vec![0xff, 0xfe, 0x00]);
@@ -466,11 +469,28 @@ fn back_in_editor_discards() {
     let root = TempRoot::new("discard");
     let agenda = agenda(&root);
     let mut app = app_at(&agenda, at(d(2026, 12, 14), 8));
-    app.on_gesture(tap(Key::Menu));
+    press(&mut app, &[Key::Menu, Key::Select]); // Menu → New event
     retitle(&mut app, 0, "x");
+    // A changed form asks first.
+    assert_eq!(app.on_gesture(tap(Key::Back)), AppAction::RedrawQuiet);
+    assert!(app.editing() && app.message().is_some());
     assert_eq!(app.on_gesture(tap(Key::Back)), AppAction::Redraw);
     assert!(!app.editing());
     assert!(agenda.borrow().calendar.events().is_empty());
+}
+
+#[test]
+fn the_menu_goes_back_to_today_and_closes() {
+    let root = TempRoot::new("menu");
+    let agenda = agenda(&root);
+    let mut app = app_at(&agenda, at(d(2026, 12, 14), 8));
+    press(&mut app, &[Key::RightNext, Key::Down]);
+    assert_ne!(app.selected_day(), d(2026, 12, 14));
+    press(&mut app, &[Key::Menu, Key::Back]);
+    assert_ne!(app.selected_day(), d(2026, 12, 14), "closed, nothing chosen");
+    press(&mut app, &[Key::Menu, Key::Down, Key::Select]);
+    assert_eq!(app.selected_day(), d(2026, 12, 14));
+    render_at(&mut app, at(d(2026, 12, 14), 8));
 }
 
 #[test]
@@ -487,6 +507,7 @@ fn calendar_tab_in_the_shell() {
     shell.on_gesture(tap(Key::Right)); // moves the day, not the tab
     assert_eq!(shell.tab_titles()[shell.selected()], "Calendar");
     shell.on_gesture(tap(Key::Menu));
+    shell.on_gesture(tap(Key::Select)); // New event
     shell.render();
     // Home keeps the editor; coming back finds it.
     shell.on_gesture(tap(Key::Home));
@@ -505,7 +526,7 @@ fn calendar_tab_in_the_shell() {
     {
         let cal = &agenda.borrow().calendar;
         assert_eq!(cal.events().len(), 1);
-        assert_eq!(cal.events()[0].summary, "q");
+        assert_eq!(cal.events()[0].summary, "Q");
         assert_eq!(cal.events()[0].date, d(2026, 12, 15));
     }
     // Back on the grid unfocuses; Left/Right switch tabs again.
@@ -574,7 +595,7 @@ fn failed_save_keeps_the_editor_with_the_reason() {
     fs::create_dir_all(paths.data_dir().join("calendar.ics.tmp")).unwrap();
     let agenda = agenda(&root);
     let mut app = app_at(&agenda, at(d(2026, 12, 14), 9));
-    app.on_gesture(tap(Key::Menu));
+    press(&mut app, &[Key::Menu, Key::Select]); // Menu → New event
     retitle(&mut app, 0, "x");
     press(&mut app, &[Key::Down; 5]);
     assert_eq!(app.on_gesture(tap(Key::Select)), AppAction::Redraw);

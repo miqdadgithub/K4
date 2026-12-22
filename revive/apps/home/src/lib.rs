@@ -7,6 +7,7 @@ pub mod covers;
 pub mod editor;
 pub mod event_choices;
 pub mod event_editor;
+pub mod menu;
 pub mod placeholder;
 pub mod settings_app;
 mod settings_rows;

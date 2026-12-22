@@ -87,8 +87,8 @@ fn add_task_through_the_ui() {
     shell.on_gesture(tap(Key::Down)); // Due
     shell.on_gesture(tap(Key::Down)); // Save
     shell.on_gesture(tap(Key::Select));
-    assert_eq!(agenda.borrow().tasks.tasks()[0].summary, "milk");
-    assert!(fs::read_to_string(paths.tasks_file()).unwrap().contains("SUMMARY:milk"));
+    assert_eq!(agenda.borrow().tasks.tasks()[0].summary, "Milk");
+    assert!(fs::read_to_string(paths.tasks_file()).unwrap().contains("SUMMARY:Milk"));
     shell.render();
 }
 
@@ -188,7 +188,7 @@ fn editor_survives_leaving_the_tab() {
     for k in [Key::Menu, Key::Down, Key::Down, Key::Select] {
         shell.on_gesture(tap(k));
     }
-    assert_eq!(agenda.borrow().tasks.tasks()[0].summary, "milk");
+    assert_eq!(agenda.borrow().tasks.tasks()[0].summary, "Milk");
 }
 
 struct FakeDisplay(Vec<(Rect, Refresh)>);
@@ -239,14 +239,16 @@ fn typing_and_list_moves_never_flash() {
 }
 
 #[test]
-fn right_edits_and_delete_needs_confirmation() {
+fn menu_edits_and_delete_needs_confirmation() {
     let root = TempRoot::new("edit");
     let agenda = agenda(&root);
     add(&agenda, "bread", None);
     let mut app = TasksApp::new(agenda.clone());
     app.set_focused(true);
     assert_eq!(app.on_gesture(tap(Key::Down)), AppAction::RedrawQuiet);
-    assert_eq!(app.on_gesture(tap(Key::Right)), AppAction::Redraw);
+    assert_eq!(app.on_gesture(tap(Key::Right)), AppAction::None);
+    assert_eq!(app.on_gesture(tap(Key::Menu)), AppAction::Redraw);
+    assert_eq!(app.on_gesture(tap(Key::Select)), AppAction::Redraw); // Edit task
     assert!(app.editing());
     press(&mut app, &[Key::Down, Key::Down, Key::Down, Key::Select]); // Delete
     assert_eq!(agenda.borrow().tasks.tasks().len(), 1);
@@ -265,9 +267,10 @@ fn back_in_editor_discards() {
     press(&mut app, &[Key::Select, Key::Select]);
     press(&mut app, &MILK);
     // Back in the keyboard returns to the form; Back in the form discards.
+    assert_eq!(app.on_gesture(tap(Key::Back)), AppAction::RedrawQuiet, "typed text: asks first");
     assert_eq!(app.on_gesture(tap(Key::Back)), AppAction::Redraw);
     assert!(app.editing());
-    assert_eq!(app.on_gesture(tap(Key::Back)), AppAction::Redraw);
+    assert_eq!(app.on_gesture(tap(Key::Back)), AppAction::Redraw, "nothing kept: leaves at once");
     assert!(!app.editing());
     assert!(agenda.borrow().tasks.tasks().is_empty());
     // Back in the list is left to the layout (unfocus); so are Up at the top and Left.
@@ -282,7 +285,7 @@ fn empty_title_is_not_saved() {
     let agenda = agenda(&root);
     let mut app = TasksApp::new(agenda.clone());
     app.set_focused(true);
-    press(&mut app, &[Key::Menu, Key::Down, Key::Down, Key::Select]); // New task → Save
+    press(&mut app, &[Key::Menu, Key::Select, Key::Down, Key::Down, Key::Select]); // New task → Save
     assert!(agenda.borrow().tasks.tasks().is_empty());
     assert!(app.editing());
     assert_eq!(app.message(), Some("Title is empty"));
@@ -362,8 +365,8 @@ fn many_long_tasks_render_inside_content() {
     assert_eq!(app.on_gesture(tap(Key::LeftPrev)), AppAction::RedrawQuiet);
     // Editing a 120-character title renders inside CONTENT too.
     press(&mut app, &[Key::Up, Key::Up, Key::Up, Key::Up]);
-    app.on_gesture(tap(Key::Right));
-    app.on_gesture(tap(Key::Select));
+    press(&mut app, &[Key::Menu, Key::Select, Key::Select]);
+    assert!(app.editing());
     let c = render(&mut app);
     for y in (0..CONTENT.y as u32).chain((CONTENT.y + CONTENT.h) as u32..800) {
         for x in 0..600u32 {

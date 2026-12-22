@@ -2,8 +2,8 @@
 //! then tasks due that day), with the event editor.
 //!
 //! Keys with the grid focused: arrows move the day (crossing months), page keys move a
-//! month, Select goes into the agenda, Menu starts a new event on the selected day, Back
-//! leaves (the layout unfocuses). In the agenda: Up/Down move (Up on the first row goes
+//! month, Select goes into the agenda, Menu offers a new event on the selected day and going
+//! back to today, Back leaves (the layout unfocuses). In the agenda: Up/Down move (Up on the first row goes
 //! back to the grid), Select edits an event or ticks a task, Back goes to the grid.
 //!
 //! Cursor moves answer `RedrawQuiet`; opening or closing the editor, month changes, saves,
@@ -16,14 +16,17 @@ use revive_core::{App, AppAction, Gesture, LocalTime, RenderCx};
 use crate::agenda::{Agenda, SharedAgenda};
 use crate::editor::draw_message;
 use crate::event_choices::time_label;
-use crate::event_editor::{EventEditor, EventOutcome, ALL_DAY, WEEKDAY_LETTERS};
+use crate::event_editor::{EventEditor, EventOutcome, ALL_DAY, NEW_EVENT, WEEKDAY_LETTERS};
+use crate::menu::{action, Menu, MenuEvent, HINT};
 use crate::tasks::READ_ONLY as TASKS_READ_ONLY;
 use crate::today::MUTED;
 
-pub const HINT: &str = "Menu: new event";
+pub const GO_TO_TODAY: &str = "Go to today";
 pub const READ_ONLY: &str = "calendar.ics could not be read; editing is off";
 /// Marks a repeating event in the agenda.
 pub const REPEATS_MARK: &str = " ↻";
+
+const MENU: [&str; 2] = [NEW_EVENT, GO_TO_TODAY];
 
 pub const CELL_W: i32 = 80;
 pub const CELL_H: i32 = 44;
@@ -48,6 +51,7 @@ pub struct CalendarApp {
     list: ListView,
     clock_24h: bool,
     editor: Option<EventEditor>,
+    menu: Option<Menu>,
     message: Option<String>,
 }
 
@@ -70,6 +74,7 @@ impl CalendarApp {
             list: ListView::default(),
             clock_24h: true,
             editor: None,
+            menu: None,
             message: None,
         }
     }
@@ -168,7 +173,10 @@ impl CalendarApp {
                 self.list = ListView::default();
                 AppAction::RedrawQuiet
             }
-            Key::Menu => self.open_new(),
+            Key::Menu => {
+                self.menu = Some(Menu::default());
+                AppAction::Redraw
+            }
             // Back (and the rest) are the layout's.
             _ => AppAction::None,
         }
@@ -196,7 +204,10 @@ impl CalendarApp {
             }
             Key::Down => AppAction::None,
             Key::Back => self.back_to_grid(),
-            Key::Menu => self.open_new(),
+            Key::Menu => {
+                self.menu = Some(Menu::default());
+                AppAction::Redraw
+            }
             Key::Select => match rows[self.list.selected].0.clone() {
                 Row::Event(uid) => {
                     let event = self.agenda.borrow().calendar.events().iter().find(|e| e.uid == uid).cloned();
@@ -208,12 +219,29 @@ impl CalendarApp {
                 Row::Task { uid, done } => self.toggle(&uid, done),
             },
             // Left/Right and the page keys move the day from the agenda too.
-            _ => {
+            Key::Left | Key::Right | Key::LeftNext | Key::LeftPrev | Key::RightNext | Key::RightPrev => {
                 self.in_list = false;
                 match self.grid_key(key) {
                     AppAction::None => AppAction::RedrawQuiet,
                     a => a,
                 }
+            }
+            _ => AppAction::None,
+        }
+    }
+
+    fn menu_key(&mut self, mut menu: Menu, key: Key) -> AppAction {
+        let event = menu.on_key(key, MENU.len());
+        self.menu = matches!(event, MenuEvent::Moved | MenuEvent::None).then_some(menu);
+        match event {
+            MenuEvent::Moved => AppAction::RedrawQuiet,
+            MenuEvent::None => AppAction::None,
+            MenuEvent::Closed => AppAction::Redraw,
+            MenuEvent::Chosen(0) => self.open_new(),
+            MenuEvent::Chosen(_) => {
+                self.in_list = false;
+                self.select(self.today);
+                AppAction::Redraw
             }
         }
     }
@@ -369,6 +397,9 @@ impl App for CalendarApp {
         let list_area = Rect { y: below.y + DAY_LABEL_H, h: below.h - DAY_LABEL_H, ..below };
         let rows = self.agenda_rows(self.selected);
         self.list.draw(cx.canvas, cx.fonts, list_area, &rows, self.focused && self.in_list, dark);
+        if let Some(menu) = &self.menu {
+            menu.draw(cx.canvas, cx.fonts, body, &MENU.map(action), dark);
+        }
     }
 
     fn on_gesture(&mut self, g: Gesture) -> AppAction {
@@ -376,10 +407,13 @@ impl App for CalendarApp {
         if self.editor.is_some() {
             return self.editor_key(key);
         }
+        if let Some(menu) = self.menu {
+            return self.menu_key(menu, key);
+        }
         let had_message = self.message.take().is_some();
         let action = if self.in_list { self.list_key(key) } else { self.grid_key(key) };
         // Keys the layout acts on keep `None`; its own redraw clears the message.
-        let layout_key = matches!(key, Key::Back | Key::Up | Key::Left | Key::Right);
+        let layout_key = matches!(key, Key::Back | Key::Up);
         match action {
             AppAction::None if had_message && !layout_key => AppAction::Redraw,
             a => a,
@@ -412,6 +446,7 @@ impl App for CalendarApp {
         }
         if !focused {
             self.in_list = false;
+            self.menu = None;
             self.message = None;
         }
     }

@@ -1,7 +1,7 @@
 //! Editor plumbing shared by the Tasks (and later Calendar) editors: the on-screen keyboard
 //! for a text field, the date choice row, the one-line message strip, delete confirmation,
 //! and the task editor itself.
-use ink_ui::{draw_form, draw_header, Canvas, Fonts, FormRow, Keyboard, KeyboardEvent, TextStyle, Weight, KEYBOARD_H, MARGIN};
+use ink_ui::{draw_form, draw_header, Canvas, Caps, Fonts, FormRow, Keyboard, KeyboardEvent, TextStyle, Weight, KEYBOARD_H, MARGIN};
 use k4_platform::{Key, Rect};
 use revive_cal::{format_short_date, Date, Task};
 
@@ -12,7 +12,9 @@ pub const DELETE: &str = "Delete";
 pub const NEW_TASK: &str = "New task";
 pub const EDIT_TASK: &str = "Edit task";
 const FORM_HINT: &str = "Back: discard";
-pub const KEYBOARD_HINT: &str = "Menu: done · Back: cancel";
+pub const KEYBOARD_HINT: &str = "Page: space, delete · Menu: done";
+/// Shown on the first Back in a form or keyboard with something to lose.
+pub const DISCARD_CONFIRM: &str = "Not saved. Back again: throw it away";
 
 /// Height of the message strip under a header.
 pub const MESSAGE_H: i32 = 36;
@@ -72,11 +74,18 @@ pub fn step_due(due: Option<Date>, today: Date, delta: i32) -> Option<Date> {
 #[derive(Default)]
 pub struct TextInput {
     keyboard: Option<Keyboard>,
+    /// The text it opened with.
+    before: String,
+    /// Back was pressed once with changed text.
+    asking: bool,
 }
 
 impl TextInput {
-    pub fn open(&mut self, text: &str) {
-        self.keyboard = Some(Keyboard::new(text));
+    pub fn open(&mut self, text: &str, caps: Caps) {
+        let keyboard = Keyboard::with_caps(text, caps);
+        self.before = keyboard.text.clone();
+        self.asking = false;
+        self.keyboard = Some(keyboard);
     }
 
     pub fn is_open(&self) -> bool {
@@ -84,11 +93,17 @@ impl TextInput {
     }
 
     /// Feeds a key to the open keyboard. Done (Menu) stores the text into `target` and
-    /// closes; Cancel (Back) closes and leaves `target` as it was. Returns true if the
+    /// closes; Cancel (Back) closes and leaves `target` as it was, asking first if the text
+    /// changed. Returns true if the
     /// keyboard closed (a big screen change) rather than just moved or typed.
     pub fn on_key(&mut self, key: Key, target: &mut String) -> bool {
         let Some(kb) = &mut self.keyboard else { return false };
+        let asked = std::mem::take(&mut self.asking);
         match kb.on_key(key) {
+            KeyboardEvent::Cancel if !asked && kb.text != self.before => {
+                self.asking = true;
+                false
+            }
             KeyboardEvent::Done => {
                 *target = kb.text.clone();
                 self.keyboard = None;
@@ -105,7 +120,12 @@ impl TextInput {
     /// Draws the keyboard (if open) at `keyboard_area(content)`.
     pub fn draw(&self, c: &mut Canvas, f: &Fonts, content: Rect, darkness: u8) {
         if let Some(kb) = &self.keyboard {
-            kb.draw(c, f, keyboard_area(content), darkness);
+            let area = keyboard_area(content);
+            kb.draw(c, f, area, darkness);
+            if self.asking {
+                let strip = Rect { x: content.x, y: area.y - MESSAGE_H, w: content.w, h: MESSAGE_H };
+                draw_message(c, f, strip, Some(DISCARD_CONFIRM), darkness);
+            }
         }
     }
 }
@@ -140,11 +160,12 @@ pub struct TaskEditor {
     row: usize,
     input: TextInput,
     confirm_delete: bool,
+    confirm_discard: bool,
 }
 
 impl TaskEditor {
     pub fn new_task() -> Self {
-        TaskEditor { original: None, title: String::new(), due: None, row: 0, input: TextInput::default(), confirm_delete: false }
+        TaskEditor { original: None, title: String::new(), due: None, row: 0, input: TextInput::default(), confirm_delete: false, confirm_discard: false }
     }
 
     pub fn edit(t: &Task) -> Self {
@@ -153,6 +174,11 @@ impl TaskEditor {
 
     pub fn is_new(&self) -> bool {
         self.original.is_none()
+    }
+
+    fn changed(&self) -> bool {
+        let (title, due) = self.original.as_ref().map_or(("", None), |t| (t.summary.as_str(), t.due));
+        self.title != title || self.due != due
     }
 
     fn fields(&self) -> &'static [Field] {
@@ -171,7 +197,12 @@ impl TaskEditor {
         let fields = self.fields();
         let field = fields[self.row.min(fields.len() - 1)];
         let armed = std::mem::take(&mut self.confirm_delete);
+        let discard = std::mem::take(&mut self.confirm_discard);
         match key {
+            Key::Back if self.changed() && !discard => {
+                self.confirm_discard = true;
+                *message = Some(DISCARD_CONFIRM.into());
+            }
             Key::Back => return EditorOutcome::Discard,
             Key::Up => self.row = self.row.saturating_sub(1),
             Key::Down => self.row = (self.row + 1).min(fields.len() - 1),
@@ -180,7 +211,7 @@ impl TaskEditor {
             }
             Key::Select => match field {
                 Field::Title => {
-                    self.input.open(&self.title);
+                    self.input.open(&self.title, Caps::First);
                     return EditorOutcome::Redraw;
                 }
                 Field::Due => {}
@@ -276,8 +307,12 @@ mod tests {
         let mut msg = None;
         e.on_key(Key::Select, today, &mut msg);
         e.on_key(Key::Select, today, &mut msg); // types 'q'
-        e.on_key(Key::Back, today, &mut msg);
+        assert_eq!(e.on_key(Key::Back, today, &mut msg), EditorOutcome::Quiet, "asks first");
+        assert_eq!(e.on_key(Key::Back, today, &mut msg), EditorOutcome::Redraw);
         assert_eq!(e.title, "bread");
+        // Nothing changed: Back leaves at once.
+        e.on_key(Key::Select, today, &mut msg);
+        assert_eq!(e.on_key(Key::Back, today, &mut msg), EditorOutcome::Redraw);
         e.on_key(Key::Select, today, &mut msg);
         e.on_key(Key::Select, today, &mut msg);
         e.on_key(Key::Menu, today, &mut msg);
@@ -287,6 +322,25 @@ mod tests {
             assert_eq!(e.on_key(k, today, &mut msg), EditorOutcome::Quiet);
         }
         assert_eq!(e.on_key(Key::Select, today, &mut msg), EditorOutcome::Delete("u".into()));
+    }
+
+    #[test]
+    fn leaving_a_changed_form_asks_first() {
+        let today = d(2026, 12, 11);
+        let mut msg = None;
+        assert_eq!(TaskEditor::new_task().on_key(Key::Back, today, &mut msg), EditorOutcome::Discard);
+        let mut e = TaskEditor::new_task();
+        press_all(&mut e, &[Key::Down, Key::Right, Key::Back], today, &mut msg);
+        assert_eq!(msg.as_deref(), Some(DISCARD_CONFIRM));
+        // Any other key takes it back.
+        press_all(&mut e, &[Key::Up, Key::Back], today, &mut msg);
+        assert_eq!(e.on_key(Key::Back, today, &mut msg), EditorOutcome::Discard);
+    }
+
+    fn press_all(e: &mut TaskEditor, keys: &[Key], today: Date, msg: &mut Option<String>) {
+        for &k in keys {
+            assert_eq!(e.on_key(k, today, msg), EditorOutcome::Quiet);
+        }
     }
 
     #[test]

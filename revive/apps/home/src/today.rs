@@ -365,7 +365,7 @@ impl App for TodayApp {
         let Gesture::Tap(key) = g else { return AppAction::None };
         let had_message = self.message.take().is_some();
         // Keys the layout acts on keep `None`; its own redraw clears the message.
-        let layout_key = matches!(key, Key::Back | Key::Up | Key::Left | Key::Right);
+        let layout_key = matches!(key, Key::Back | Key::Up);
         match self.key(key) {
             AppAction::None if had_message && !layout_key => AppAction::Redraw,
             a => a,

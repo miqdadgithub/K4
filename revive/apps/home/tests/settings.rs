@@ -297,15 +297,17 @@ fn name_is_typed_with_the_keyboard() {
     assert!(a.editing());
     render(&mut a, &Settings::default());
     assert_eq!(tap(&mut a, Key::Select), AppAction::RedrawQuiet); // types 'q'
-    // Back cancels: no change.
+    // Back asks, then cancels: no change.
+    assert_eq!(tap(&mut a, Key::Back), AppAction::RedrawQuiet);
+    render(&mut a, &Settings::default());
     assert_eq!(tap(&mut a, Key::Back), AppAction::Redraw);
     assert!(!a.editing());
     assert_eq!(a.settings().user_name, "");
     tap(&mut a, Key::Select);
     tap(&mut a, Key::Select);
     let s = changed(tap(&mut a, Key::Menu));
-    assert_eq!(s.user_name, "q");
-    assert_eq!(detail(&mut a, "Your name").as_deref(), Some("q"));
+    assert_eq!(s.user_name, "Q");
+    assert_eq!(detail(&mut a, "Your name").as_deref(), Some("Q"));
 }
 
 #[test]
@@ -346,7 +348,7 @@ fn darkness_change_redraws_the_sample_and_everything_else() {
     let sample_y = CONTENT.y + 52 + 7 * 56;
     assert!(differs(sample_y, sample_y + 56), "sample redrawn");
     assert!(differs(0, 44), "top bar redrawn too");
-    assert_eq!(load_settings(&root.paths().settings()).text_darkness, 8);
+    assert_eq!(load_settings(&root.paths().settings()).text_darkness, 9);
 }
 
 // ---------------------------------------------------------------- sub-pages

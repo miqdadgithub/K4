@@ -16,6 +16,7 @@ use k4_platform::{DeviceStatus, Key, Rect, System};
 use revive_core::{write_atomic, App, AppAction, AppManifest, Gesture, Handoff, LocationMode, Paths, Power, RenderCx, Settings, TempUnit};
 
 use crate::editor::{draw_message, TextInput, KEYBOARD_HINT};
+use ink_ui::Caps;
 use crate::settings_rows::Row;
 pub use crate::settings_rows::SAMPLE;
 use crate::today::MUTED;
@@ -46,6 +47,8 @@ pub struct SettingsApp {
     list: ListView,
     /// The main list's position while a sub-page is open.
     main_list: ListView,
+    /// Rows per page at the last render.
+    shown: usize,
     focused: bool,
     input: TextInput,
     typing: Typing,
@@ -68,6 +71,7 @@ impl SettingsApp {
             page: Page::Main,
             list: ListView::default(),
             main_list: ListView::default(),
+            shown: 1,
             focused: false,
             input: TextInput::default(),
             typing: Typing::Name,
@@ -243,7 +247,7 @@ impl SettingsApp {
         self.input.open(match typing {
             Typing::Name => &self.settings.user_name,
             Typing::City => &self.settings.location_name,
-        });
+        }, Caps::Words);
         AppAction::Redraw
     }
 
@@ -252,7 +256,7 @@ impl SettingsApp {
         if !self.input.on_key(key, &mut text) {
             return AppAction::RedrawQuiet;
         }
-        // Back cancels; Done (Menu, or the Done key) stored the text.
+        // Back threw the text away; Done (Menu, or the Done key) stored it.
         if key == Key::Back {
             return AppAction::Redraw;
         }
@@ -327,6 +331,12 @@ impl SettingsApp {
         let row = rows[self.list.selected];
         match key {
             Key::Up | Key::Down => self.step(key == Key::Down, &rows),
+            Key::LeftNext | Key::RightNext | Key::LeftPrev | Key::RightPrev => {
+                let before = self.list.selected;
+                self.list.page(if matches!(key, Key::LeftNext | Key::RightNext) { 1 } else { -1 }, rows.len(), self.shown);
+                self.settle(&rows);
+                if self.list.selected == before { AppAction::None } else { AppAction::RedrawQuiet }
+            }
             Key::Back | Key::Left if self.page != Page::Main => self.close_page(),
             // Kept on every row: Left/Right never switch tabs from inside Settings.
             Key::Left | Key::Right => match self.change(row, key == Key::Right) {
@@ -370,6 +380,7 @@ impl App for SettingsApp {
         let body = draw_message(cx.canvas, cx.fonts, body, self.message.as_deref(), dark);
         let kinds = self.kinds();
         self.settle(&kinds);
+        self.shown = ListView::visible(body);
         let shown = self.rows(cx.status);
         // A page with nothing to choose ("No apps installed") shows no cursor.
         let cursor = self.focused && kinds[self.list.selected].selectable();
@@ -389,7 +400,7 @@ impl App for SettingsApp {
             _ => AppAction::None,
         };
         // Keys the layout acts on keep `None`; its own redraw clears the message.
-        let layout_key = matches!(g, Gesture::Tap(Key::Back | Key::Up | Key::Left | Key::Right));
+        let layout_key = matches!(g, Gesture::Tap(Key::Back | Key::Up));
         match action {
             AppAction::None if had_message && !layout_key => AppAction::Redraw,
             a => a,

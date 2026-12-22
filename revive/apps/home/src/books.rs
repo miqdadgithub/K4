@@ -6,7 +6,7 @@
 //! place is kept across a hand-off (`books_place`); the sort order (`books_sort`) and the
 //! view, a list or a grid of covers (`books_view`), are settings. The `Library` is shared
 //! with the Home tab's CONTINUE READING card.
-use ink_ui::{draw_card, draw_header, Canvas, Fonts, Icon, ListRow, ListView, RowStyle, HEADER_TITLE, MARGIN, ROW_H};
+use ink_ui::{draw_header, Canvas, Fonts, Icon, ListRow, ListView, RowStyle, HEADER_TITLE, MARGIN};
 use k4_platform::{Key, Rect};
 use revive_core::books::{read_folder, scan_books, sort_books, Book, BooksPlace, Folder, DONE_AT};
 use revive_core::{App, AppAction, AppManifest, Gesture, Handoff, RenderCx, Settings};
@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use crate::covers::{cell, draw_tile, Covers, Tile, COLUMNS, PER_PAGE};
 use crate::editor::draw_message;
+use crate::menu::{action, Menu, MenuEvent};
 
 pub const KOREADER_ID: &str = "koreader";
 pub const NOT_INSTALLED: &str = "KOReader is not installed";
@@ -29,9 +30,8 @@ pub const UNTITLED_FOLDER: &str = "Untitled folder";
 pub const SORT_BY: &str = "Sort by";
 pub const VIEW: &str = "View";
 /// Shown at the top level only; in folders the path gets the whole header.
-pub const HINT: &str = "Menu: options";
+pub use crate::menu::HINT;
 const SEPARATOR: &str = " › ";
-const MENU_ROWS: usize = 3;
 /// The Home tab looks for new books at most this often; focusing the Books tab looks at once.
 pub const RESCAN_EVERY: Duration = Duration::from_secs(60);
 
@@ -158,8 +158,7 @@ pub struct BooksApp {
     /// The shell's settings, for the sort order and the view, and to change them.
     settings: Settings,
     covers: Covers,
-    /// The menu is open with this row selected.
-    menu: Option<usize>,
+    menu: Option<Menu>,
     /// Rows per page at the last render.
     page: usize,
     focused: bool,
@@ -234,7 +233,7 @@ impl BooksApp {
         vec![
             ListRow { text: VIEW.into(), detail: Some(view.into()), ..Default::default() },
             ListRow { text: SORT_BY.into(), detail: Some(sort.into()), ..Default::default() },
-            ListRow { text: OPEN_LIBRARY.into(), ..Default::default() },
+            action(OPEN_LIBRARY),
         ]
     }
 
@@ -313,36 +312,34 @@ impl BooksApp {
         }
     }
 
-    fn menu_key(&mut self, at: usize, key: Key) -> AppAction {
-        match key {
-            Key::Up | Key::Down => {
-                self.menu = Some(if key == Key::Up { at.saturating_sub(1) } else { (at + 1).min(MENU_ROWS - 1) });
-                AppAction::RedrawQuiet
-            }
+    fn menu_key(&mut self, mut menu: Menu, key: Key) -> AppAction {
+        let event = menu.on_key(key, self.menu_rows().len());
+        self.menu = Some(menu);
+        match event {
+            MenuEvent::Moved => AppAction::RedrawQuiet,
+            MenuEvent::None => AppAction::None,
             // The shell saves them and hands them back through `settings_changed`.
-            Key::Select if at == 0 => AppAction::SettingsChanged(Settings { books_covers: !self.settings.books_covers, ..self.settings.clone() }),
-            Key::Select if at == 1 => AppAction::SettingsChanged(Settings { books_by_title: !self.settings.books_by_title, ..self.settings.clone() }),
-            Key::Select => {
+            MenuEvent::Chosen(0) => AppAction::SettingsChanged(Settings { books_covers: !self.settings.books_covers, ..self.settings.clone() }),
+            MenuEvent::Chosen(1) => AppAction::SettingsChanged(Settings { books_by_title: !self.settings.books_by_title, ..self.settings.clone() }),
+            MenuEvent::Chosen(_) => {
                 self.menu = None;
                 self.open(None)
             }
-            Key::Back | Key::Menu => {
+            MenuEvent::Closed => {
                 self.menu = None;
                 AppAction::Redraw
             }
-            // Left/Right: the layout switches tabs, and losing focus closes the menu.
-            _ => AppAction::None,
         }
     }
 
     fn key(&mut self, key: Key) -> AppAction {
-        if let Some(at) = self.menu {
-            return self.menu_key(at, key);
+        if let Some(menu) = self.menu {
+            return self.menu_key(menu, key);
         }
         let len = self.entries.len().max(1);
         let before = self.list.selected.min(len - 1);
         self.list.selected = before;
-        // The grid wraps rows with Left/Right; at its edges the keys are the layout's.
+        // The grid wraps rows with Left/Right.
         let to = match (self.settings.books_covers, key) {
             (true, Key::Left) => before.checked_sub(1),
             (true, Key::Right) => Some(before + 1).filter(|&i| i < len),
@@ -354,7 +351,7 @@ impl BooksApp {
             (_, Key::LeftPrev | Key::RightPrev) => Some(before.saturating_sub(self.page)),
             (_, Key::Back) => return self.up(),
             (_, Key::Menu) => {
-                self.menu = Some(0);
+                self.menu = Some(Menu::default());
                 return AppAction::Redraw;
             }
             (_, Key::Select) => {
@@ -371,7 +368,7 @@ impl BooksApp {
                     None => AppAction::None,
                 }
             }
-            // Left and Right in the list, and the rest, are the layout's.
+            // Left and Right in the list do nothing; the rest are the layout's.
             _ => return AppAction::None,
         };
         match to {
@@ -431,11 +428,8 @@ impl App for BooksApp {
             let rows = self.rows();
             self.list.draw(cx.canvas, cx.fonts, body, &rows, self.focused && self.menu.is_none(), dark);
         }
-        if let Some(at) = self.menu {
-            let h = MENU_ROWS as i32 * ROW_H + 32;
-            let card = Rect { x: body.x + 12, y: body.y + body.h - h - 12, w: body.w - 24, h };
-            let inner = draw_card(cx.canvas, card);
-            ListView { selected: at, top: 0 }.draw(cx.canvas, cx.fonts, inner, &self.menu_rows(), true, dark);
+        if let Some(menu) = &self.menu {
+            menu.draw(cx.canvas, cx.fonts, body, &self.menu_rows(), dark);
         }
     }
 
@@ -443,7 +437,7 @@ impl App for BooksApp {
         let Gesture::Tap(key) = g else { return AppAction::None };
         let had_message = self.message.take().is_some();
         // Keys the layout acts on keep `None`; its own redraw clears the message.
-        let layout_key = matches!(key, Key::Back | Key::Up | Key::Left | Key::Right);
+        let layout_key = matches!(key, Key::Back | Key::Up);
         match self.key(key) {
             AppAction::None if had_message && !layout_key => AppAction::Redraw,
             a => a,

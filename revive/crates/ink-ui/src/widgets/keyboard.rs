@@ -1,4 +1,5 @@
-//! 5-way on-screen keyboard: arrows move the key cursor, Select types the key.
+//! 5-way on-screen keyboard: arrows move the key cursor, Select types the key, the page
+//! buttons type a space (next) and delete (previous) from anywhere.
 use crate::text::{TextStyle, Weight};
 use crate::widgets::draw_card;
 use crate::{Canvas, Fonts};
@@ -32,6 +33,16 @@ pub enum KeyboardEvent {
     Cancel,
 }
 
+/// Which letters start as capitals without pressing Shift.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Caps {
+    None,
+    /// The first one (a task, an event).
+    First,
+    /// The first of every word (a name, a city).
+    Words,
+}
+
 #[derive(Clone, Debug)]
 pub struct Keyboard {
     pub text: String,
@@ -39,12 +50,37 @@ pub struct Keyboard {
     col: usize,
     symbols: bool,
     shift: bool,
+    caps: Caps,
 }
 
 impl Keyboard {
     /// Cursor starts on `q`.
     pub fn new(initial: &str) -> Self {
-        Keyboard { text: initial.chars().take(MAX_CHARS).collect(), row: 1, col: 0, symbols: false, shift: false }
+        Self::with_caps(initial, Caps::None)
+    }
+
+    pub fn with_caps(initial: &str, caps: Caps) -> Self {
+        let text = initial.chars().take(MAX_CHARS).collect();
+        let mut k = Keyboard { text, row: 1, col: 0, symbols: false, shift: false, caps };
+        k.auto_shift();
+        k
+    }
+
+    /// Shift for the next letter, where `caps` asks for one.
+    fn auto_shift(&mut self) {
+        match self.caps {
+            Caps::None => {}
+            Caps::First => self.shift = self.text.is_empty(),
+            Caps::Words => self.shift = self.text.is_empty() || self.text.ends_with(' '),
+        }
+    }
+
+    fn delete(&mut self) -> KeyboardEvent {
+        if self.text.pop().is_none() {
+            return KeyboardEvent::None;
+        }
+        self.auto_shift();
+        KeyboardEvent::Changed
     }
 
     fn page(&self) -> &'static [&'static str; 4] {
@@ -92,6 +128,7 @@ impl Keyboard {
         if ch.is_ascii_alphabetic() {
             self.shift = false;
         }
+        self.auto_shift();
         KeyboardEvent::Changed
     }
 
@@ -99,6 +136,8 @@ impl Keyboard {
         match key {
             Key::Menu => KeyboardEvent::Done,
             Key::Back => KeyboardEvent::Cancel,
+            Key::LeftNext | Key::RightNext => self.type_char(' '),
+            Key::LeftPrev | Key::RightPrev => self.delete(),
             Key::Keyboard => {
                 self.symbols = !self.symbols;
                 self.shift = false;
@@ -128,13 +167,7 @@ impl Keyboard {
                     }
                     B_PAGE => self.on_key(Key::Keyboard),
                     B_SPACE => self.type_char(' '),
-                    B_DEL => {
-                        if self.text.pop().is_some() {
-                            KeyboardEvent::Changed
-                        } else {
-                            KeyboardEvent::None
-                        }
-                    }
+                    B_DEL => self.delete(),
                     B_DONE => KeyboardEvent::Done,
                     _ => KeyboardEvent::None,
                 }
@@ -249,6 +282,32 @@ mod tests {
     }
 
     #[test]
+    fn page_buttons_type_a_space_and_delete() {
+        let mut k = Keyboard::new("ab");
+        assert_eq!(k.on_key(Key::RightNext), KeyboardEvent::Changed);
+        assert_eq!(k.on_key(Key::LeftNext), KeyboardEvent::Changed);
+        assert_eq!(k.text, "ab  ");
+        press(&mut k, &[Key::LeftPrev, Key::RightPrev, Key::RightPrev]);
+        assert_eq!(k.text, "a");
+        press(&mut k, &[Key::LeftPrev]);
+        assert_eq!(k.on_key(Key::LeftPrev), KeyboardEvent::None);
+    }
+
+    #[test]
+    fn capitals_come_by_themselves() {
+        let mut k = Keyboard::with_caps("", Caps::Words);
+        press(&mut k, &[Key::Select, Key::Select, Key::RightNext, Key::Select, Key::Select]);
+        assert_eq!(k.text, "Qq Qq");
+        let mut k = Keyboard::with_caps("", Caps::First);
+        press(&mut k, &[Key::Select, Key::RightNext, Key::Select]);
+        assert_eq!(k.text, "Q q");
+        // Deleted down to nothing: a capital again. Shift still works by hand.
+        press(&mut k, &[Key::LeftPrev, Key::LeftPrev, Key::LeftPrev, Key::Select]);
+        assert_eq!(k.text, "Q");
+        assert!(!Keyboard::with_caps("milk", Caps::First).shift);
+    }
+
+    #[test]
     fn wrap_and_bottom_row() {
         let mut k = Keyboard::new("");
         k.on_key(Key::Left);
@@ -345,7 +404,6 @@ mod tests {
         assert_eq!(k.on_key(Key::Back), KeyboardEvent::Cancel);
         assert_eq!(k.text, "x");
         assert_eq!(k.on_key(Key::Home), KeyboardEvent::None);
-        assert_eq!(k.on_key(Key::LeftNext), KeyboardEvent::None);
     }
 
     #[test]

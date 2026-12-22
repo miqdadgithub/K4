@@ -35,10 +35,10 @@ pub trait HomeLayout {
 /// Focus model: the tab bar has focus by default. Left/Right switch tabs (wrapping) and
 /// always return focus to the tab bar; Home goes to tab 0. On a tab whose app
 /// `takes_focus()`, Down or Select move focus into the app's content; after that every
-/// gesture goes to the app first. Back and Up return focus to the tab bar, and Left/Right
-/// switch tabs, only when the app answers them with `AppAction::None` (an app with an open
-/// editor or its own Left/Right meaning keeps them). On a tab whose app does
-/// not take focus, Select is passed to the app as `Tap(Select)`.
+/// gesture goes to the app first. Back and Up return focus to the tab bar when the app
+/// answers them with `AppAction::None`; Left/Right belong to the page and never switch tabs
+/// from inside it. On a tab whose app does not take focus, Select is passed to the app as
+/// `Tap(Select)`.
 /// `Hold(Select)` is always passed to the current app, focused or not; apps with
 /// hold-to-confirm actions must ignore it while unfocused.
 /// An app answering `AppAction::SwitchTab(n)` loses focus and tab `n` is shown, counted
@@ -132,9 +132,12 @@ impl TodayTabsLayout {
         if *selected_tab >= n {
             *selected_tab = 0;
         }
-        // While focused, the app answers Left/Right/Back/Up first (an editor, a day grid);
-        // `AppAction::None` means "not mine" and the layout's own meaning applies.
-        let offered = self.focused && matches!(g, Gesture::Tap(Key::Left | Key::Right | Key::Back | Key::Up));
+        // While focused, Left/Right are the page's alone (a day grid, covers, a choice).
+        if self.focused && matches!(g, Gesture::Tap(Key::Left | Key::Right)) {
+            return apps[*selected_tab].on_gesture(g);
+        }
+        // Back and Up go to the app first; `AppAction::None` means "not mine".
+        let offered = self.focused && matches!(g, Gesture::Tap(Key::Back | Key::Up));
         if offered {
             let a = apps[*selected_tab].on_gesture(g);
             if a != AppAction::None {
@@ -239,10 +242,11 @@ mod tests {
         let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new(); let mut sel = 0;
         assert_eq!(l.on_gesture(Gesture::Tap(Key::Down), &mut apps, &mut sel), AppAction::None); assert!(!l.focused());
     }
-    #[test] fn tab_switch_leaves_focus() {
+    #[test] fn left_right_never_leave_a_page() {
         let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new(); let mut sel = 4;
         l.on_gesture(Gesture::Tap(Key::Select), &mut apps, &mut sel); assert!(l.focused());
-        l.on_gesture(Gesture::Tap(Key::Right), &mut apps, &mut sel); assert_eq!(sel, 0); assert!(!l.focused());
+        assert_eq!(l.on_gesture(Gesture::Tap(Key::Right), &mut apps, &mut sel), AppAction::None); assert_eq!(sel, 4); assert!(l.focused());
+        l.on_gesture(Gesture::Tap(Key::Back), &mut apps, &mut sel); l.on_gesture(Gesture::Tap(Key::Right), &mut apps, &mut sel); assert_eq!(sel, 0);
     }
     #[test] fn back_goes_to_app_first() {
         let log = Rc::new(RefCell::new(Vec::new())); let mut apps = five(&log); let mut l = TodayTabsLayout::new(); let mut sel = 4;
