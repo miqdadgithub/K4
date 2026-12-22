@@ -9,7 +9,9 @@ OUT="$HERE/revive/target/package"
 ZIP="$OUT/revive-k4.zip"
 KINDLE="$OUT/kindle"
 
-(cd "$HERE/revive" && cargo build --release --target "$TARGET")
+# Without the remap, error messages in the programs hold the builder's folder and login names.
+(cd "$HERE/revive" && cargo build --release --target "$TARGET" \
+    --config "target.$TARGET.rustflags=[\"--remap-path-prefix=$HOME=~\"]")
 
 rm -rf "$KINDLE" "$ZIP"
 mkdir -p "$KINDLE/revive/bin" "$KINDLE/revive/install" "$KINDLE/revive/data/calendars" "$KINDLE/revive/wallpapers" "$KINDLE/revive/screens"
