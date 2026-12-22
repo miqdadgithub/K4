@@ -3,8 +3,12 @@
 # SSH (`sh /mnt/us/extensions/revive/revive.sh install`).
 #
 # On the system partition it only adds two start-up scripts and their links; `remove` takes
-# them away again. No Amazon file is changed. The boot picture is a link in the writable part
-# of the Kindle (see system.sh).
+# them away again. No Amazon file there is changed. The boot picture is a link in the writable
+# part of the Kindle (see system.sh).
+#
+# `first-picture` is extra, nothing else calls it: the kernel shows a picture for 12 seconds
+# before any script runs. It comes from a small area that also holds the display's calibration.
+# Amazon's own tool fills that area from a folder; `off` and `remove` put Amazon's back.
 
 # Tests point this at a pretend Kindle.
 ROOT="${REVIVE_ROOT:-}"
@@ -14,6 +18,11 @@ FROM="$REVIVE/install"
 FLAG="$ROOT/var/local/revive/ENABLED"
 SKIP_AMAZON="$US/DONT_START_FRAMEWORK"
 ETC="$ROOT/etc"
+# Not the link to it: the tool removes that first.
+OURS="$ROOT/var/local/revive/screens"
+AMAZONS="$ROOT/opt/amazon/low_level_screens/600x800"
+# A copy of the picture the kernel has from us.
+KERNEL_HAS="$ROOT/var/local/revive/kernel-picture"
 # Over SSH the search path has no /usr/sbin, where mntroot is.
 [ -n "$ROOT" ] || PATH="$PATH:/usr/sbin:/sbin"
 
@@ -57,11 +66,15 @@ switch_on() {
     mkdir -p "${FLAG%/*}" && touch "$FLAG" || fail "cannot write $FLAG"
 }
 
+kernel_picture() { "$ROOT/usr/bin/install_boot_images" "$1" > /dev/null 2>&1; }
+
 # First of all when removing: from here on every start is Amazon's.
 switch_off() {
     rm -f "$FLAG" "$SKIP_AMAZON"
     [ -x "$ETC/init.d/revive-boot" ] && "$ETC/init.d/revive-boot" amazon-picture
     [ ! -e "$FLAG" ] || fail "cannot remove $FLAG"
+    [ -e "$KERNEL_HAS" ] || return 0
+    if kernel_picture "$AMAZONS"; then rm -f "$KERNEL_HAS"; else say "Amazon's first picture could not be put back."; fi
 }
 
 [ "$(id -u)" = 0 ] || [ -n "$ROOT" ] || fail "needs root"
@@ -96,6 +109,15 @@ case "$1" in
         switch_on
         say "Revive is on from the next restart."
         ;;
+    first-picture)
+        [ -e "$OURS/.revive" ] || fail "restart into Revive once, then try again"
+        if ! kernel_picture "$OURS"; then
+            kernel_picture "$AMAZONS"
+            fail "the first picture could not be replaced"
+        fi
+        cp "$OURS/splash.png" "$KERNEL_HAS"
+        say "The Kindle starts with Revive's picture now."
+        ;;
     off)
         switch_off
         say "Revive is off from the next restart."
@@ -109,7 +131,7 @@ case "$1" in
         say "Your calendar and tasks stay in the folder revive."
         ;;
     *)
-        echo "usage: revive.sh install | on | off | remove" >&2
+        echo "usage: revive.sh install | on | first-picture | off | remove" >&2
         exit 2
         ;;
 esac

@@ -37,6 +37,7 @@ fixes from the review that followed it.
 |------|-------|
 | Plan 2 walk-through on the Kindle | Adding, editing and ticking events and tasks with the 5-way pad. Covered by tests on the computer; the full walk-through on a device is still to do |
 | Long sleep | Sleeping for hours and the battery use while asleep are not measured |
+| Amazon's first picture back after Switch off or Remove | Replacing it works on a Kindle 4 ([doc](revive.md#the-first-picture)); the way back is only tested on the computer |
 | Installer from the KUAL menu | The same script works over SSH on a Kindle 4; the menu itself is only tested on the computer. Reports are very welcome |
 | Changing to a new Wi-Fi network | The list and reconnecting work on a Kindle 4; typing a new password was only tested on the computer |
 | Arabic, calendars from other programs, time zones | Tests and drawn screens on the computer |

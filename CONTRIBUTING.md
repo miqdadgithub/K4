@@ -86,6 +86,8 @@ cargo run -p revive-preview -- --screen settings --language it --out settings.pn
 
 - **Leave Amazon's files alone.** Revive must never change or delete them on a
   Kindle. That is what makes going back possible.
+  The one exception is the [first picture](docs/revive.md#the-first-picture): only when
+  the owner asks for it, with Amazon's own tool, and with a way back.
 - **Nothing that belongs to someone else.** No Amazon software, firmware or fonts,
   no jailbreak files, no copyrighted books, covers or wallpapers.
 - **Never lose the owner's data.** Calendar and tasks are saved to a new file

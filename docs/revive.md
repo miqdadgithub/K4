@@ -196,7 +196,7 @@ picture, and slot `S94`, just before the Amazon UI starts) and
 `revive-session` (slot `S97`). They use the switch
 the Kindle's own start-up already honours: if the file
 `/mnt/us/DONT_START_FRAMEWORK` exists, the Amazon UI is not started. No
-Amazon file is changed.
+Amazon file is changed there.
 
 ```mermaid
 flowchart TB
@@ -259,6 +259,7 @@ driver or change the kernel.
 | Two start-up scripts and their links | `/etc/init.d/revive-*`, `/etc/rc5.d/S*revive-*` | KUAL → Revive → Remove |
 | Picture at a restart and while the Kindle starts | The link `/var/local/eink/images` points to a folder of ours. All pictures except `reboot.png` and `splash.png` in it are links to Amazon's | By itself at the first start without Revive |
 | Amazon's drawing command `eips` | For about 5 seconds of each start an empty program stands in front of it (a mount), otherwise Amazon's "not starting framework" covers our picture | By itself when Revive appears |
+| Only if you ask for it: the [first picture](#the-first-picture) | Two pictures in the Kindle's small start area | KUAL → Revive → Switch off, or Remove |
 | Amazon's web reader, browser, download and "phone home" programs | Stopped after each start, 26 MB of memory | By itself when the Amazon UI starts |
 | USB drive | Off while Revive runs | By itself when the Amazon UI starts |
 
@@ -271,9 +272,28 @@ What the screen shows during a start, recorded on a Kindle 4:
 
 | Seconds after the kernel starts | On the screen |
 |---|---|
-| until 12 | Amazon's tree. The start program inside the kernel draws it, before any script runs |
+| until 12 | Amazon's tree, or our picture after the step below |
 | 13 to 25 | [Our picture](../installer/splash.png), with the progress bar |
 | from 25 | Revive |
+
+### The first picture
+
+The start program inside the kernel draws a picture before any script runs. It reads it
+from a small area of the internal memory, which also holds the calibration of the display.
+The installer leaves this area alone. To put our picture there, start the Amazon UI once
+and choose **KUAL → Revive → Replace Amazon's first picture**, or over SSH:
+
+```sh
+sh /mnt/us/extensions/revive/revive.sh first-picture
+```
+
+This runs Amazon's own tool for that area, `/usr/bin/install_boot_images`. Amazon's
+pictures stay on the Kindle, and **Switch off** and **Remove** put them back. After
+changing `splash.png`, restart once and do this step again.
+
+Tested on one Kindle 4 (22 Dec 2026): the two pictures were replaced, and the other
+pictures and the calibration file were the same before and after. Putting Amazon's back is
+only covered by tests on the computer.
 
 ## Remote access
 
@@ -517,7 +537,7 @@ Two scripts, recovered from the device into [`rootfs/etc/init.d/`](../rootfs/etc
 | `revive-boot` | `S94`, just before `S95framework` | Decide Revive or Amazon for this boot through the `DONT_START_FRAMEWORK` flag |
 | `revive-session` | `S97`, after `S96boot_finished` | `start`: launch the supervisor if the flag exists. `stop`: kill it and its children, and restore e-ink defaults (`override_upd_mode=0`, `skip_buffers_equal=1`) |
 
-So Revive **does not modify Amazon's files**. It reuses the official
+So Revive **does not modify Amazon's files** on the root filesystem. It reuses the official
 `DONT_START_FRAMEWORK` switch, which makes switching back to Amazon safe and
 reversible.
 

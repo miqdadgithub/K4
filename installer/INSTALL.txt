@@ -17,6 +17,9 @@ UPDATE
 Revive > Settings > Advanced > hold Select on "Start the Amazon interface", then the
 same steps again. Your calendar, tasks and settings stay.
 
+AMAZON'S TREE AT THE START (optional)
+KUAL > Revive > Replace Amazon's first picture. "Switch off" puts the tree back.
+
 BACK TO AMAZON'S SCREEN
 - Once: hold Back while the Kindle starts, or Settings > Advanced.
 - For good: KUAL > Revive > Switch off.

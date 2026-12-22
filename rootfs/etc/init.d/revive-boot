@@ -1,6 +1,7 @@
 #!/bin/sh
 # Revive's part in the Kindle's start, two times in rc5.d:
-#   S01revive-boot  our picture on the screen
+#   S01revive-boot  our picture on the screen, unless the kernel has drawn it already
+#                   (revive.sh first-picture)
 #   S94revive-boot  just before S95framework, Revive or Amazon: Revive this boot (ENABLED and
 #                   Back not held) → create DONT_START_FRAMEWORK, and nobody but Revive draws
 #                   any more; otherwise remove it and give Amazon's start-up its own picture
@@ -12,6 +13,7 @@ FLAG=$ROOT/var/local/revive/ENABLED
 PICTURES=$ROOT/var/local/eink/images
 EIPS=$ROOT/usr/sbin/eips
 NOTHING=$ROOT/tmp/revive-nothing
+KERNEL_HAS=$ROOT/var/local/revive/kernel-picture
 
 amazon_picture() {
     [ -L "$PICTURES.amazon" ] || return
@@ -36,7 +38,9 @@ case "${0##*/} $1" in
     "S01revive-boot start")
         # Not in the background: the next script moves the progress bar, and the display driver
         # then puts back what was there before a picture that is still being drawn.
-        if [ -e "$FLAG" ] && [ -x "$BIN" ] && [ -e "$PICTURES/.revive" ]; then draw -f; fi
+        if [ -e "$FLAG" ] && [ -x "$BIN" ] && [ -e "$PICTURES/.revive" ]; then
+            cmp -s "$KERNEL_HAS" "$PICTURES/splash.png" || draw -f
+        fi
         ;;
     *" start")
         if [ -x "$BIN" ] && "$BIN" --boot-check; then

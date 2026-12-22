@@ -132,12 +132,42 @@ touch "$FLAG"
 sys start off
 echo program > "$K/mnt/us/revive/bin/revive-session"
 
+# The picture before any script runs. Amazon's tool replaces it with those of a folder, and
+# like here it removes the link to the pictures first and makes a new one to the folder.
+MARK="$K/var/local/revive/kernel-picture"; AMAZONS="$K/opt/amazon/low_level_screens/600x800"
+mkdir -p "$K/usr/bin" "${AMAZONS%/*}"; ln -s "$K/opt/screens" "$AMAZONS"
+tool() {
+    cat > "$K/usr/bin/install_boot_images" <<STUB
+#!/bin/sh
+rm -rf "$IMAGES"
+cat "\$1/splash.png" >> "$K/kernel" || echo nothing >> "$K/kernel"
+ln -s "\$1" "$IMAGES"
+exit $1
+STUB
+    chmod +x "$K/usr/bin/install_boot_images"
+}
+kernel() { [ "$(tr '\n' ' ' < "$K/kernel")" = "$1" ]; }
+rm "$IMAGES/.revive"; tool 0; : > "$K/kernel"
+run first-picture
+check "the first picture waits until Revive has made its own" "[ $? = 1 ] && kernel '' && [ ! -e '$MARK' ]"
+touch "$IMAGES/.revive"; tool 1
+run first-picture
+check "a failed first picture is Amazon's again, and says so" "[ $? = 1 ] && kernel 'mine amazon ' && [ ! -e '$MARK' ]"
+tool 0; : > "$K/kernel"; sys start off
+run first-picture
+check "the first picture is ours, the others stay" "[ $? = 0 ] && kernel 'mine ' && [ -e '$MARK' ] && $(pictures mine)"
+: > "$K/drawn"; program 0
+$SH "$K/etc/rc5.d/S01revive-boot" start
+check "then the start does not draw it a second time" "[ ! -s '$K/drawn' ]"
+
 touch "$K/mnt/us/DONT_START_FRAMEWORK"
 run off
-check "switches off" "[ $? = 0 ] && [ \"\$(cat '$IMAGES/splash.png')\" = amazon ] && [ ! -e '$FLAG' ] && [ ! -e '$K/mnt/us/DONT_START_FRAMEWORK' ]"
+check "switching off gives the kernel Amazon's picture back" "kernel 'mine amazon ' && [ ! -e '$MARK' ]"
+check "switches off" "grep -q 'Revive is off' '$K/out' && [ \"\$(cat '$IMAGES/splash.png')\" = amazon ] && [ ! -e '$FLAG' ] && [ ! -e '$K/mnt/us/DONT_START_FRAMEWORK' ]"
 run on
 check "switches on" "[ $? = 0 ] && [ -e '$FLAG' ]"
 
+sys start off
 run remove
 check "removes everything but the owner's data" \
     "[ $? = 0 ] && $nothing_in_etc && [ ! -e '$FLAG' ] && [ ! -e '$K/mnt/us/koreader/plugins/kindlecompanion.koplugin' ] && [ \"\$(cat '$K/mnt/us/revive/data/calendar.ics')\" = mine ]"
