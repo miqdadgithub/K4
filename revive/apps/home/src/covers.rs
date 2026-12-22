@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
-use crate::sheet::NIGHT;
+use crate::blueprint::sheet::NIGHT;
 
 /// Three columns and three rows of tiles fill the Books tab under its header.
 pub const COLUMNS: usize = 3;

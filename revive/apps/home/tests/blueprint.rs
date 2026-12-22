@@ -123,3 +123,15 @@ fn a_file_that_is_too_big_is_named_not_opened() {
     // Books went up a folder: the blueprint was not open.
     assert!(k.shell.ui_state(0).books.folder.is_empty());
 }
+
+#[test]
+fn css_is_run_or_shown_as_code() {
+    let k = Kindle::new("css", &format!("<style>\n{}</style>\n\n<p class=\"a\">Hello</p>\n", ".a { padding: 4px }\n".repeat(60)));
+    let fonts = Fonts::embedded();
+    let mut b = Blueprint::open(&k.file(), &fonts, &Settings::default()).unwrap();
+    assert_eq!(b.sheet(), (1, 1));
+    for key in [Key::Menu, Key::Down, Key::Down, Key::Down, Key::Select] {
+        b.key(key, &fonts);
+    }
+    assert!(b.sheet().1 > 1, "the 60 lines of code");
+}

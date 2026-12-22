@@ -223,6 +223,9 @@ Large
 Style
 Paper
 Blueprint
+HTML and CSS
+Result
+Code
 PROJECT
 DRAWING
 SHEET

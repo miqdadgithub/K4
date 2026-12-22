@@ -4,7 +4,8 @@
 //! The page buttons turn sheets. Up/Down go through the boxes to tick on a sheet, then to
 //! the next sheet; Select ticks, saved in the file at once. Left/Right go to the heading
 //! before or after. Menu: contents, text size, style. Back closes the file, and the next
-//! time it opens on the same sheet.
+//! time it opens on the same sheet. CSS and HTML in the file are run: the sheets show their
+//! result, or their code if chosen in the menu.
 use ink_ui::{draw_header, fill, tr, Canvas, Fonts, ListRow, ListView, TextStyle, Weight, SCREEN_H, SCREEN_W};
 use k4_platform::{GrayFrame, Key, Rect};
 use revive_cal::save_file;
@@ -16,7 +17,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::menu::{action, Menu, MenuEvent};
-use crate::sheet::{draw_line, lay_out, Look, Part, Sheets, NIGHT, PAPER};
+use sheet::{draw_line, lay_out, Look, Part, Sheets, NIGHT, PAPER};
+
+mod css;
+mod dom;
+pub mod sheet;
 
 /// Larger files would be slow and need much memory.
 const MAX_FILE: u64 = 2 << 20;
@@ -47,6 +52,8 @@ pub struct Blueprint {
     skipped: usize,
     sheets: Sheets,
     sheet: usize,
+    /// HTML and CSS are shown as their result, not as code.
+    run: bool,
     /// The box the cursor is on, counted on this sheet.
     cursor: usize,
     over: Option<Over>,
@@ -84,6 +91,7 @@ impl Blueprint {
             skipped,
             sheets: Sheets::default(),
             sheet: 0,
+            run: true,
             cursor: 0,
             over: None,
             message: None,
@@ -99,7 +107,7 @@ impl Blueprint {
     fn lay_out(&mut self, fonts: &Fonts, at: usize) {
         let size = self.settings.blueprint_text.clamp(14, 40) as f32;
         let folder = self.path.parent().unwrap_or(Path::new(""));
-        self.sheets = lay_out(&self.text, folder, fonts, size, TEXT.w, TEXT.h);
+        self.sheets = lay_out(&self.text, folder, fonts, size, (TEXT.w, TEXT.h), self.run);
         self.show(self.sheets.sheet_at(at));
     }
 
@@ -120,7 +128,7 @@ impl Blueprint {
 
     /// Boxes ticked, and all of them.
     pub fn done(&self) -> (usize, usize) {
-        self.sheets.ticks().fold((0, 0), |(d, n), (_, done)| (d + done as usize, n + 1))
+        self.sheets.ticks().fold((0, 0), |(d, n), (.., done)| (d + done as usize, n + 1))
     }
 
     /// How far it is: the boxes ticked if there are any, else the sheets read.
@@ -144,10 +152,10 @@ impl Blueprint {
         }
     }
 
-    /// The boxes on the sheet shown.
-    fn boxes(&self) -> Vec<(usize, bool)> {
+    /// The boxes on the sheet shown: line, place in the file, ticked.
+    fn boxes(&self) -> Vec<(usize, usize, bool)> {
         let lines = self.sheets.lines_of(self.sheet);
-        self.sheets.ticks().filter(|(l, _)| lines.contains(l)).collect()
+        self.sheets.ticks().filter(|(l, ..)| lines.contains(l)).collect()
     }
 
     fn turn(&mut self, on: bool) -> AppAction {
@@ -174,9 +182,7 @@ impl Blueprint {
 
     /// Ticks or unticks the box under the cursor, in the file too.
     fn tick(&mut self, fonts: &Fonts) -> AppAction {
-        let Some(&(line, done)) = self.boxes().get(self.cursor) else { return AppAction::None };
-        let part = self.sheets.lines[line].parts.iter_mut().find_map(|p| if let Part::Tick { done, at, .. } = p { Some((done, *at)) } else { None });
-        let Some((ticked, at)) = part else { return AppAction::None };
+        let Some(&(line, at, done)) = self.boxes().get(self.cursor) else { return AppAction::None };
         let (now, skipped) = match read(&self.path) {
             Ok(r) => r,
             Err(e) => {
@@ -197,7 +203,11 @@ impl Blueprint {
         let file = if self.skipped > 0 { format!("\u{feff}{text}") } else { text.clone() };
         match save_file(&self.path, &file) {
             Ok(()) => {
-                *ticked = !done;
+                for part in &mut self.sheets.lines[line].parts {
+                    if let Part::Tick { done, at: a, .. } = part {
+                        *done ^= *a == at;
+                    }
+                }
                 self.text = text;
             }
             Err(e) => self.message = Some(fill("Could not save: {1}", &[&e])),
@@ -208,11 +218,15 @@ impl Blueprint {
     fn menu_rows(&self) -> Vec<ListRow> {
         let row = |name: &'static str, value: &'static str| ListRow { text: tr(name).into(), detail: Some(tr(value).into()), ..Default::default() };
         let size = SIZES.iter().find(|(s, _)| *s == self.settings.blueprint_text).map_or("Normal", |s| s.1);
-        vec![action("Contents"), row("Text size", size), row("Style", if self.settings.blueprint_night { "Blueprint" } else { "Paper" })]
+        let mut rows = vec![action("Contents"), row("Text size", size), row("Style", if self.settings.blueprint_night { "Blueprint" } else { "Paper" })];
+        if self.sheets.runs {
+            rows.push(row("HTML and CSS", if self.run { "Result" } else { "Code" }));
+        }
+        rows
     }
 
     fn contents_rows(&self) -> Vec<ListRow> {
-        let row = |h: &crate::sheet::Head| ListRow {
+        let row = |h: &sheet::Head| ListRow {
             text: format!("{}{}", "  ".repeat(h.level.saturating_sub(1).min(4)), h.title),
             detail: Some((self.sheets.sheet_of(h.line) + 1).to_string()),
             ..Default::default()
@@ -234,7 +248,7 @@ impl Blueprint {
     pub fn key(&mut self, key: Key, fonts: &Fonts) -> Option<AppAction> {
         let had_message = self.message.take().is_some();
         let done = match self.over.take() {
-            Some(Over::Menu(menu)) => self.menu_key(menu, key),
+            Some(Over::Menu(menu)) => self.menu_key(menu, key, fonts),
             Some(Over::Contents(list)) => self.contents_key(list, key),
             None => match key {
                 Key::RightNext | Key::LeftNext => self.turn(true),
@@ -267,8 +281,8 @@ impl Blueprint {
         Some(if had_message && done == AppAction::None { AppAction::Redraw } else { done })
     }
 
-    fn menu_key(&mut self, mut menu: Menu, key: Key) -> AppAction {
-        let event = menu.on_key(key, 3);
+    fn menu_key(&mut self, mut menu: Menu, key: Key, fonts: &Fonts) -> AppAction {
+        let event = menu.on_key(key, self.menu_rows().len());
         let s = &self.settings;
         let answer = match event {
             MenuEvent::Closed => return AppAction::Redraw,
@@ -282,6 +296,12 @@ impl Blueprint {
             MenuEvent::Chosen(1) => {
                 let next = SIZES.iter().find(|(size, _)| *size > s.blueprint_text).unwrap_or(&SIZES[0]).0;
                 AppAction::SettingsChanged(Settings { blueprint_text: next, ..s.clone() })
+            }
+            MenuEvent::Chosen(3) => {
+                self.run = !self.run;
+                let at = self.at();
+                self.lay_out(fonts, at);
+                AppAction::Redraw
             }
             MenuEvent::Chosen(_) => AppAction::SettingsChanged(Settings { blueprint_night: !s.blueprint_night, ..s.clone() }),
             MenuEvent::Moved => AppAction::RedrawQuiet,
@@ -325,11 +345,11 @@ impl Blueprint {
         let look = if self.settings.blueprint_night { NIGHT } else { PAPER };
         draw_frame(c, f, &look, dark);
         self.draw_block(c, f, &look, dark);
-        let chosen = self.boxes().get(self.cursor).map(|b| b.0);
+        let chosen = self.boxes().get(self.cursor).map(|b| b.1);
         let mut y = TEXT.y;
         for i in self.sheets.lines_of(self.sheet) {
             let line = &self.sheets.lines[i];
-            draw_line(c, f, line, (TEXT.x, y), TEXT.w, &look, chosen == Some(i), dark);
+            draw_line(c, f, line, (TEXT.x, y), &look, chosen, dark);
             for part in &line.parts {
                 if let Part::Picture(r, file) = part {
                     if !self.pictures.iter().any(|(p, _)| p == file) {

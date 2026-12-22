@@ -10,7 +10,6 @@ pub mod event_choices;
 pub mod event_editor;
 pub mod menu;
 pub mod settings_app;
-pub mod sheet;
 mod settings_rows;
 pub mod shell;
 pub mod sleep;
