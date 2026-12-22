@@ -24,25 +24,16 @@ make the books slower to open or harder to find.
 - A list of Wi-Fi networks in Settings.
 - Install from a ready download, without building anything.
 
-## Step 2: Blueprints (Markdown)
+## Step 2: Blueprints (done), languages, fonts
 
-Open `.md` files on the Kindle and show them like technical drawings.
+Markdown files open as technical drawings, with their HTML and CSS
+([what is supported](revive.md#blueprints)). The home screen speaks eight languages and has
+four fonts. Still open:
 
-- **Where:** a `blueprints` folder on the Kindle drive, one folder per project, shown at the
-  top of the Books tab. Markdown files in other book folders open too.
-- **Look:** a drawing frame around the page, a faint grid, and a title block in the corner
-  with project, file, date and sheet number (`3 / 12`). Two styles: *Paper* (black on white)
-  and *Night* (white on black, like an old blueprint).
-- **Shows:** headings, lists, check boxes, tables, code, quotes, pictures, and simple
-  Mermaid flowcharts drawn as boxes and arrows.
-- **Buttons:** page buttons turn the sheet, Left/Right jump between headings, Menu shows the
-  table of contents, Select ticks a check box and saves it in the file.
-- **Study use:** long textbooks open at the last page you read. Text size can be changed.
-- **From the computer:** one command sends a file or a whole project folder over Wi-Fi, so a
-  plan written with Claude Code is on the Kindle a few seconds later.
-
-It is part of Home, not a separate program, because Home already has the fonts and the
-drawing code. A file is in memory only while it is open.
+- One command on the computer that sends a file or a project folder over Wi-Fi.
+- Mermaid flowcharts and SVG pictures.
+- Links from one file to another.
+- Translations read by native speakers.
 
 ## Step 3: apps
 

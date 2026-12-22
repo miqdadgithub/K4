@@ -41,7 +41,7 @@ see the [MobileRead forums](https://www.mobileread.com/forums/) for that.
 - **On-screen keyboard**: letters, digits and punctuation, Shift and `?123`,
   driven with the 5-way pad. The page buttons type a space and delete, Menu is
   Done.
-- **Settings**: name, location, temperature unit, Wi-Fi, clock, time zone, text
+- **Settings**: name, language, font, location, temperature unit, Wi-Fi, clock, time zone, text
   darkness, how often the screen is fully refreshed, other apps, restart and turn off.
   Select on *Wi-Fi* lists the networks around; choose one and type its password. Networks
   that need a login page in a browser do not work.
@@ -66,6 +66,53 @@ see the [MobileRead forums](https://www.mobileread.com/forums/) for that.
 
 *These pictures are drawn on a computer by the `preview` tool with sample
 data; it is used to check layouts without a Kindle.*
+
+## Blueprints
+
+Every `.md` file in `documents`, or in a folder there, is shown in Books and opens as a
+technical drawing. The folder is the project. Two samples are in `documents/Blueprints`.
+
+| Dark style | A file with CSS |
+|---|---|
+| ![Bird house](images/blueprint.png) | ![Reading corner](images/blueprint-css.png) |
+
+| Button | What it does |
+|---|---|
+| Page buttons | Next or previous sheet |
+| Up / Down | Next or previous box to tick, then the next sheet |
+| Select | Tick the box; the file is saved at once, the old one stays as `.bak` |
+| Left / Right | Previous or next heading |
+| Menu | Contents, text size, style (paper or blueprint), result or code |
+| Back | Close. The file opens on the same sheet the next time |
+
+**Markdown:** headings, bold, italic (underlined), lists, boxes to tick, tables, quotes, code,
+drawings made of letters, and PNG or JPEG pictures that are beside the file or in a folder
+there. Files may have up to 2 MB.
+
+**HTML and CSS:** `<style>` blocks, `class` and `style` attributes, and ` ```html ` and
+` ```css ` snippets give their result.
+
+| Works | Left out |
+|---|---|
+| Selectors by element, class, id, `>`, `:first-child`, `:last-child`, `:nth-child()` | `:hover`, `[attribute]`, `+`, `~`, `::before` |
+| Variables (`var(--x)`), `@media` by width | `calc()`, animations |
+| Colours and gradients, as one grey | Shadows, transparency, pictures as background |
+| Borders, round corners, padding, margins, width, height | `position`, `float` |
+| `display: flex` and `grid`, with gaps and shares | `rowspan` |
+| Text size, bold, underlined, capitals, alignment, line height | Fonts of the file, except `monospace` |
+
+JavaScript, SVG and Mermaid do not run. Text that would be too pale for this screen is made
+darker. The code is in [`apps/home/src/blueprint`](../revive/apps/home/src/blueprint).
+
+## Languages and fonts
+
+**Settings → Language** and **Settings → Font** change the whole home screen at once. KOReader
+starts in the same language. In Arabic, Revive runs from right to left; KOReader's texts are
+Arabic, but its own menus stay left to right until you choose Arabic in KOReader too.
+
+Revive brings Latin and Arabic letters. Chinese, Japanese, Greek and Cyrillic letters come
+from the fonts of the KOReader on the Kindle. The sources of the fonts are in
+[`SOURCES.txt`](../revive/crates/ink-ui/fonts/SOURCES.txt).
 
 ## Your calendar and tasks
 
@@ -307,13 +354,15 @@ If `home` hangs, it ends itself after 90 seconds and starts again.
 | List of Wi-Fi networks | Works. Changing to another network with a new password was only tested on the computer |
 | A book KOReader cannot open | Works: back on the home screen with "Could not open this book" |
 | Hold Back at boot gives the Amazon UI | **Not tested on a device** |
-| The KUAL menu entries, Arabic, calendar files, time zones | **Not tested on a device yet** (covered by tests on the computer) |
+| Blueprints, languages, fonts | **Not tested on a device yet** (covered by tests on the computer) |
+| The KUAL menu entries, calendar files, time zones | **Not tested on a device yet** (covered by tests on the computer) |
 
 ## Known issues
 
 - If the TODAY card becomes empty at midnight while it has the focus, the
   next Down or Select press is ignored. Press it again.
-- Titles in scripts the font lacks (Arabic and Latin are there) are shown by their file name.
+- Titles in a script that neither Revive nor KOReader has letters for are shown by their file name.
+- The translations were made by a machine and not yet read by native speakers.
 - The on-screen keyboard has no Arabic letters.
 
 ## History of the work
@@ -325,6 +374,7 @@ If `home` hangs, it ends itself after 90 seconds and starts again.
 | Plan 3: settings, power, books | 22 Dec 2026 | Settings, weather, sleep and wake, Books with folders and covers, continue reading |
 | Review fixes | 22 Dec 2026 | Darker text in books, PDF covers, faster drawing and restart, keys that act when pressed and repeat, sleep with the USB cable connected |
 | Second review round | 22 Dec 2026 | Installer, boot picture, Remote access, one button rule, Arabic, calendar files, time zones, restart after a hang |
+| Blueprints, languages, fonts | 22 Dec 2026 | Markdown with HTML and CSS as drawings, eight languages, four fonts, own text drawing (`ttf-parser`, `ab_glyph_rasterizer`) |
 | Next | | [Roadmap](roadmap.md) |
 
 The design and the detailed plans are in [`superpowers/`](superpowers/).

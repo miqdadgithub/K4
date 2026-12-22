@@ -73,7 +73,7 @@ cat > "$K/mnt/us/usbnet/bin/dropbearmulti" <<STUB
 #!/bin/sh
 echo "\$*" >> "$K/ssh"
 [ "\$1" = dropbearkey ] && echo key > "\$5"
-[ "\$1" = dropbear ] && echo 22 > "\$5"
+[ "\$1" = dropbear ] && echo 22 > "\$6"
 exit 0
 STUB
 chmod +x "$K/tools/iptables" "$K/mnt/us/usbnet/bin/dropbearmulti"
@@ -102,6 +102,7 @@ check "remote access takes keys only, with its own identity" "[ ! -s '$K/out' ] 
 check "start: old program copies are gone, the programs stay" "[ ! -e '$K/mnt/us/revive/bin/.fuse_hidden0001' ] && [ -e '$K/mnt/us/revive/bin/home' ]"
 sys start on
 check "the identity stays the same" "[ \"\$(grep -c dropbearkey '$K/ssh')\" = 1 ]"
+check "its process number is kept" "[ -s '$K/var/run/revive-ssh.pid' ]"
 sys remote off
 check "remote access goes off" "[ ! -e '$K/var/run/revive-ssh.pid' ] && [ \"\$(tail -1 '$K/firewall')\" = -D ]"
 sys stock

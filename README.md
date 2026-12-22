@@ -36,7 +36,17 @@ testers and more apps. See [Take part](#take-part).
 | Book list | Settings | Asleep |
 |:---:|:---:|:---:|
 | <img src="docs/images/book-list.png" alt="Books shown as a list with reading progress" width="260"> | <img src="docs/images/settings.png" alt="Settings" width="260"> | <img src="docs/images/sleep.png" alt="Sleep screen with a wallpaper" width="260"> |
-| Reading progress next to each book | Name, place, Wi-Fi, clock, text darkness | A different wallpaper every day |
+| Reading progress next to each book | Name, language, font, place, Wi-Fi, clock | A different wallpaper every day |
+
+| Blueprint | Blueprint with CSS | Pixel font |
+|:---:|:---:|:---:|
+| <img src="docs/images/blueprint.png" alt="A Markdown file as a white-on-black technical drawing with boxes to tick" width="260"> | <img src="docs/images/blueprint-css.png" alt="A Markdown file with CSS: a title box, cards and a floor plan" width="260"> | <img src="docs/images/font-geist-pixel.png" alt="Home in the Geist Pixel font" width="260"> |
+| A Markdown file as a technical drawing. Boxes can be ticked | HTML and CSS in the file are laid out | One of four fonts |
+
+| Arabic | Japanese |
+|:---:|:---:|
+| <img src="docs/images/arabic.png" alt="Home in Arabic, from right to left" width="260"> | <img src="docs/images/japanese.png" alt="Home in Japanese" width="260"> |
+| From right to left | Letters from the fonts of KOReader |
 
 Revive's own drawing code made these screens on a computer, with sample data and
 made-up book covers. The Kindle shows the same thing. The Kindle around the
@@ -50,6 +60,17 @@ screens in the title picture is a drawing.
   open-source reader. Close the book and you are back where you were.
 - Shows real covers: the cover inside an EPUB, or the first page of a PDF.
 - Makes book text darker, including scanned PDFs, which look pale on this screen.
+
+**Blueprints**
+
+- Markdown files (`.md`) open as technical drawings: a frame, a faint grid, and a title
+  block with the project, the file, what is done and the sheet number. Black on white, or
+  white on black.
+- **Select** ticks a box and saves it in the file. The file opens again on the sheet you left.
+- HTML and CSS in the file are laid out: boxes, columns, tables, variables, and colours as
+  greys. The menu shows the code instead. JavaScript does not run.
+- Put the files in any folder under `documents`. Two samples come with Revive.
+  [What is supported](docs/revive.md#blueprints)
 
 **Planning**
 
@@ -66,7 +87,11 @@ screens in the title picture is a drawing.
   buttons react when you press them. The rest of the wait is the e-ink panel.
 - Books open in about 3 seconds.
 - Dark text without a black flash on every key press.
-- Shows Arabic names and titles, joined and right to left.
+- Eight languages: English, Italian, French, German, Spanish, Arabic, Japanese and Chinese.
+  KOReader starts in the same one. The translations were made by a machine;
+  [corrections are welcome](CONTRIBUTING.md#correct-or-add-a-language).
+- Four fonts: Noto Sans, Noto Serif, and the pixel fonts Geist Pixel and
+  Departure Mono.
 - Its own picture at a restart and while the Kindle starts, instead of Amazon's.
 - Sleeps with the power switch and wakes where you left off.
 - Starts about 24 seconds after the system does, with the
@@ -161,7 +186,7 @@ flowchart TB
     HOME -- "draws the screen" --> K
 ```
 
-The home screen is one program of 1.9 MB with no other libraries to install.
+The home screen is one program of 2.6 MB with no other libraries to install.
 [docs/revive.md](docs/revive.md) explains the start-up, the e-ink modes and the
 code.
 
@@ -187,8 +212,8 @@ first, then copy the books into `documents`. With Remote access on, `scp` to
 two start-up scripts of its own. It has run on one Kindle 4 so far, so use it at
 your own risk and keep a copy of what matters to you.
 
-**Does it show Arabic?** Yes: book titles, events and tasks are shown joined and right to
-left, and Arabic books open in KOReader. The on-screen keyboard types Latin letters
+**Does it show Arabic?** Yes. The whole home screen can be in Arabic, from right to left, and
+Arabic books open in KOReader. The on-screen keyboard types Latin letters
 only, so an Arabic event comes from a calendar file.
 
 ## Take part
@@ -206,7 +231,7 @@ What would help most:
 | Job | Kindle needed? |
 |---|---|
 | Try Revive on your Kindle 4 and report what happens | Yes |
-| Hebrew, Greek, Cyrillic and other scripts on Revive's own screens | No |
+| Correct a translation, or add your language | No |
 | An Arabic on-screen keyboard | No |
 | Small apps: a dictionary, notes, a chess board, or your own idea | No |
 | Measuring how long the battery lasts asleep | Yes |
@@ -218,7 +243,7 @@ rules.
 ## Status
 
 Home, Books, Calendar, Tasks, Settings, weather, sleep and the ways back work,
-with 481 automated tests. [docs/status.md](docs/status.md) lists what was
+with 526 automated tests. [docs/status.md](docs/status.md) lists what was
 checked on a real Kindle, what was not, and the known problems.
 
 | Date | Done |
@@ -227,7 +252,8 @@ checked on a real Kindle, what was not, and the known problems.
 | 13 Dec 2026 | Calendar, tasks, keyboard, `.ics` files |
 | 22 Dec 2026 | Settings, weather, folders and covers, sleep, PDF covers, darker books, faster drawing and restart |
 | 22 Dec 2026 | Installer, own start-up picture, calendars from Google, Apple and Outlook, Arabic, time zones, Remote access switch, books that open in 3 seconds, list of Wi-Fi networks |
-| **Next** | Markdown "blueprints" and small apps. See the [roadmap](docs/roadmap.md) |
+| 22 Dec 2026 | Blueprints (Markdown with HTML and CSS), eight languages, four fonts |
+| **Next** | Small apps, then other calendars. See the [roadmap](docs/roadmap.md) |
 
 ## Documentation
 
@@ -246,6 +272,7 @@ checked on a real Kindle, what was not, and the known problems.
 ```
 revive/              the programs and libraries (Rust)
 rootfs/etc/init.d/   the two start-up scripts
+blueprints/          sample blueprints
 installer/           what runs on the Kindle: KUAL menu, install, remove, system switches
 tools/               build the download, install over SSH, tests
 koreader/            the KOReader plugin (Lua) and its test
@@ -265,8 +292,9 @@ A few parts come from others and keep their own licences:
 
 | Part | In this repository? | Licence |
 |---|---|---|
-| **Noto Sans** font, © The Noto Project Authors | Yes, a Latin and an Arabic subset | [SIL Open Font License 1.1](revive/crates/ink-ui/fonts/OFL.txt) |
-| Rust libraries, such as **fontdue**, which draws the letters | No, downloaded when you build. [Full list](revive/Cargo.lock); the download carries their licence texts | MIT, Apache 2.0, Zlib and similar free licences |
+| Fonts **Noto Sans**, **Noto Serif**, **Noto Sans Mono** and **Noto Sans Arabic**, © The Noto Project Authors | Yes, [cut down](revive/crates/ink-ui/fonts/SOURCES.txt) to the letters Revive shows | [SIL Open Font License 1.1](revive/crates/ink-ui/fonts/OFL.txt) |
+| Fonts **[Geist Pixel](https://github.com/vercel/geist-pixel-font)** by Vercel and **[Departure Mono](https://github.com/rektdeckard/departure-mono)** by Helena Zhang | Yes, cut down | SIL Open Font License 1.1 |
+| Rust libraries, such as **ttf-parser**, which reads the fonts, and **pulldown-cmark**, which reads Markdown | No, downloaded when you build. [Full list](revive/Cargo.lock); the download carries their licence texts | MIT, Apache 2.0, Zlib and similar free licences |
 | **[KOReader](https://koreader.rocks)**, which opens the books and draws PDF covers | No, installed separately | AGPL 3.0 |
 | Weather data by **[Open-Meteo.com](https://open-meteo.com)** | No, fetched by the Kindle | [CC BY 4.0](https://open-meteo.com/en/licence); the free service is for non-commercial use |
 | Town lookup by **[ip-api.com](https://ip-api.com)** | No, fetched by the Kindle | The free service is for non-commercial use |

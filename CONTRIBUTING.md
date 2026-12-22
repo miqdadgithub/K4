@@ -60,6 +60,28 @@ first, so nobody does work that cannot be used.
 | `revive/crates/revive-core` | Settings, books, covers, weather |
 | `revive/crates/k4-platform` | The Kindle's screen, buttons, Wi-Fi and battery |
 
+## Correct or add a language
+
+The words are in [`revive/crates/ink-ui/languages`](revive/crates/ink-ui/languages), one
+file per language, one text per line:
+
+```
+Text size = Dimensione testo
+```
+
+The translations were made by a machine, so every correction by a native speaker helps.
+
+- **Correct:** change the right side of the line. Keep `{1}` and `{2}`: Revive puts a name or
+  a number there. Keep it short, because the screen is only 600 dots wide.
+- **Add:** copy `en.txt`, write ` = ` and your words after each line, and add the language to
+  the list at the top of [`lang.rs`](revive/crates/ink-ui/src/lang.rs). The notes in `en.txt`
+  say where a text is used.
+- **Check:** `cargo test -p ink-ui` finds missing lines. This draws a screen in the language:
+
+```bash
+cargo run -p revive-preview -- --screen settings --language it --out settings.png
+```
+
 ## The rules
 
 - **Leave Amazon's files alone.** Revive must never change or delete them on a
