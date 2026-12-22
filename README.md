@@ -251,12 +251,13 @@ docs/                documentation and pictures
 
 ## Licence and credit
 
-© 2026 **Almiqdad H. G. A Yahya**, [MIT License](LICENSE). Use it, change it and
-share it, as long as you **keep the copyright line and the licence text**. That is
-how the credit stays with the work.
+**You are free to use, change, share and even sell Revive. You don't need to ask.**
+Just keep the copyright line and the licence text in your copy.
 
-The licence covers the code, the documentation and the pictures in this
-repository. These parts belong to others and keep their own licences:
+© 2026 **Almiqdad H. G. A Yahya**, [MIT License](LICENSE). It covers the code, the
+documentation and the pictures.
+
+A few parts come from others and keep their own licences:
 
 | Part | In this repository? | Licence |
 |---|---|---|
