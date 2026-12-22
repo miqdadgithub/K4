@@ -2,7 +2,8 @@
 """Print the licences of the Rust libraries inside home and revive-session.
 
 Usage: tools/third-party.py <target-triple>. Their authors ask that the licence text goes
-along with the programs, so package.sh puts this into the download.
+along with the programs, so package.sh puts this into the download. A library that comes without
+one needs its text in tools/licenses/<name>.txt, copied from its own repository.
 """
 import json, pathlib, subprocess, sys
 
@@ -11,6 +12,7 @@ meta = json.loads(subprocess.check_output(
     ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", sys.argv[1]], cwd=root))
 packages = {p["id"]: p for p in meta["packages"]}
 nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
+OURS = list((root.parent / "tools/licenses").glob("*.txt"))
 todo = [i for i, p in packages.items() if p["name"] in ("revive-home", "revive-session")]
 used = set()
 while todo:
@@ -29,13 +31,14 @@ for p in sorted((packages[i] for i in used if packages[i]["source"]), key=lambda
     mit = [f for f in texts if "MIT" in f.name.upper()]
     if "MIT" in (p["license"] or "") and mit:
         texts = mit
+    # The parts of one library, such as cozy-chess-types, share a text.
+    texts = texts or [f for f in OURS if p["name"].startswith(f.stem)]
     print("=" * 78 + f"\n{p['name']} {p['version']} ({p['license']})\n{p['repository'] or ''}\n")
     for f in texts:
         print(f.read_text(errors="replace").strip() + "\n")
     if not texts:
         missing.append(p["name"])
-        print(f"By {', '.join(p['authors']) or 'its contributors'}; the library came without a licence file.\n")
 print("=" * 78 + "\nAlso inside: the Rust standard library (MIT or Apache-2.0, the Rust Project's contributors)"
       "\nand musl libc (MIT, Rich Felker and others).")
 if missing:
-    print("no licence file: " + ", ".join(missing), file=sys.stderr)
+    sys.exit("no licence text: " + ", ".join(missing))
