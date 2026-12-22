@@ -31,6 +31,10 @@ impl Paths {
     pub fn handoff(&self) -> PathBuf { self.run.join("next.json") }
     /// Where home was (tab, Books folder) before its last hand-off.
     pub fn ui_state(&self) -> PathBuf { self.run.join("ui-state.json") }
+    /// A line for home to show when it comes back ("Could not open this book").
+    pub fn notice(&self) -> PathBuf { self.run.join("notice") }
+    /// Made by the Kindle Companion plugin once KOReader has opened the book it was given.
+    pub fn book_opened(&self) -> PathBuf { self.run.join("book-opened") }
     pub fn apps_dir(&self) -> PathBuf { self.us.join("apps") }
     pub fn log_file(&self) -> PathBuf { self.us.join("logs").join("session.log") }
     pub fn tz_file(&self) -> PathBuf { self.us.join("TZ") }

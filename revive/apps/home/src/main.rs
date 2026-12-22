@@ -1,5 +1,5 @@
 use k4_platform::{
-    http_get, mask_power_signals, POWER_SIGNALS, read_status, restore_driver_defaults_at, set_skip_buffers_equal, set_update_mode, Display, EinkFb, GrayFrame, InputReader, Rect,
+    http_get, mask_power_signals, POWER_SIGNALS, read_status, restore_driver_defaults_at, set_skip_buffers_equal, set_update_mode, DeviceStatus, Display, EinkFb, GrayFrame, InputReader, Rect,
     Refresh, System, UpdateMode, SKIP_BUFFERS_EQUAL_PATH, UPDATE_OVERRIDE_PATH,
 };
 use revive_core::ui_state::{load_ui_state, save_ui_state};
@@ -7,7 +7,7 @@ use revive_core::{load_settings, local_now, scan_apps, write_handoff, AppAction,
 use revive_home::agenda::Agenda;
 use revive_home::shell::{Presenter, Shell, Update};
 use revive_home::sleep::{PowerSignal, Sleeper};
-use revive_home::today::now_unix;
+use revive_cal::now_unix;
 use revive_home::weather_task::WeatherTask;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::{Duration, Instant};
@@ -56,6 +56,18 @@ const WGET_TIMEOUT_S: u32 = 15;
 /// How long the "Restarting…" screen waits for init to stop home before giving up.
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(60);
 
+/// If the main loop does not come round for this long, home is frozen (seconds; the longest
+/// known wait is a 15 s weather fetch).
+const FROZEN_AFTER_S: u32 = 90;
+
+/// Restarts the freeze timer. If it runs out, SIGALRM ends home, and revive-session starts it
+/// again like after a crash. The timer stands still while the Kindle is suspended.
+fn still_alive() {
+    unsafe {
+        libc::alarm(FROZEN_AFTER_S);
+    }
+}
+
 /// Prints `label: N ms` to stderr when `REVIVE_TIMING=1`.
 struct Timing(bool);
 impl Timing {
@@ -87,7 +99,7 @@ fn run() -> std::io::Result<()> {
     timing.mark("Fonts::embedded", t);
     let manifests = scan_apps(&paths.apps_dir());
     let t = Instant::now();
-    let status = read_status();
+    let status = read_status(&DeviceStatus::UNKNOWN);
     timing.mark("read_status", t);
     let full_every = settings.full_refresh_every;
     let mut tracker = GestureTracker::new(settings.long_press_ms);
@@ -103,6 +115,10 @@ fn run() -> std::io::Result<()> {
     }
     // Once only: a later restart (a crash) starts afresh.
     let _ = std::fs::remove_file(paths.ui_state());
+    if let Ok(text) = std::fs::read_to_string(paths.notice()) {
+        let _ = std::fs::remove_file(paths.notice());
+        shell.tell(text);
+    }
     let mut weather = WeatherTask::start(paths.weather_cache(), &mut shell, |url: &str| http_get(url, WGET_TIMEOUT_S));
 
     let mut fb = EinkFb::open("/dev/fb0")?;
@@ -134,6 +150,7 @@ fn run() -> std::io::Result<()> {
     // What the screen still has to show.
     let mut pending = Update::None;
     while !STOP.load(Ordering::SeqCst) {
+        still_alive();
         // Quicker ticks while covers are being built, so they appear soon.
         let mut timeout = if POWER.load(Ordering::SeqCst) != 0 { 0 } else if sleeper.awake() && shell.busy() { 100 } else { 1000 };
         // Back in time for a held key's next move, the end of a flash and the start of one.
@@ -146,7 +163,8 @@ fn run() -> std::io::Result<()> {
             presenter.settle();
         }
         if let Some(sig) = PowerSignal::from_signal(POWER.swap(0, Ordering::SeqCst)) {
-            if let Err(e) = sleeper.handle(sig, &mut shell, &mut presenter, &mut fb, &mut weather, local_now(), read_status()) {
+            let status = read_status(&shell.status);
+            if let Err(e) = sleeper.handle(sig, &mut shell, &mut presenter, &mut fb, &mut weather, local_now(), status) {
                 eprintln!("home: cannot draw the {sig:?} screen: {e}");
             }
             last_status = Instant::now();
@@ -200,6 +218,7 @@ fn run() -> std::io::Result<()> {
                     Ok(()) => {
                         let deadline = Instant::now() + SHUTDOWN_WAIT;
                         while !STOP.load(Ordering::SeqCst) && Instant::now() < deadline {
+                            still_alive();
                             std::thread::sleep(Duration::from_millis(200));
                         }
                         if STOP.load(Ordering::SeqCst) {
@@ -228,7 +247,7 @@ fn run() -> std::io::Result<()> {
         }
         if last_status.elapsed() >= STATUS_EVERY {
             last_status = Instant::now();
-            let s = read_status();
+            let s = read_status(&shell.status);
             if s != shell.status {
                 shell.status = s;
                 update = update.max(Update::Quiet);

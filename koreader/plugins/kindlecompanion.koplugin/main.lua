@@ -47,6 +47,9 @@ function Companion:init()
     if not self.ui.document then
         revive_book = false
     elseif revive_book then
+        -- Tells Revive that the book opened (else it says "Could not open this book").
+        local opened = io.open("/tmp/revive/book-opened", "w")
+        if opened then opened:close() end
         -- Leaving the book (Home key, file-browser icon, end-of-book action) closes the reader
         -- first, which saves the progress; then, instead of the file browser, KOReader quits
         -- (as its own Exit does) and Revive comes back.

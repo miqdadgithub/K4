@@ -43,10 +43,6 @@ pub enum TempUnit {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
-    pub idle_sleep_mins: u32,
-    pub wake_interval_mins: u32,
-    pub sync_every_n_wakes: u32,
-    pub min_battery_for_wake: u8,
     pub full_refresh_every: u32,
     pub long_press_ms: u32,
     pub text_darkness: u8,
@@ -72,13 +68,9 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            idle_sleep_mins: 10,
-            wake_interval_mins: 60,
-            sync_every_n_wakes: 1,
-            min_battery_for_wake: 15,
             full_refresh_every: 8,
             long_press_ms: 800,
-            text_darkness: 9,
+            text_darkness: 10,
             weather_lat: None,
             weather_lon: None,
             home_layout: HomeLayoutKind::Today,
@@ -176,10 +168,6 @@ pub fn load_settings(path: &Path) -> Settings {
         },
     };
     Settings {
-        idle_sleep_mins: get_int(&doc, "idle_sleep_mins", u32::MAX as i64, d.idle_sleep_mins as i64) as u32,
-        wake_interval_mins: get_int(&doc, "wake_interval_mins", u32::MAX as i64, d.wake_interval_mins as i64) as u32,
-        sync_every_n_wakes: get_int(&doc, "sync_every_n_wakes", u32::MAX as i64, d.sync_every_n_wakes as i64) as u32,
-        min_battery_for_wake: get_int(&doc, "min_battery_for_wake", u8::MAX as i64, d.min_battery_for_wake as i64) as u8,
         full_refresh_every: get_int(&doc, "full_refresh_every", u32::MAX as i64, d.full_refresh_every as i64) as u32,
         long_press_ms: get_int(&doc, "long_press_ms", u32::MAX as i64, d.long_press_ms as i64) as u32,
         text_darkness: get_int(&doc, "text_darkness", 10, d.text_darkness as i64) as u8,
@@ -223,10 +211,6 @@ pub fn save_settings(path: &Path, s: &Settings) -> io::Result<()> {
         }),
         Err(_) => DocumentMut::new(),
     };
-    doc["idle_sleep_mins"] = value(s.idle_sleep_mins as i64);
-    doc["wake_interval_mins"] = value(s.wake_interval_mins as i64);
-    doc["sync_every_n_wakes"] = value(s.sync_every_n_wakes as i64);
-    doc["min_battery_for_wake"] = value(s.min_battery_for_wake as i64);
     doc["full_refresh_every"] = value(s.full_refresh_every as i64);
     doc["long_press_ms"] = value(s.long_press_ms as i64);
     doc["text_darkness"] = value(s.text_darkness as i64);
@@ -283,10 +267,7 @@ mod tests {
         assert_eq!(s.full_refresh_every, 8);
         assert_eq!(s.long_press_ms, 800);
         assert!(s.clock_24h);
-        assert_eq!(
-            (s.idle_sleep_mins, s.wake_interval_mins, s.sync_every_n_wakes, s.min_battery_for_wake, s.text_darkness),
-            (10, 60, 1, 15, 9)
-        );
+        assert_eq!(s.text_darkness, 10);
     }
 
     #[test]
@@ -317,9 +298,8 @@ mod tests {
 
     #[test]
     fn out_of_range_falls_back() {
-        let s = load_from_str("text_darkness = 11\nfull_refresh_every = -1\nmin_battery_for_wake = 300\nidle_sleep_mins = 4\n");
-        assert_eq!((s.text_darkness, s.full_refresh_every, s.min_battery_for_wake), (9, 8, 15));
-        assert_eq!(s.idle_sleep_mins, 4);
+        let s = load_from_str("text_darkness = 11\nfull_refresh_every = -1\nlong_press_ms = 4\n");
+        assert_eq!((s.text_darkness, s.full_refresh_every, s.long_press_ms), (10, 8, 4));
     }
 
     #[test]

@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 use crate::shell::Shell;
-use crate::today::now_unix;
+use revive_cal::now_unix;
 
 /// Weather this old (in seconds) is fetched again; a failed try waits this long too.
 pub const REFRESH_S: i64 = 30 * 60;

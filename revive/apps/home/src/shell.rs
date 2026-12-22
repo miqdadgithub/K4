@@ -117,7 +117,7 @@ impl Shell {
     }
 
     /// Shows `text` in the current tab (the Settings tab shows it under its header).
-    fn tell(&mut self, text: String) {
+    pub fn tell(&mut self, text: String) {
         if let Some(app) = self.apps.get_mut(self.selected) {
             app.show_message(text);
         }

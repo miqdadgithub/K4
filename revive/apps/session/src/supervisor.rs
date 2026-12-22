@@ -104,6 +104,21 @@ fn sleep_or_stop(d: Duration) -> bool {
 /// when a book opened from Revive is closed, so Revive comes back.
 pub const LAUNCHED_ENV: &str = "REVIVE_LAUNCHED";
 
+pub const NOT_OPENED: &str = "Could not open this book";
+pub const APP_FAILED: &str = "The app stopped by itself";
+/// KOReader back this soon without having opened its book: it could not.
+const GAVE_UP_WITHIN: Duration = Duration::from_secs(20);
+
+/// What home should say after an external app, if anything went wrong. `ok`: it ran and ended
+/// normally; `opened`: the plugin saw the book open; `book`: it was given one.
+fn notice_after(ok: bool, opened: bool, book: bool, ran: Duration) -> Option<&'static str> {
+    match (ok, book && !opened) {
+        (_, true) if !ok || ran < GAVE_UP_WITHIN => Some(NOT_OPENED),
+        (false, _) => Some(APP_FAILED),
+        _ => None,
+    }
+}
+
 /// An external app (KOReader) started from a hand-off.
 fn external(program: &Path, args: &[String]) -> Command {
     let mut cmd = Command::new(program);
@@ -255,10 +270,13 @@ pub fn run(paths: &Paths) -> i32 {
         match take_handoff(&paths.handoff()) {
             Some(Handoff::LaunchExternal { program, args, handles_power }) => {
                 log.log(&format!("launching {program} {args:?}"));
+                let _ = fs::remove_file(paths.book_opened());
+                let (since, mut ok) = (Instant::now(), false);
                 match spawn(external(Path::new(&program), &args)) {
                     Ok(child) => match in_front(&power, Front::App { program: program.clone(), handles_power }, || wait_or_stop(child, &log)) {
                         Some(st) => {
                             log.log(&format!("{program} exited: {}", describe(&st)));
+                            ok = st.success();
                             if stopping() {
                                 return stop(paths, &log, &power);
                             }
@@ -266,6 +284,13 @@ pub fn run(paths: &Paths) -> i32 {
                         None => return stop(paths, &log, &power),
                     },
                     Err(e) => log.log(&format!("cannot start {program}: {e}")),
+                }
+                // KOReader's own library is opened without a book.
+                let book = args.last().is_some_and(|a| Path::new(a).starts_with(paths.documents_dir()));
+                if let Some(text) = notice_after(ok, paths.book_opened().exists(), book, since.elapsed()) {
+                    if let Err(e) = fs::write(paths.notice(), text) {
+                        log.log(&format!("cannot write {}: {e}", paths.notice().display()));
+                    }
                 }
             }
             Some(Handoff::ReturnToStock) => return_to_stock(paths, MSG_RETURN),
@@ -314,6 +339,20 @@ mod tests {
         t.record(1, false);
         t.record(2, true);
         assert_eq!(t.record(3, false), Verdict::Restart);
+    }
+
+    #[test]
+    fn a_book_that_did_not_open_is_told() {
+        let (short, long) = (Duration::from_secs(6), Duration::from_secs(600));
+        assert_eq!(notice_after(true, true, true, long), None);
+        assert_eq!(notice_after(true, true, true, short), None, "read for a moment");
+        assert_eq!(notice_after(true, false, true, short), Some(NOT_OPENED));
+        // An older plugin never tells: a long read must not end with a false alarm.
+        assert_eq!(notice_after(true, false, true, long), None);
+        assert_eq!(notice_after(false, false, true, long), Some(NOT_OPENED));
+        assert_eq!(notice_after(false, true, true, long), Some(APP_FAILED));
+        assert_eq!(notice_after(true, false, false, short), None);
+        assert_eq!(notice_after(false, false, false, short), Some(APP_FAILED));
     }
 
     #[test]

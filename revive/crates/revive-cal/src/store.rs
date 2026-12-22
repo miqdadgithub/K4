@@ -17,9 +17,9 @@ use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
-use crate::date::{utc_stamp, Date, Time};
+use crate::date::{now_unix, utc_stamp, Date, Time};
 use crate::ics::{parse_events, parse_tasks, write_events, write_tasks, Parsed};
 use crate::model::{Event, Task};
 use crate::recur::{occurrences_between, occurs_on};
@@ -80,10 +80,6 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut s: OsString = path.as_os_str().to_owned();
     s.push(suffix);
     PathBuf::from(s)
-}
-
-fn now_unix() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 /// Read a store file: missing → empty; unreadable → empty plus the reason (read-only).

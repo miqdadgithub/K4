@@ -9,9 +9,8 @@
 //! open editor (and what was typed) for when the owner comes back.
 use ink_ui::{draw_header, ListRow, ListView, RowStyle};
 use k4_platform::{Key, Rect};
-use revive_cal::{format_short_date, Date, Task};
+use revive_cal::{now_unix, format_short_date, Date, Task};
 use revive_core::{App, AppAction, Gesture, LocalTime, RenderCx};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::agenda::{Agenda, SharedAgenda};
 use crate::editor::{draw_message, EditorOutcome, TaskEditor, NEW_TASK};
@@ -41,10 +40,6 @@ pub struct TasksApp {
     today: Date,
     editor: Option<TaskEditor>,
     message: Option<String>,
-}
-
-fn now_unix() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 fn could_not_save(e: std::io::Error) -> String {

@@ -163,7 +163,7 @@ pub struct BooksApp {
     /// Rows per page at the last render.
     page: usize,
     focused: bool,
-    message: Option<&'static str>,
+    message: Option<String>,
 }
 
 impl BooksApp {
@@ -225,7 +225,7 @@ impl BooksApp {
 
     /// The line under the header (KOReader missing).
     pub fn message(&self) -> Option<&str> {
-        self.message
+        self.message.as_deref()
     }
 
     fn menu_rows(&self) -> Vec<ListRow> {
@@ -307,7 +307,7 @@ impl BooksApp {
         match handoff {
             Some(h) => AppAction::Handoff(h),
             None => {
-                self.message = Some(NOT_INSTALLED);
+                self.message = Some(NOT_INSTALLED.into());
                 AppAction::Redraw
             }
         }
@@ -424,9 +424,9 @@ impl App for BooksApp {
             self.page = PER_PAGE;
             self.draw_grid(cx.canvas, cx.fonts, body, dark);
             // Over the top of the grid until the next key.
-            draw_message(cx.canvas, cx.fonts, body, self.message, dark);
+            draw_message(cx.canvas, cx.fonts, body, self.message.as_deref(), dark);
         } else {
-            let body = draw_message(cx.canvas, cx.fonts, body, self.message, dark);
+            let body = draw_message(cx.canvas, cx.fonts, body, self.message.as_deref(), dark);
             self.page = ListView::visible(body);
             let rows = self.rows();
             self.list.draw(cx.canvas, cx.fonts, body, &rows, self.focused && self.menu.is_none(), dark);
@@ -469,6 +469,10 @@ impl App for BooksApp {
             self.menu = None;
             self.message = None;
         }
+    }
+
+    fn show_message(&mut self, text: String) {
+        self.message = Some(text);
     }
 
     /// Covers are built only while the grid is shown.

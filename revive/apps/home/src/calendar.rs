@@ -10,9 +10,8 @@
 //! deletes and ticks answer `Redraw`. Leaving the tab keeps an open editor.
 use ink_ui::{draw_header, ListRow, ListView, TextStyle, Weight, MARGIN};
 use k4_platform::{Key, Rect};
-use revive_cal::{format_month, format_short_date, month_grid, Date};
+use revive_cal::{now_unix, format_month, format_short_date, month_grid, Date};
 use revive_core::{App, AppAction, Gesture, LocalTime, RenderCx};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::agenda::{Agenda, SharedAgenda};
 use crate::editor::draw_message;
@@ -50,10 +49,6 @@ pub struct CalendarApp {
     clock_24h: bool,
     editor: Option<EventEditor>,
     message: Option<String>,
-}
-
-fn now_unix() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 fn could_not_save(e: std::io::Error) -> String {

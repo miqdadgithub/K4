@@ -210,8 +210,8 @@ fn each_change_is_handed_to_the_shell() {
     go(&mut a, "Clock");
     assert!(!changed(tap(&mut a, Key::Left)).clock_24h);
     go(&mut a, "Text darkness");
-    assert_eq!(changed(tap(&mut a, Key::Left)).text_darkness, 8);
-    assert_eq!(detail(&mut a, "Text darkness").as_deref(), Some("‹ 8 ›"));
+    assert_eq!(changed(tap(&mut a, Key::Left)).text_darkness, 9);
+    assert_eq!(detail(&mut a, "Text darkness").as_deref(), Some("‹ 9 ›"));
     go(&mut a, "Full refresh every");
     assert_eq!(changed(tap(&mut a, Key::Right)).full_refresh_every, 12);
     assert_eq!(detail(&mut a, "Full refresh every").as_deref(), Some("‹ 12 updates ›"));
@@ -339,7 +339,7 @@ fn darkness_change_redraws_the_sample_and_everything_else() {
     shell.render();
     let before = shell.canvas.frame.clone();
     assert_eq!(shell.on_gesture(Gesture::Tap(Key::Left)), AppAction::Redraw);
-    assert_eq!(shell.settings().text_darkness, 8, "the shell draws with the new darkness");
+    assert_eq!(shell.settings().text_darkness, 9, "the shell draws with the new darkness");
     shell.render();
     let differs = |y0: i32, y1: i32| (y0..y1).any(|y| (0..600).any(|x| before.get(x, y as u32) != shell.canvas.frame.get(x, y as u32)));
     // The sample row sits under the Text darkness row: header 52, rows of 56.

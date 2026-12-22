@@ -13,10 +13,9 @@
 //! Left and Right answer `None` for the layout.
 use ink_ui::{draw_card, Canvas, Fonts, ListRow, RowStyle, TextStyle, Weight, MARGIN};
 use k4_platform::{Key, Rect};
-use revive_cal::Date;
+use revive_cal::{now_unix, Date};
 use revive_core::books::Book;
 use revive_core::{format_date, format_time, greeting_line, App, AppAction, Gesture, LocalTime, RenderCx};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::agenda::{Agenda, SharedAgenda};
 use crate::books::{SharedLibrary, NOT_INSTALLED};
@@ -80,11 +79,6 @@ pub struct TodayApp {
     /// The cursor is on the CONTINUE READING book instead.
     on_book: bool,
     message: Option<String>,
-}
-
-/// Seconds since 1970 (0 if the clock is before it).
-pub fn now_unix() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 impl TodayApp {
@@ -385,6 +379,10 @@ impl App for TodayApp {
 
     fn set_now(&mut self, now: &LocalTime) {
         self.today = Agenda::today(now);
+    }
+
+    fn show_message(&mut self, text: String) {
+        self.message = Some(text);
     }
 
     /// Focus entering starts on the book, else the first task (or `+N more`); leaving
