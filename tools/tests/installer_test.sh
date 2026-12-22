@@ -75,7 +75,7 @@ STUB
 chmod +x "$K/tools/iptables" "$K/mnt/us/usbnet/bin/dropbearmulti"
 PICTURE="$K/var/local/eink/images/splash.png"
 
-echo 11 > "$K/mnt/us/usbnet/run/sshd.pid"; touch "$K/rule"
+echo 11 > "$K/mnt/us/usbnet/run/sshd.pid"; touch "$K/rule" "$K/mnt/us/revive/bin/.fuse_hidden0001"
 sys start off
 check "start: Amazon's programs stop, silently" "[ $? = 0 ] && [ ! -s '$K/out' ] && [ \"\$(cat '$K/services')\" = 'phd stop
 browserd stop' ]"
@@ -90,6 +90,7 @@ check "remote access without a key says so" "grep -q 'Put your key' '$K/out' && 
 echo "ssh-ed25519 AAAA me" > "$K/mnt/us/usbnet/etc/authorized_keys"
 sys remote on
 check "remote access takes keys only, with its own identity" "[ ! -s '$K/out' ] && grep -q '^dropbear -s .*revive/ssh_host_key' '$K/ssh' && [ -s '$K/var/local/revive/ssh_host_key' ] && [ \"\$(tail -1 '$K/firewall')\" = -I ]"
+check "start: old program copies are gone, the programs stay" "[ ! -e '$K/mnt/us/revive/bin/.fuse_hidden0001' ] && [ -e '$K/mnt/us/revive/bin/home' ]"
 sys start on
 check "the identity stays the same" "[ \"\$(grep -c dropbearkey '$K/ssh')\" = 1 ]"
 sys remote off

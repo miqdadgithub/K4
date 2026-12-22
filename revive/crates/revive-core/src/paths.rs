@@ -35,6 +35,8 @@ impl Paths {
     pub fn notice(&self) -> PathBuf { self.run.join("notice") }
     /// Made by the Kindle Companion plugin once KOReader has opened the book it was given.
     pub fn book_opened(&self) -> PathBuf { self.run.join("book-opened") }
+    /// Where a waiting KOReader hears which book to open.
+    pub fn next_book(&self) -> PathBuf { self.run.join("next-book") }
     pub fn apps_dir(&self) -> PathBuf { self.us.join("apps") }
     /// Switches the Kindle's own system for Revive (installer/system.sh).
     pub fn system_script(&self) -> PathBuf { self.us.join("bin").join("system.sh") }
@@ -60,6 +62,10 @@ impl Paths {
     /// The books: `/mnt/us/documents`, or `$REVIVE_ROOT/documents` when overridden.
     pub fn documents_dir(&self) -> PathBuf {
         self.user_storage().join("documents")
+    }
+
+    pub fn koreader_dir(&self) -> PathBuf {
+        self.user_storage().join("koreader")
     }
 
     fn user_storage(&self) -> PathBuf {

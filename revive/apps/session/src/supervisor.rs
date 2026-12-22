@@ -12,6 +12,7 @@ use revive_core::{load_settings, take_handoff, write_atomic, Handoff, Paths};
 
 use crate::log::Logger;
 use crate::power::{Front, PowerWatcher};
+use crate::ready::Ready;
 use crate::stock::{return_to_stock, system_script};
 
 pub const CRASH_WINDOW_S: u64 = 120;
@@ -85,7 +86,7 @@ fn install_signal_handlers() {
     }
 }
 
-fn stopping() -> bool {
+pub(crate) fn stopping() -> bool {
     STOP.load(Ordering::SeqCst)
 }
 
@@ -110,6 +111,9 @@ pub const APP_FAILED: &str = "The app stopped by itself";
 /// KOReader back this soon without having opened its book: it could not.
 const GAVE_UP_WITHIN: Duration = Duration::from_secs(20);
 
+/// KOReader's own exit code for "start me again" (after an update, or from its menu).
+const START_AGAIN: i32 = 85;
+
 /// What home should say after an external app, if anything went wrong. `ok`: it ran and ended
 /// normally; `opened`: the plugin saw the book open; `book`: it was given one.
 fn notice_after(ok: bool, opened: bool, book: bool, ran: Duration) -> Option<&'static str> {
@@ -122,7 +126,7 @@ fn notice_after(ok: bool, opened: bool, book: bool, ran: Duration) -> Option<&'s
 
 /// An external app (KOReader) started from a hand-off, with the clock rule of the zone chosen
 /// in Settings (`time_zone`), if any.
-fn external(program: &Path, args: &[String], time_zone: &str) -> Command {
+pub(crate) fn external(program: &Path, args: &[String], time_zone: &str) -> Command {
     let mut cmd = Command::new(program);
     cmd.args(args).env(LAUNCHED_ENV, "1");
     if let Some(tz) = tz_string(time_zone) {
@@ -143,7 +147,7 @@ fn home_command(home: &Path) -> Command {
 }
 
 /// Spawn `cmd` in its own process group so a stop can kill everything it started.
-fn spawn(mut cmd: Command) -> std::io::Result<Child> {
+pub(crate) fn spawn(mut cmd: Command) -> std::io::Result<Child> {
     cmd.stdin(Stdio::null()).process_group(0).spawn()
 }
 
@@ -254,9 +258,17 @@ pub fn run(paths: &Paths) -> i32 {
     let home = paths.us.join("bin").join("home");
     let started = Instant::now();
     let mut tracker = CrashTracker::new(CRASH_WINDOW_S, CRASH_MAX);
+    let mut ready: Option<Ready> = None;
     loop {
         if stopping() {
             return stop(paths, &log, &power);
+        }
+        let zone = load_settings(&paths.settings()).time_zone;
+        if !ready.as_mut().is_some_and(|r| r.usable(&zone)) {
+            if let Some(old) = ready.take() {
+                old.end();
+            }
+            ready = Ready::start(&paths.koreader_dir(), paths.next_book(), &zone);
         }
         let status = match spawn(home_command(&home)) {
             Ok(child) => match in_front(&power, Front::Home(child.id()), || wait_or_stop(child, &log)) {
@@ -279,27 +291,45 @@ pub fn run(paths: &Paths) -> i32 {
         match take_handoff(&paths.handoff()) {
             Some(Handoff::LaunchExternal { program, args, handles_power }) => {
                 log.log(&format!("launching {program} {args:?}"));
-                let _ = fs::remove_file(paths.book_opened());
-                let (since, mut ok) = (Instant::now(), false);
-                match spawn(external(Path::new(&program), &args, &load_settings(&paths.settings()).time_zone)) {
-                    Ok(child) => match in_front(&power, Front::App { program: program.clone(), handles_power }, || wait_or_stop(child, &log)) {
-                        Some(st) => {
-                            log.log(&format!("{program} exited: {}", describe(&st)));
-                            ok = st.success();
-                            if stopping() {
-                                return stop(paths, &log, &power);
-                            }
-                        }
-                        None => return stop(paths, &log, &power),
-                    },
-                    Err(e) => log.log(&format!("cannot start {program}: {e}")),
-                }
+                let zone = load_settings(&paths.settings()).time_zone;
                 // KOReader's own library is opened without a book.
-                let book = args.last().is_some_and(|a| Path::new(a).starts_with(paths.documents_dir()));
-                if let Some(text) = notice_after(ok, paths.book_opened().exists(), book, since.elapsed()) {
-                    if let Err(e) = fs::write(paths.notice(), text) {
-                        log.log(&format!("cannot write {}: {e}", paths.notice().display()));
+                let book = args.last().filter(|a| Path::new(a).starts_with(paths.documents_dir()));
+                loop {
+                    let _ = fs::remove_file(paths.book_opened());
+                    let waiting = ready.take().and_then(|r| match book {
+                        Some(book) => r.open(book, &zone),
+                        None => {
+                            r.end();
+                            None
+                        }
+                    });
+                    let was_waiting = waiting.is_some();
+                    let (since, mut ok, mut again) = (Instant::now(), false, false);
+                    match waiting.map_or_else(|| spawn(external(Path::new(&program), &args, &zone)), Ok) {
+                        Ok(child) => match in_front(&power, Front::App { program: program.clone(), handles_power }, || wait_or_stop(child, &log)) {
+                            Some(st) => {
+                                log.log(&format!("{program} exited: {}", describe(&st)));
+                                ok = st.success();
+                                again = st.code() == Some(START_AGAIN);
+                                if stopping() {
+                                    return stop(paths, &log, &power);
+                                }
+                            }
+                            None => return stop(paths, &log, &power),
+                        },
+                        Err(e) => log.log(&format!("cannot start {program}: {e}")),
                     }
+                    let notice = notice_after(ok, paths.book_opened().exists(), book.is_some(), since.elapsed());
+                    if was_waiting && (again || notice == Some(NOT_OPENED)) {
+                        log.log("the waiting KOReader did not do; starting it the normal way");
+                        continue;
+                    }
+                    if let Some(text) = notice {
+                        if let Err(e) = fs::write(paths.notice(), text) {
+                            log.log(&format!("cannot write {}: {e}", paths.notice().display()));
+                        }
+                    }
+                    break;
                 }
             }
             Some(Handoff::ReturnToStock) => return_to_stock(paths, MSG_RETURN),

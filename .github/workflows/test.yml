@@ -15,7 +15,9 @@ jobs:
         working-directory: revive
         run: cargo test --workspace --no-fail-fast
       - name: KOReader plugin
-        run: luajit koreader/tests/kindlecompanion_test.lua
+        run: |
+          luajit koreader/tests/kindlecompanion_test.lua
+          luajit koreader/tests/ready_test.lua
       - name: Installer, in the Kindle's kind of shell
         run: SH="busybox sh" busybox sh tools/tests/installer_test.sh
   package:

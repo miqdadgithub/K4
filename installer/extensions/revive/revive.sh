@@ -14,6 +14,8 @@ FROM="$REVIVE/install"
 FLAG="$ROOT/var/local/revive/ENABLED"
 SKIP_AMAZON="$US/DONT_START_FRAMEWORK"
 ETC="$ROOT/etc"
+# Over SSH the search path has no /usr/sbin, where mntroot is.
+[ -n "$ROOT" ] || PATH="$PATH:/usr/sbin:/sbin"
 
 say() {
     echo "$1"
@@ -77,7 +79,7 @@ case "$1" in
         mkdir -p "$REVIVE/apps/koreader" && cp "$FROM/app.toml" "$REVIVE/apps/koreader/app.toml"
         if [ -d "$US/koreader/plugins" ]; then
             PLUGIN="$US/koreader/plugins/kindlecompanion.koplugin"
-            mkdir -p "$PLUGIN" && cp "$FROM/main.lua" "$FROM/_meta.lua" "$PLUGIN/"
+            mkdir -p "$PLUGIN" && cp "$FROM"/*.lua "$PLUGIN/"
         else
             say "KOReader is not installed: books need it."
         fi

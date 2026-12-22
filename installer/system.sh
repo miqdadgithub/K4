@@ -70,9 +70,12 @@ boot_picture() {
     fi
 }
 
+# An update replaces programs that are running; the drive keeps the old ones under these names.
+old_programs() { rm -f "$US/revive/bin"/.fuse_hidden*; }
+
 case "$1 $2" in
-    "start on") boot_picture; ssh_on; amazon stop ;;
-    "start off") boot_picture; ssh_off; amazon stop ;;
+    "start on") old_programs; boot_picture; ssh_on; amazon stop ;;
+    "start off") old_programs; boot_picture; ssh_off; amazon stop ;;
     "stock ") amazon start ;;
     "remote on") ssh_on ;;
     "remote off") ssh_off ;;
